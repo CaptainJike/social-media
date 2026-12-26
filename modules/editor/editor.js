@@ -111,7 +111,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     doc.style = state.style;
     doc.cues = state.cues;
     lastAction = '';
-    cards.forEach((_, i) => row(i));
+    buildList();
     selectCue(state.active, true);
     showStyle();
     updated();
@@ -246,6 +246,8 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     cards[i].hidden = !c.text.toLowerCase().includes($('filter').value.trim().toLowerCase());
   }
   function buildList() {
+    $('lines').replaceChildren();
+    cards.length = 0;
     doc.cues.forEach((c, i) => {
       const button = document.createElement('button'),
         time = document.createElement('span');
@@ -257,7 +259,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
       cards.push(button);
       row(i);
     });
-    $('total').textContent = cards.length + ' 句';
+    $('total').textContent = cards.filter((card) => !card.hidden).length + ' 句';
   }
   $('filter').oninput = () => {
     cards.forEach((_, i) => row(i));
@@ -285,6 +287,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     warm(doc.cues[i + 1]);
     $('prev').disabled = i === 0;
     $('next').disabled = i === cards.length - 1;
+    $('merge').disabled = i === cards.length - 1;
   }
   function showKeys() {
     const c = current();
@@ -372,6 +375,17 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     showKeys();
     updated();
   };
+  text.onpaste = (event) => {
+    const pasted = event.clipboardData?.getData('text/plain');
+    if (
+      pasted &&
+      (pasted.length + text.value.length - (text.selectionEnd - text.selectionStart) > text.maxLength ||
+        /[\r\n]/.test(pasted))
+    ) {
+      event.preventDefault();
+      notify(doc.manual ? '请每次粘贴一句，超过 24 字可在换句处先分句' : '请每次粘贴一句，最多 24 字');
+    }
+  };
   text.oninput = (e) => {
     if (e.isComposing) return;
     const c = current();
@@ -416,10 +430,49 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
   text.oncompositionend = () => text.oninput({ isComposing: false });
   $('revert').onclick = () => {
     record();
-    doc.cues[active] = structuredClone(doc.original[active]);
+    doc.cues[active] = doc.manual
+      ? { start: current().start, end: current().end, text: '', keys: [] }
+      : structuredClone(doc.original[active]);
     row(active);
     selectCue(active, true);
     updated();
+  };
+
+  function rebuildAt(index) {
+    $('filter').value = '';
+    buildList();
+    selectCue(index, true);
+    updated();
+    text.focus({ preventScroll: true });
+  }
+  $('split').onclick = () => {
+    if (!doc.manual) return;
+    video.pause();
+    const cue = current(),
+      at = Math.round(video.currentTime * 1000) / 1000;
+    if (at - cue.start < 0.2 - 1e-8 || cue.end - at < 0.2 - 1e-8)
+      return notify('请在本句中间分句，两侧至少各留 0.2 秒');
+    if (doc.cues.length >= 2000) return notify('手动分句最多 2000 句');
+    record();
+    const next = { start: at, end: cue.end, text: '', keys: [] };
+    cue.end = at;
+    for (const k of cue.keys) k.start = Math.min(k.start, at - 0.01);
+    doc.cues.splice(active + 1, 0, next);
+    rebuildAt(active + 1);
+  };
+  $('merge').onclick = () => {
+    const cue = current(),
+      next = doc.cues[active + 1];
+    if (!doc.manual || !next) return;
+    if (cue.text.length + next.text.length > text.maxLength || cue.keys.length + next.keys.length > 12)
+      return notify('合并后会超出每句 24 字或 12 个高亮的限制，请先精简');
+    record();
+    const offset = Array.from(cue.text).length;
+    cue.keys.push(...next.keys.map((k) => ({ ...k, lo: k.lo + offset, hi: k.hi + offset })));
+    cue.text += next.text;
+    cue.end = next.end;
+    doc.cues.splice(active + 1, 1);
+    rebuildAt(active);
   };
 
   function showStyle() {
@@ -599,6 +652,23 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
       $('export').disabled = false;
     }
   };
+  function showFeedback(notes) {
+    if (!notes?.length) return;
+    $('feedback').hidden = false;
+    for (const note of notes) {
+      const button = document.createElement('button');
+      const timestamp = document.createElement('span');
+      timestamp.textContent = tc(note.time);
+      button.append(timestamp, note.text);
+      button.onclick = () => {
+        video.pause();
+        video.currentTime = clamp(note.time, 0, Math.max(0, doc.duration - 0.001));
+        track();
+      };
+      $('feedback-list').append(button);
+    }
+    $('feedback-list').firstElementChild.click();
+  }
   async function init() {
     doc = await (await request(api)).json();
     if (disposed) return;
@@ -619,6 +689,12 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     buildList();
     showStyle();
     selectCue(0, true);
+    $('manual').hidden = !doc.manual;
+    if (doc.manual) {
+      $('revert').textContent = '清空本句';
+      text.placeholder = '填写本句字幕，最多 24 字';
+    }
+    showFeedback(studio?.notes);
     text.disabled = false;
     saveLabel.textContent = '已保存到本机';
     $('export').disabled = false;

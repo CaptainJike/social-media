@@ -29,6 +29,9 @@ import {
   Empty,
   day,
   versions,
+  latestExports,
+  deliveryStage,
+  topicVideo,
   clock,
 } from './ui'
 export function Projects({ id }) {
@@ -46,7 +49,11 @@ export function Projects({ id }) {
         </Empty>
       </div>
     )
-  const list = versions(s).filter((v) => v.episode.id === e.id)
+  const all = versions(s),
+    latest = latestExports(all)
+  const list = all.filter((v) => v.episode.id === e.id)
+  const current = list[0],
+    video = topicVideo(s, e)
   const notes = s.notes.filter((n) => n.episode === e.id && !n.resolved)
   async function copy() {
     const brief = [
@@ -73,7 +80,7 @@ export function Projects({ id }) {
           <a className={e.id === x.id ? 'selected' : ''} key={x.id} href={'#projects/' + x.id}>
             <strong>{x.title}</strong>
             <small>
-              {day(x.created)} · {x.stage}
+              {day(x.created)} · {deliveryStage(x, latest.get(x.id))}
             </small>
           </a>
         ))}
@@ -81,12 +88,20 @@ export function Projects({ id }) {
       <section className="panel detail">
         <div className="section">
           <h2>{e.title}</h2>
-          <Badge tone="blue">{e.stage}</Badge>
+          <Badge tone={current?.result === '通过' ? 'green' : 'blue'}>
+            {deliveryStage(e, current)}
+          </Badge>
         </div>
         <div className="actions">
           <CanvasLink p={p} />
-          <a className="btn soft" href={'#captions/' + e.id}>
-            <Captions size={16} /> 视频增强与字幕
+          {current && (
+            <a className="btn primary" href={'#review/' + current.key}>
+              <Play size={16} />
+              {current.result === '通过' ? '查看已验收成片' : '审看最新版'}
+            </a>
+          )}
+          <a className={!current && !p ? 'btn primary' : 'btn soft'} href={'#captions/' + e.id}>
+            <Captions size={16} /> {video ? '带入选题视频' : '视频增强与字幕'}
           </a>
           {s.options.codex && (
             <button onClick={copy}>
@@ -96,11 +111,18 @@ export function Projects({ id }) {
           )}
           <button onClick={() => set('stage')}>更新进度</button>
         </div>
-        {e.progress && <div className="info">{e.progress}</div>}
-        {!p && (
+        {(e.progress || (current && e.stage !== '待编排')) && (
           <div className="info">
-            从「视频增强与字幕」选择 MP4，导出后即可审片。
-            {s.options.codex && ' 如需 Codex 辅助，可复制接续说明到本机会话。'}
+            制作进度 · {e.stage}　{e.progress}
+          </div>
+        )}
+        {!p && (!current || e.project || free.length > 0) && (
+          <div className="info">
+            {!current &&
+              (video
+                ? '已选用「' + video.title + '」，点击「带入选题视频」继续，可随时换片。'
+                : '从「视频增强与字幕」选择 MP4，导出后即可审片。')}
+            {!current && s.options.codex && ' 如需 Codex 辅助，可复制接续说明到本机会话。'}
             {e.project && (
               <button
                 className="link"
@@ -219,12 +241,11 @@ export function Projects({ id }) {
             </a>
           ))}
           {!list.length && (
-            <p className="helper">
-              从「视频增强与字幕」导出到本期。{p && '也可刷新同步 OpenTV 的导出文件。'}
-            </p>
+            <p className="helper">暂未导出。{p && '刷新可同步 OpenTV 的导出文件。'}</p>
           )}
           {notes.map((n) => (
             <p className="info" key={n.id}>
+              {n.version !== current?.key && '其他版本 · '}
               {n.file} · {clock(n.time)}　{n.text}
             </p>
           ))}

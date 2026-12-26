@@ -87,6 +87,17 @@ test('workbench owns upload, editing, export, review and draft reuse', async (t)
   await p.reload()
   await p.locator('.line').first().waitFor()
   assert.equal(await p.locator('#text').inputValue(), '自动字幕')
+  assert.equal(await p.locator('#split').isVisible(), false)
+  const path = url + '/api/captions/drafts/' + key
+  const saved = await (await fetch(path)).json()
+  assert.equal(saved.manual, false)
+  const shifted = await fetch(path, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...saved, cues: saved.cues.map((c) => ({ ...c, end: c.end + 0.01 })) }),
+  })
+  assert.equal(shifted.status, 400)
+  assert.match((await shifted.json()).error, /时间轴/)
   assert.equal(await p.locator('#size').inputValue(), '101')
   assert.equal(await p.locator('.chip button').first().innerText(), '字幕')
   assert.equal(await p.getByLabel('成片所属项目').inputValue(), 'fixture-episode')

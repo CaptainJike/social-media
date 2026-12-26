@@ -32,6 +32,18 @@ export function change(s, a, lib, options = defaults()) {
   }
   const id = randomUUID(),
     created = now()
+  function startProject(topic) {
+    topic.status = '已选'
+    s.episodes.unshift({
+      id: randomUUID(),
+      created,
+      title: topic.title,
+      budget: topic.budget,
+      topic: topic.id,
+      stage: '待编排',
+      project: null,
+    })
+  }
   function reopen(version, episode, file) {
     if (s.reviews.find((r) => r.version === version)?.result === '通过') {
       s.reviews.unshift({ id: randomUUID(), created, episode, version, file, result: '待审核' })
@@ -64,8 +76,10 @@ export function change(s, a, lib, options = defaults()) {
         evidence: str(a.evidence, 1500),
         budget: amount(a.budget),
       }
-      if (old) Object.assign(old, input)
-      else s.topics.unshift({ ...input, id, created, status: '候选', origin: '新提案' })
+      const topic = old || { id, created, status: '候选', origin: '新提案' }
+      Object.assign(topic, input)
+      if (!old) s.topics.unshift(topic)
+      if (a.createProject === true) startProject(topic)
       break
     }
     case 'choose':
@@ -73,18 +87,8 @@ export function change(s, a, lib, options = defaults()) {
     case 'restore': {
       const t = s.topics.find((x) => x.id === a.id)
       check(t && t.status === (a.type === 'restore' ? '已跳过' : '候选'), '选题状态已变动')
-      if (a.type === 'choose') {
-        t.status = '已选'
-        s.episodes.unshift({
-          id,
-          created,
-          title: t.title,
-          budget: t.budget,
-          topic: t.id,
-          stage: '待编排',
-          project: null,
-        })
-      } else t.status = a.type === 'skip' ? '已跳过' : '候选'
+      if (a.type === 'choose') startProject(t)
+      else t.status = a.type === 'skip' ? '已跳过' : '候选'
       break
     }
     case 'unbind': {

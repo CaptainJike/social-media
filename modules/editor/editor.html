@@ -85,6 +85,11 @@
         </div>
       </section>
       <aside>
+        <section id="feedback" hidden>
+          <h2>待处理的审片意见</h2>
+          <div id="feedback-list"></div>
+          <p class="help">点击意见跳到对应画面。修改后另存新版，原版记录保留。</p>
+        </section>
         <section class="copy">
           <div class="row">
             <h2>编辑字幕 <span id="seq"></span></h2>
@@ -92,6 +97,13 @@
           </div>
           <div class="row detail"><small id="timing"></small><small id="length"></small></div>
           <textarea disabled id="text" aria-label="当前字幕" rows="2" maxlength="24" spellcheck="false"></textarea>
+          <div id="manual" hidden>
+            <div class="actions">
+              <button id="split" type="button">在此分句</button>
+              <button id="merge" type="button">合并下句</button>
+            </div>
+            <p class="help">拖动播放进度条到换句处，点「在此分句」再填写下一句。每句至少 0.2 秒。</p>
+          </div>
           <div class="row keys">
             <h3>关键词高亮</h3>
             <button id="mark" title="选中字幕文字后点击" disabled>

@@ -293,6 +293,141 @@ test('browser: choose and remove integrations, edit content rules and record a 4
   assert.equal((await read()).metrics[0].followers, 2)
   assert.deepEqual(errors, [])
 })
+
+test('first project: reuse topic video, split manual captions, revise at a note and accept only the latest version', async (t) => {
+  const root = temp(t),
+    video = sample(root)
+  const { base, read } = await start(t, join(root, 'data'))
+  const { page: p, click, shown, errors } = await pageFor(t, base)
+  const link = (name) => p.getByRole('link', { name, exact: true }).click()
+  await shown('制作第一条视频')
+  await p.goto(base + '#assets')
+  await p.locator('input[type=file]').setInputFiles(video)
+  await shown('city.mp4')
+  const asset = (await read()).assets[0]
+  await p.goto(base + '#home')
+  await click('新建选题')
+  await p.locator('[name=title]').fill('新手第一期')
+  await p.locator('[name=asset]').selectOption(asset.id)
+  await click('保存并创建项目')
+  await shown('更新进度')
+  const state = await read()
+  assert.equal(state.topics.length, 1)
+  assert.equal(state.episodes.length, 1)
+  assert.equal(state.topics[0].status, '已选')
+  assert.equal(state.episodes[0].topic, state.topics[0].id)
+  assert.equal(state.revision, 1)
+  await link('带入选题视频')
+  await shown('当前画幅会在上下补黑边')
+  assert.equal(await p.getByLabel('成片归属').inputValue(), state.episodes[0].id)
+  await click('改为跟随原片')
+  await click('准备底片并编辑字幕')
+  const text = p.locator('#text')
+  await text.fill('开头')
+  await p.locator('#seek').press('Home')
+  for (let i = 0; i < 5; i++) await p.locator('#seek').press('PageUp')
+  await click('在此分句')
+  await shown('2 句')
+  await text.fill('结束')
+  await click('上一句')
+  await click('合并下句')
+  await shown('1 句')
+  assert.equal(await text.inputValue(), '开头结束')
+  await click('撤销')
+  await shown('2 句')
+  await shown('已保存到本机')
+  await p.reload()
+  await shown('2 句')
+  const exportAndReview = async () => {
+    await click('确认导出')
+    await link('进入审片室')
+    await shown('通过此版')
+    assert.equal(await p.locator('.reviewbody .warn').count(), 0)
+    return (await read()).captionVersions[0]
+  }
+  const first = await exportAndReview()
+  assert.equal(first.episodeId, state.episodes[0].id)
+  const path = base + 'api/captions/drafts/' + first.draft
+  const doc = await get(path)
+  assert.equal(doc.manual, true)
+  assert.equal(doc.original.length, 1)
+  assert.equal(doc.original[0].text, '')
+  assert.deepEqual(
+    doc.cues.map((x) => [x.start, x.end, x.text]),
+    [
+      [0, 0.5, '开头'],
+      [0.5, 1, '结束'],
+    ],
+  )
+  const [a, b] = doc.cues
+  for (const cues of [
+    [],
+    [a],
+    [{ ...a, end: 0.6 }, b],
+    [a, { ...b, start: 0.6 }],
+    [a, { ...b, end: 1.1 }],
+    [
+      { ...a, end: 0.1 },
+      { ...b, start: 0.1 },
+    ],
+  ]) {
+    const res = await fetch(path, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...doc, cues }),
+    })
+    assert.equal(res.status, 400)
+  }
+  assert.equal((await get(path)).rev, doc.rev)
+  await click('字幕时间轴')
+  await p.locator('.cue').last().click()
+  await click('审片意见')
+  await p.locator('.comment textarea').fill('第二句点题')
+  await click('添加意见')
+  await shown('第二句点题')
+  assert(await p.getByRole('button', { name: '通过此版' }).isDisabled())
+  await click('需修改')
+  await shown('重开审核')
+  await link('编辑字幕')
+  await shown('待处理的审片意见')
+  await p.locator('#text:enabled').waitFor()
+  assert.equal(await text.inputValue(), '结束')
+  assert.equal(await p.locator('#seek').inputValue(), '0.5')
+  await text.fill('第一期结束')
+  const second = await exportAndReview()
+  assert.notEqual(first.key, second.key)
+  assert.match(second.cues, /00:00:00,500 --> 00:00:01,000\s+第一期结束/)
+  assert.equal(await p.locator('.past-notes').count(), 1)
+  await p.waitForFunction(() => document.querySelector('.screen video')?.videoWidth > 0)
+  for (const width of [390, 744, 910, 1280]) {
+    await p.setViewportSize({ width, height: 768 })
+    assert(await p.evaluate(() => document.body.scrollWidth <= innerWidth))
+  }
+  assert(
+    await p
+      .locator('.screen video')
+      .evaluate((el) => el.clientHeight - (el.clientWidth * el.videoHeight) / el.videoWidth >= 60),
+  )
+  await click('通过此版')
+  await shown('通过')
+  await link('返回项目')
+  await shown('查看已验收成片')
+  await p.goto(base + '#home')
+  await p.reload()
+  await shown('已验收')
+  assert.equal(await p.locator('.hero').getAttribute('href'), '#review/' + second.key)
+  assert.equal(await p.locator('a[href="#review"] b').count(), 0)
+  const after = await read()
+  assert.equal(after.captionVersions.find((x) => x.key === first.key).cues, first.cues)
+  assert.equal(after.notes[0].version, first.key)
+  assert.equal(after.notes[0].resolved, false)
+  assert.deepEqual(
+    after.reviews.map((x) => x.result),
+    ['通过', '需修改'],
+  )
+  assert.deepEqual(errors, [])
+})
+
 async function complete(url) {
   for (let i = 0; i < 300; i++) {
     const item = await get(url)

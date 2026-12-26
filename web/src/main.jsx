@@ -23,7 +23,7 @@ import {
   AlertCircle,
   CalendarDays,
 } from 'lucide-react'
-import { AppContext, versions } from './ui'
+import { AppContext, versions, latestExports, isFirstProject } from './ui'
 import { Topics, Home, Editor } from './topics'
 import { Breakdowns } from './breakdowns'
 import { Projects, Assets } from './projects'
@@ -46,7 +46,7 @@ const pages = [
 ]
 const route = () => location.hash.slice(1).split('/')
 function App() {
-  const [[page, id, draft], navigate] = useState(route)
+  const [[page, id, draft, reviewId], navigate] = useState(route)
   const [s, update] = useState(null),
     [topic, edit] = useState(null),
     [message, msg] = useState(null)
@@ -131,7 +131,7 @@ function App() {
       </div>
     )
   const current = pages.find((x) => x[0] === page) || pages[0]
-  const count = versions(s).filter((x) => x.result !== '通过').length
+  const count = [...latestExports(versions(s)).values()].filter((x) => x.result !== '通过').length
   const today = new Date().toLocaleDateString('zh-CN', {
     month: 'long',
     day: 'numeric',
@@ -151,7 +151,12 @@ function App() {
   return (
     <AppContext.Provider value={{ s, refresh, notify, busy, run, edit }}>
       {page === 'captions' && draft ? (
-        <SubtitleEditor key={id + '/' + draft} episodeId={id} draft={draft} />
+        <SubtitleEditor
+          key={[id, draft, reviewId].join('/')}
+          episodeId={id}
+          draft={draft}
+          reviewId={reviewId}
+        />
       ) : (
         <div className={'layout ' + (mini ? 'mini ' : '') + (menu ? 'opened' : '')}>
           {menu && <div className="scrim" onClick={() => toggle(false)} />}
@@ -236,7 +241,7 @@ function App() {
               >
                 <RefreshCw size={17} />
               </button>
-              {['home', 'topics'].includes(current[0]) && (
+              {(current[0] === 'topics' || (current[0] === 'home' && !isFirstProject(s))) && (
                 <button className="primary" onClick={() => edit({})}>
                   <Plus size={17} />
                   新建选题

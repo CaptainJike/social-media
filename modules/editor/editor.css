@@ -379,6 +379,37 @@ textarea {
 textarea::selection {
   background: #287689;
 }
+#feedback-list {
+  max-height: 150px;
+  margin: 10px 0 0;
+  overflow: auto;
+}
+#feedback-list button {
+  display: block;
+  text-align: left;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#feedback-list span {
+  color: var(--a);
+  margin-right: 10px;
+  font-variant-numeric: tabular-nums;
+}
+#manual .actions {
+  gap: 8px;
+  margin: 12px 0 0;
+}
+#manual button {
+  border: 1px solid var(--line);
+  font-size: 13px;
+  padding: 7px 12px;
+}
+#manual #split {
+  border-color: transparent;
+  color: var(--a);
+  background: var(--ice);
+}
 .keys {
   margin-top: 17px;
 }

@@ -16,6 +16,7 @@ import {
 import {
   useApp,
   versions,
+  nextReview,
   projectFor,
   Badge,
   clock,
@@ -46,7 +47,9 @@ export function parseSrt(text) {
 export function Review({ id }) {
   const { s } = useApp()
   const list = versions(s)
-  const v = id ? list.find((x) => x.key === id) : list[0]
+  // A decision must not switch the player to the next project while the user is still watching.
+  const [initial] = useState(() => nextReview(list)?.key)
+  const v = list.find((x) => x.key === (id || initial)) || (!id && nextReview(list))
   if (id && !v)
     return (
       <div className="panel">
@@ -92,13 +95,16 @@ export function Review({ id }) {
             </option>
           ))}
         </select>
+        <a className="btn" href={'#projects/' + v.episode.id}>
+          返回项目
+        </a>
         <CanvasLink p={projectFor(s, v.episode)} />
       </div>
-      <Player key={v.key} v={v} />
+      <Player key={v.key} v={v} list={list} />
     </>
   )
 }
-function Player({ v }) {
+function Player({ v, list }) {
   const { s, run, busy } = useApp()
   const [compose, openEditor] = useState(false)
   const video = useRef(),
@@ -110,8 +116,24 @@ function Player({ v }) {
     [section, tab] = useState('审片意见')
   const e = v.episode,
     t = s.topics.find((t) => t.id === e.topic)
-  const notes = s.notes.filter((n) => n.episode === e.id).sort((a, b) => a.time - b.time)
-  const open = notes.filter((n) => !n.resolved && n.version === v.key)
+  const all = s.notes.filter((n) => n.episode === e.id)
+  const notes = all.filter((n) => n.version === v.key).sort((a, b) => a.time - b.time)
+  const history = all.filter((n) => n.version !== v.key)
+  const open = notes.filter((n) => !n.resolved)
+  const available = new Set(list.filter((x) => x.episode.id === e.id).map((x) => x.key))
+  const wide = v.width >= v.height && v.height > 0
+  function resolveButton(n) {
+    return (
+      <button
+        className="icon"
+        title={n.resolved ? '恢复意见' : '标为已处理'}
+        disabled={busy}
+        onClick={() => run({ type: 'resolve', id: n.id }, n.resolved ? '已恢复' : '已处理')}
+      >
+        {n.resolved ? <Undo2 size={15} /> : <Check size={16} />}
+      </button>
+    )
+  }
   const cues = parseSrt(v.cues)
   const range = cues.find((c) => time >= c.start && time < c.end)
   function seek(sec) {
@@ -138,9 +160,12 @@ function Player({ v }) {
     )
   }
   return (
-    <div className="reviewgrid">
+    <div className={'reviewgrid' + (wide ? ' landscape' : '')}>
       <section className="playerbox">
-        <div className="screen">
+        <div
+          className="screen"
+          style={wide ? { aspectRatio: v.width + '/' + v.height } : undefined}
+        >
           <video
             ref={video}
             playsInline
@@ -178,26 +203,29 @@ function Player({ v }) {
           <Badge tone={v.result === '通过' ? 'green' : 'blue'}>{v.result}</Badge>
         </div>
         <p className="fileinfo">
-          {clock(v.duration)}　{v.width} × {v.height}　{v.fps} fps　{v.frames} 帧　
-          {v.audio ? '含音轨' : '音轨待查'}
+          {clock(v.duration)}　{v.width} × {v.height}　{v.fps} fps　{v.frames} 帧　{' '}
+          {v.audio ? '含音轨' : v.audio === false ? '无音轨' : '音轨待查'}
         </p>
         {v.warning && <p className="warn">{v.warning}</p>}
-        {s.options.ratio === 'vertical' && v.width * 16 !== v.height * 9 && (
-          <p className="warn">源文件尺寸偏离 9∶16，正式交付前需复核裁切。</p>
-        )}
+        {!v.local &&
+          v.width &&
+          v.height &&
+          s.options.ratio !== 'source' &&
+          Math.abs(
+            v.width / v.height -
+              { vertical: 9 / 16, horizontal: 16 / 9, square: 1 }[s.options.ratio],
+          ) > 0.01 && <p className="warn">此工程的画幅与账号默认设置不同，请核对交付要求。</p>}
         <Footage key={v.url} source={v} player={video} />
         {!!cues.length && (
           <ScriptCheck key={v.key} initial={cues.map((x) => x.text).join('\n')} name={v.title} />
         )}
         <div className="downloads">
           {v.draft && (
-            <a className="btn soft" href={'#captions/' + e.id + '/' + v.draft}>
+            <a
+              className="btn soft"
+              href={'#captions/' + e.id + '/' + v.draft + (open.length ? '/' + v.key : '')}
+            >
               <Captions size={15} /> 编辑字幕
-            </a>
-          )}
-          {v.csv && (
-            <a download={v.title + '.csv'} href={v.csv}>
-              <Download size={15} /> 关键词 CSV
             </a>
           )}
           {v.duration > 0 && v.duration <= 300 && (
@@ -211,14 +239,26 @@ function Player({ v }) {
               编辑信息卡
             </button>
           )}
-          <a download={v.title + '.mp4'} href={v.url}>
-            <Download size={15} /> MP4
-          </a>
-          {v.srt && (
-            <a download={v.title + '.srt'} href={v.srt}>
-              <Download size={15} /> SRT
+          <div className="export-files">
+            <a download={v.title + '.mp4'} href={v.url}>
+              <Download size={15} /> MP4
             </a>
-          )}
+            {v.srt && (
+              <a download={v.title + '.srt'} href={v.srt}>
+                <Download size={15} /> SRT
+              </a>
+            )}
+            {v.csv && (
+              <a
+                download={v.title + '.csv'}
+                href={v.csv}
+                aria-label="关键词 CSV"
+                title="关键词 CSV"
+              >
+                <Download size={15} /> CSV
+              </a>
+            )}
+          </div>
           {v.cover && (
             <button className="link" onClick={() => preview(true)}>
               <ImageIcon size={15} />
@@ -253,30 +293,39 @@ function Player({ v }) {
               </div>
             </form>
             <div className="scrollnotes">
-              {!notes.length && <p className="helper">暂无意见。可在选定的时间点添加修改说明。</p>}
+              {!notes.length && (
+                <p className="helper">本版暂无意见。可在选定的时间点添加修改说明。</p>
+              )}
               {notes.map((n) => (
                 <div className={'note ' + (n.resolved ? 'done' : '')} key={n.id}>
-                  {n.version === v.key ? (
-                    <button className="link" onClick={() => seek(n.time)}>
-                      {stamp(n.time)}
-                    </button>
-                  ) : (
-                    <small>
-                      {n.file} · {stamp(n.time)}
-                    </small>
-                  )}
-                  <span className="grow">{n.text}</span>
-                  <button
-                    className="icon"
-                    title={n.resolved ? '恢复意见' : '标为已处理'}
-                    onClick={() =>
-                      run({ type: 'resolve', id: n.id }, n.resolved ? '已恢复' : '已处理')
-                    }
-                  >
-                    {n.resolved ? <Undo2 size={15} /> : <Check size={16} />}
+                  <button className="link" onClick={() => seek(n.time)}>
+                    {stamp(n.time)}
                   </button>
+                  <span className="grow">{n.text}</span>
+                  {resolveButton(n)}
                 </div>
               ))}
+              {history.length > 0 && (
+                <details className="past-notes">
+                  <summary>其他版本的意见（{history.length}）</summary>
+                  {history.map((n) => (
+                    <div key={n.id} className={'note ' + (n.resolved ? 'done' : '')}>
+                      <span className="grow">
+                        <small>
+                          {n.file} · {stamp(n.time)} · {n.resolved ? '已处理' : '未处理'}
+                        </small>
+                        {n.text}
+                      </span>
+                      {available.has(n.version) && (
+                        <a className="textlink" href={'#review/' + n.version}>
+                          查看原版
+                        </a>
+                      )}
+                      {resolveButton(n)}
+                    </div>
+                  ))}
+                </details>
+              )}
             </div>
           </>
         ) : section === '字幕时间轴' ? (
@@ -304,11 +353,11 @@ function Player({ v }) {
         )}
         <footer>
           {v.result !== '待审核' && (
-            <button className="link" onClick={() => review('待审核')}>
+            <button className="link" disabled={busy} onClick={() => review('待审核')}>
               重开审核
             </button>
           )}
-          <button disabled={busy} onClick={() => review('需修改')}>
+          <button disabled={busy || v.result === '需修改'} onClick={() => review('需修改')}>
             需修改
           </button>
           <button
@@ -320,7 +369,14 @@ function Player({ v }) {
             通过此版
           </button>
         </footer>
-        {open.length > 0 && <small>通过前请先处理当前版本的意见。</small>}
+        {open.length > 0 && (
+          <small>
+            通过前请先处理当前版本的意见。{v.draft && '点击「编辑字幕」可定位到首条未处理意见。'}
+          </small>
+        )}
+        {v.result === '通过' && (
+          <p className="helper">此版已验收，未发布。可下载 MP4 或返回项目。</p>
+        )}
         {compose && <Composer v={v} time={time} close={() => openEditor(false)} />}
         {cover && (
           <Modal title="封面全图与 3∶4 居中裁切" close={() => preview(false)}>

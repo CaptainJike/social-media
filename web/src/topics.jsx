@@ -28,26 +28,36 @@ import {
   Modal,
   Field,
   Brief,
-  Submit,
   projectFor,
   CanvasLink,
   versions,
   totals,
+  latestExports,
+  nextReview,
+  deliveryStage,
+  isFirstProject,
 } from './ui'
 export function Editor({ topic: t = {}, close }) {
-  const { run, s } = useApp()
+  const { run, s, busy } = useApp()
   return (
     <Modal title={t.id ? '编辑选题' : '新建选题'} close={close}>
       <form
         onSubmit={async (ev) => {
           ev.preventDefault()
-          if (
-            await run(
-              { type: 'topic', id: t.id, ...Object.fromEntries(new FormData(ev.currentTarget)) },
-              '选题已保存',
-            )
+          const createProject = ev.nativeEvent.submitter?.value === 'createProject'
+          const next = await run(
+            {
+              type: 'topic',
+              id: t.id,
+              ...Object.fromEntries(new FormData(ev.currentTarget)),
+              createProject,
+            },
+            createProject ? '选题已保存，已创建制作项目' : '选题已保存',
           )
+          if (next) {
             close()
+            if (createProject) location.hash = 'projects/' + next.episodes[0].id
+          }
         }}
       >
         {s.assets.length > 0 && (
@@ -123,7 +133,12 @@ export function Editor({ topic: t = {}, close }) {
           <button type="button" onClick={close}>
             取消
           </button>
-          <Submit>保存选题</Submit>
+          <button type="submit" disabled={busy}>
+            保存选题
+          </button>
+          <button type="submit" className="primary" value="createProject" disabled={busy}>
+            保存并创建项目
+          </button>
         </footer>
       </form>
     </Modal>
@@ -278,7 +293,7 @@ export function Topics({ home = false }) {
 function Spotlight() {
   const { s } = useApp()
   const list = versions(s),
-    v = list.find((x) => x.result !== '通过') || list[0]
+    v = nextReview(list)
   return (
     <section className="spot">
       <div className="section">
@@ -308,7 +323,13 @@ function Spotlight() {
         </a>
       ) : (
         <div className="panel">
-          <Empty text="尚无导出视频" />
+          <Empty
+            text={
+              s.episodes.length ? '制作项目导出后，在这里验收成片。' : '确认选题后即可开始制作。'
+            }
+          >
+            {s.episodes.length > 0 && <Jump to={'projects/' + s.episodes[0].id}>继续制作</Jump>}
+          </Empty>
         </div>
       )}
     </section>
@@ -316,6 +337,7 @@ function Spotlight() {
 }
 export function Pipeline() {
   const { s } = useApp()
+  const latest = latestExports(versions(s))
   return (
     <section className="pipe">
       <div className="section">
@@ -325,6 +347,7 @@ export function Pipeline() {
       <div className="panel">
         {s.episodes.slice(0, 3).map((e) => {
           const p = projectFor(s, e),
+            current = latest.get(e.id),
             fees = s.fees.filter((f) => f.episode === e.id),
             cost = totals(fees)
           return (
@@ -342,7 +365,9 @@ export function Pipeline() {
                   </small>
                 </span>
               </a>
-              <Badge tone="blue">{e.stage}</Badge>
+              <Badge tone={current?.result === '通过' ? 'green' : 'blue'}>
+                {deliveryStage(e, current)}
+              </Badge>
               <span className="prodstat">
                 <ReceiptText size={16} />
                 {cost.held
@@ -362,6 +387,33 @@ export function Pipeline() {
   )
 }
 export function Home() {
+  const { s, edit } = useApp()
+  if (isFirstProject(s))
+    return (
+      <section className="panel first-project">
+        <h2>制作第一条视频</h2>
+        <p>准备一条本地 MP4。先写下选题，再把视频导出到项目里验收。</p>
+        <ol>
+          <li>
+            <strong>确定选题</strong>填好标题，点「保存并创建项目」。也可以只保存选题，稍后再选。
+          </li>
+          <li>
+            <strong>制作视频</strong>
+            选择画幅，手动分句或使用本地语音识别。首次制作时按提示安装字幕工具。
+          </li>
+          <li>
+            <strong>审片验收</strong>按时间点留言，修改后另存新版。验收通过不会自动发布。
+          </li>
+        </ol>
+        <div className="actions">
+          <button className="primary" onClick={() => edit({})}>
+            <Plus size={16} />
+            新建选题
+          </button>
+          <Jump to="captions">直接给 MP4 加字幕</Jump>
+        </div>
+      </section>
+    )
   return (
     <>
       <div className="homegrid">

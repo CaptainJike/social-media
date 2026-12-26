@@ -57,6 +57,34 @@ export function versions(s) {
     )
     .sort((a, b) => b.updated - a.updated)
 }
+// Keep every export available for review. The dashboard tracks the latest export per project.
+export function latestExports(list) {
+  const latest = new Map()
+  for (const v of list) if (!latest.has(v.episode.id)) latest.set(v.episode.id, v)
+  return latest
+}
+export function nextReview(list) {
+  return [...latestExports(list).values()].find((x) => x.result !== '通过') || list[0]
+}
+export function deliveryStage(episode, latest) {
+  if (!latest) return episode.stage
+  return latest.result === '通过' ? '已验收' : latest.result === '待审核' ? '待审片' : latest.result
+}
+export function topicVideo(s, episode) {
+  if (!episode) return
+  const id = s.topics.find((t) => t.id === episode.topic)?.asset
+  if (id)
+    return s.assets.find(
+      (a) =>
+        a.id === id &&
+        a.type === 'video' &&
+        a.url &&
+        (!a.format || a.format.toLowerCase() === 'mp4'),
+    )
+}
+export function isFirstProject(s) {
+  return !s.topics.length && !s.episodes.length && !s.projects.length && !s.captionVersions.length
+}
 export function IconTile({ kind }) {
   const i = kinds.indexOf(kind),
     Icon = [Flame, Boxes, BookOpen][i] || Film

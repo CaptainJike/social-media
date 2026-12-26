@@ -60,6 +60,9 @@ def create(key, name, master, cues, config):
         if storage.exists(key):
             return
         cues = [validate(cue) for cue in cues]
+        if len(cues) == 1 and not cues[0]["text"] and cues[0]["start"] == 0:
+            # The encoded master can round the input duration by a frame.
+            cues[0]["end"] = info["duration"]
         doc = {
             "id": key,
             "name": Path(name).name,
@@ -85,7 +88,11 @@ def validate(cue):
     if len(text) > 24 or "\n" in text:
         raise ValueError("单句最多 24 个字符")
     start, end = cue["start"], cue["end"]
-    if not (0 <= start < end and math.isfinite(end)):
+    if (
+        type(start) not in (int, float)
+        or type(end) not in (int, float)
+        or not (0 <= start < end and math.isfinite(end))
+    ):
         raise ValueError("字幕时间有误")
     if len(cue["keys"]) > 12:
         raise ValueError("每句最多 12 个高亮")
@@ -130,11 +137,38 @@ def recent():
     return jsonify([row for row in storage.recent() if (folder(row["id"]) / "clean.mp4").is_file()])
 
 
+def manual_track(doc):
+    # An untranscribed video starts with one empty cue spanning the entire source.
+    original = doc["original"]
+    return (
+        len(original) == 1
+        and original[0]["text"] == ""
+        and original[0]["start"] == 0
+        and original[0]["end"] == doc["duration"]
+    )
+
+
+def check_timeline(doc, cues):
+    if not manual_track(doc):
+        if len(cues) != len(doc["original"]) or any(
+            (c["start"], c["end"]) != (o["start"], o["end"]) for c, o in zip(cues, doc["original"])
+        ):
+            raise ValueError("字幕时间轴与原片不一致")
+        return
+    if not cues or cues[0]["start"] != 0 or cues[-1]["end"] != doc["duration"]:
+        raise ValueError("请保留完整的原片时长")
+    for i, cue in enumerate(cues):
+        if i and cue["start"] != cues[i - 1]["end"]:
+            raise ValueError("字幕分句时间必须连续，不能重叠或留空")
+        if len(cues) > 1 and cue["end"] - cue["start"] < 0.2 - 1e-8:
+            raise ValueError("每句至少保留 0.2 秒")
+
+
 @api.get("/<key>")
 def project(key):
     doc = load(key)
     info = probe(folder(key) / "clean.mp4")
-    return jsonify(**doc, width=info["width"], height=info["height"])
+    return jsonify(**doc, width=info["width"], height=info["height"], manual=manual_track(doc))
 
 
 @api.get("/<key>/video")
@@ -149,11 +183,12 @@ def save(key):
         doc = load(key)
         if doc["rev"] != data["rev"]:
             return jsonify(error="另一个窗口已修改此草稿，请刷新后再编辑"), 409
-        cues = [validate(c) for c in data["cues"]]
-        if len(cues) != len(doc["original"]) or any(
-            (c["start"], c["end"]) != (o["start"], o["end"]) for c, o in zip(cues, doc["original"])
+        if not isinstance(data["cues"], list) or len(data["cues"]) > max(
+            2000, len(doc["original"])
         ):
-            raise ValueError("字幕时间轴与原片不一致")
+            raise ValueError("手动分句最多 2000 句")
+        cues = [validate(c) for c in data["cues"]]
+        check_timeline(doc, cues)
         info = probe(folder(key) / "clean.mp4")
         doc.update(
             cues=cues,

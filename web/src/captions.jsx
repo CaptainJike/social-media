@@ -16,7 +16,7 @@ import {
   ArrowRight,
   Film,
 } from 'lucide-react'
-import { clock, useApp, Modal } from './ui'
+import { clock, useApp, Modal, topicVideo } from './ui'
 import './captions.css'
 
 const base = scope + '/api/captions'
@@ -91,6 +91,49 @@ function AssignVersion({ v }) {
 function editUrl(draft, episode) {
   return '#captions/' + (episode || '_') + '/' + draft
 }
+function SourceFormat({ file, ratio, change }) {
+  const [meta, setMeta] = useState(null)
+  useEffect(() => {
+    if (!file) return
+    const video = document.createElement('video')
+    const src = file.asset ? file.url : URL.createObjectURL(file)
+    video.preload = 'metadata'
+    video.onloadedmetadata = () => {
+      if (video.videoWidth && video.videoHeight)
+        setMeta({
+          file,
+          width: video.videoWidth,
+          height: video.videoHeight,
+          duration: video.duration,
+        })
+    }
+    video.src = src
+    return () => {
+      video.onloadedmetadata = null
+      video.removeAttribute('src')
+      video.load()
+      if (!file.asset) URL.revokeObjectURL(src)
+    }
+  }, [file])
+  if (!meta || meta.file !== file) return null
+  const target = { vertical: 9 / 16, horizontal: 16 / 9, square: 1 }[ratio]
+  const aspect = meta.width / meta.height
+  const padded = target && Math.abs(aspect - target) > 0.01
+  return (
+    <div className="source-format">
+      原片 {meta.width} × {meta.height}
+      {Number.isFinite(meta.duration) && ' · ' + clock(meta.duration)}
+      {padded && (
+        <>
+          <span>当前画幅会在{aspect > target ? '上下' : '左右'}补黑边</span>
+          <button type="button" className="link" onClick={() => change('source')}>
+            改为跟随原片
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
 export function CaptionStudio({ episodeId }) {
   const { s, refresh } = useApp()
   const [drafts, list] = useState(null),
@@ -109,7 +152,14 @@ export function CaptionStudio({ episodeId }) {
   const originals = s.assets.filter(
     (a) => a.type === 'video' && a.url && (!a.format || a.format.toLowerCase() === 'mp4'),
   )
-  const linked = originals.find((a) => episodeId === 'asset-' + a.id)
+  // Preselect a topic's video on entry only. Changing the export destination keeps the chosen file.
+  const [entryVideo] = useState(() =>
+    topicVideo(
+      s,
+      s.episodes.find((e) => e.id === episodeId),
+    ),
+  )
+  const linked = originals.find((a) => episodeId === 'asset-' + a.id) ?? entryVideo
   function take(a) {
     if (!a) {
       choose(null)
@@ -127,7 +177,7 @@ export function CaptionStudio({ episodeId }) {
           ? 'moli'
           : 'standard',
     )
-    choose({ name: a.title, size: a.bytes, asset: a.id })
+    choose({ name: a.title, size: a.bytes, asset: a.id, url: a.url })
   }
   useEffect(() => {
     if (linked) take(linked)
@@ -423,6 +473,7 @@ export function CaptionStudio({ episodeId }) {
                 {file.asset ? '本账号素材' : (file.size / 1024 ** 2).toFixed(1) + ' MiB'} ·
                 同一原片和处理设置会复用草稿
               </span>
+              {!branded && !hailuo && <SourceFormat file={file} ratio={ratio} change={setRatio} />}
               <button className="primary" onClick={start}>
                 {hailuo ? '开始母图修复' : '准备底片并编辑字幕'} <ArrowRight size={16} />
               </button>
@@ -505,7 +556,9 @@ export function CaptionStudio({ episodeId }) {
                 <div>
                   <strong>{branded ? '识别口播与关键词' : '本地字幕'}</strong>
                   <small>
-                    {branded ? '实时校对 HUD 字幕，确认后导出' : '缺少模型或语音时可手动填写字幕'}
+                    {branded
+                      ? '实时校对 HUD 字幕，确认后导出'
+                      : '可按播放位置手动分句，无需语音模型'}
                   </small>
                 </div>
               </div>
@@ -530,7 +583,7 @@ export function CaptionStudio({ episodeId }) {
             {job.caption_note}　
             <a
               className="textlink"
-              download={job.filename.replace(/\.mp4$/i, '_1080p.mp4')}
+              download={job.filename.replace(/\.mp4$/i, '_无字幕底片.mp4')}
               href={base + '/video/' + job.id}
             >
               下载无字幕版
@@ -603,7 +656,7 @@ export function CaptionStudio({ episodeId }) {
               <small>共用本机底片 · 修改自动保存</small>
             </div>
             {drafts?.length === 0 && (
-              <p className="helper">上传原片，识别完成后会在这里保留草稿。</p>
+              <p className="helper">准备底片后，手写和自动识别的字幕都会保存在这里。</p>
             )}
             {drafts?.map((d) => (
               <div className="caption-item" key={d.id}>
@@ -631,7 +684,7 @@ export function CaptionStudio({ episodeId }) {
                 <a
                   className="textlink clean-download"
                   href={base + '/drafts/' + d.id + '/video'}
-                  download={d.name.replace(/\.mp4$/i, '_1080p.mp4')}
+                  download={d.name.replace(/\.mp4$/i, '_无字幕底片.mp4')}
                 >
                   <Download size={15} /> 无字幕底片
                 </a>

@@ -223,3 +223,19 @@ button.caption-drop:hover,
 .caption-import .info .link {
   margin-left: 12px;
 }
+.source-format {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--text);
+  font-size: 13px;
+}
+.source-format span {
+  color: #905508;
+}
+.source-format .link {
+  padding: 3px 0;
+  font-size: inherit;
+}
