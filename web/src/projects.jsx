@@ -88,18 +88,33 @@ export function Projects({ id }) {
           <a className="btn soft" href={'#captions/' + e.id}>
             <Captions size={16} /> 视频增强与字幕
           </a>
-          <button onClick={copy}>
-            <Copy size={15} />
-            复制接续说明
-          </button>
+          {s.options.codex && (
+            <button onClick={copy}>
+              <Copy size={15} />
+              复制接续说明
+            </button>
+          )}
           <button onClick={() => set('stage')}>更新进度</button>
         </div>
         {e.progress && <div className="info">{e.progress}</div>}
         {!p && (
           <div className="info">
-            已记录到本机队列。请在当前 Codex
-            会话说“接着做选定的题目”，无需后台常驻。创建项目后刷新即可关联。
-            {free.length > 0 && (
+            从「视频增强与字幕」选择 MP4，导出后即可审片。
+            {s.options.codex && ' 如需 Codex 辅助，可复制接续说明到本机会话。'}
+            {e.project && (
+              <button
+                className="link"
+                onClick={() =>
+                  run(
+                    { type: 'unbind', episode: e.id, project: e.project },
+                    '已解除该项目的画布绑定',
+                  )
+                }
+              >
+                解除失效画布绑定
+              </button>
+            )}
+            {!e.project && free.length > 0 && (
               <form
                 className="actions"
                 onSubmit={(ev) => {
@@ -137,6 +152,17 @@ export function Projects({ id }) {
         <CostLine e={e} />
         {p && (
           <>
+            <button
+              className="link"
+              onClick={() =>
+                run(
+                  { type: 'unbind', episode: e.id, project: e.project },
+                  '已解除画布绑定，外部工程保持不变',
+                )
+              }
+            >
+              解除画布绑定
+            </button>
             <h3>
               画布素材与任务 <span className="count">{p.nodes.length}</span>
             </h3>
@@ -193,7 +219,9 @@ export function Projects({ id }) {
             </a>
           ))}
           {!list.length && (
-            <p className="helper">从「视频增强与字幕」导出到本期，或刷新同步 OpenTV 的导出文件。</p>
+            <p className="helper">
+              从「视频增强与字幕」导出到本期。{p && '也可刷新同步 OpenTV 的导出文件。'}
+            </p>
           )}
           {notes.map((n) => (
             <p className="info" key={n.id}>
@@ -264,6 +292,8 @@ export function Assets({ id }) {
     const file = event.target.files[0]
     event.target.value = ''
     if (!file) return
+    if (file.size > 512 * 1024 ** 2)
+      return notify('素材库单个文件上限 512 MiB。较大 MP4 可直接在视频增强与字幕中处理。', true)
     busy(true)
     try {
       const response = await fetch(scope + '/api/assets', {

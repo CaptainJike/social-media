@@ -63,11 +63,17 @@ async function receive(req, file) {
   return { name, bytes, id: digest.digest('hex') }
 }
 
-export function breakdowns(db, worker = runMediaWorker, recognize = transcribe) {
+export function breakdowns(
+  db,
+  worker = runMediaWorker,
+  recognize = transcribe,
+  preferences = () => ({ language: 'zh', vocabulary: [] }),
+) {
   const refs = referenceStore(db)
   const { read, save, list } = refs
   let job = null
   async function processInput(input, file, current) {
+    const { language, vocabulary } = preferences()
     let { id, bytes } = input
     let info
     if (input.text) {
@@ -91,6 +97,8 @@ export function breakdowns(db, worker = runMediaWorker, recognize = transcribe) 
         body_text: '',
       }
     }
+    if (language !== 'zh' || vocabulary.length)
+      id = hash(JSON.stringify([id, language, vocabulary]))
     if (await read(id)) return { id, reused: true }
     if (info) {
       const url = info.video_list?.[0]
@@ -102,7 +110,7 @@ export function breakdowns(db, worker = runMediaWorker, recognize = transcribe) 
     }
     const ready = Date.now()
     current.stage = '本机识别口播'
-    const result = await recognize(file)
+    const result = await recognize(file, { language, vocabulary })
     const created = Date.now()
     const record = {
       ...current.metadata,
@@ -164,7 +172,7 @@ export function breakdowns(db, worker = runMediaWorker, recognize = transcribe) 
     job = current
     let temp
     try {
-      temp = await mkdtemp(join(tmpdir(), 'molicat-speech-'))
+      temp = await mkdtemp(join(tmpdir(), 'social-media-speech-'))
       const input = await receive(req, join(temp, 'input'))
       void run(current, input, temp)
       return json({ key: current.key }, 202)

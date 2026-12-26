@@ -21,7 +21,6 @@ import {
   useApp,
   money,
   clock,
-  kinds,
   IconTile,
   Badge,
   Empty,
@@ -72,17 +71,26 @@ export function Editor({ topic: t = {}, close }) {
           <Field
             name="kind"
             label="栏目"
-            options={kinds}
-            value={t.kind || (s.account.preset === 'standard' ? '经验分享' : kinds[0])}
+            options={
+              t.id && !s.options.kinds.includes(t.kind)
+                ? [t.kind, ...s.options.kinds]
+                : s.options.kinds
+            }
+            value={
+              t.kind ||
+              (s.account.preset === 'standard' && s.options.kinds.includes('经验分享')
+                ? '经验分享'
+                : s.options.kinds[0])
+            }
           />
           <Field
             name="budget"
-            label="预算上限（元）"
+            label={'预算上限（' + s.options.currency + '）'}
             type="number"
             required
             min="0"
             step="0.01"
-            value={t.budget ?? 10}
+            value={t.budget ?? s.options.budget}
           />
         </div>
         <Field
@@ -132,7 +140,7 @@ export function Topics({ home = false }) {
     const next = await run(
       { type, id },
       type === 'choose'
-        ? '已记录选题，等待当前 Codex 会话接续'
+        ? '已创建制作项目'
         : type === 'skip'
           ? '已跳过，可在选题池恢复'
           : '已恢复到候选',
@@ -179,7 +187,7 @@ export function Topics({ home = false }) {
               <span className="grow">
                 <span className="topicmeta">
                   {item.kind} <i /> {item.timing || '时效待核'} <i /> 预算{' '}
-                  {money(item.budget).replace('.00', '')}
+                  {money(item.budget, s.options.currency).replace('.00', '')}
                 </span>
                 <strong>{item.title}</strong>
                 <span className="hook">{item.hook || item.source || '待调研'}</span>
@@ -225,7 +233,8 @@ export function Topics({ home = false }) {
           {t.status === '候选' ? (
             <>
               <div className="info">
-                选定后保存到本机，由当前 Codex 会话接续。此操作不会提交付费任务。
+                确认后在本机创建制作项目，即可添加视频与字幕。
+                {s.options.codex && '也可复制项目说明交给 Codex 接续。'}
               </div>
               <footer>
                 <button
@@ -329,14 +338,16 @@ export function Pipeline() {
                   <small>
                     {p
                       ? p.nodes.length + ' 个节点 · ' + p.exports.length + ' 个导出版本'
-                      : '已交接至本机队列'}
+                      : '本地制作'}
                   </small>
                 </span>
               </a>
               <Badge tone="blue">{e.stage}</Badge>
               <span className="prodstat">
                 <ReceiptText size={16} />
-                {cost.held ? money(cost.held) + ' 待核账' : money(cost.spent) + ' 已结算'}
+                {cost.held
+                  ? money(cost.held, s.options.currency) + ' 待核账'
+                  : money(cost.spent, s.options.currency) + ' 已结算'}
               </span>
               <CanvasLink p={p} />
               <a className="icon" aria-label="查看项目" href={'#projects/' + e.id}>
@@ -370,7 +381,7 @@ function Feed({ close }) {
     loading(true)
     fail('')
     try {
-      const r = await fetch(scope + '/api/feed', { headers: { 'X-MoliCat': 'read' } })
+      const r = await fetch(scope + '/api/feed', { headers: { 'X-Social-Media': 'read' } })
       const result = await r.json()
       if (!r.ok) throw Error(result.error)
       save(result)
@@ -381,15 +392,18 @@ function Feed({ close }) {
     }
   }
   return (
-    <Modal title="AI 之家 · 热点线索" close={close}>
+    <Modal title="热点线索" close={close}>
       <p className="info">
-        按需读取近 48 小时的公开 RSS，缓存 5 分钟。只向 aiho.net
-        请求订阅文件，不发送本机素材。聚合消息仅供选题，写稿前需要回原始出处核实。
+        {s.options.feed
+          ? '读取近 48 小时的公开 RSS，缓存 5 分钟。只向 ' +
+            new URL(s.options.feed).hostname +
+            ' 请求订阅文件，不发送账号素材。'
+          : '已关闭订阅。可在账号设置的创作规则中填写 RSS 地址。'}
       </p>
       {error && <p className="warn">{error}</p>}
       {!data ? (
         <footer>
-          <button className="primary" onClick={scan} disabled={busy}>
+          <button className="primary" onClick={scan} disabled={busy || !s.options.feed}>
             <Rss size={15} />
             {busy ? '正在读取…' : '读取公开订阅'}
           </button>
@@ -421,7 +435,8 @@ function Feed({ close }) {
                       title: x.title.slice(0, 90),
                       source: x.link,
                       timing: '线索日期 ' + new Date(x.date).toLocaleDateString('zh-CN'),
-                      evidence: 'AI 之家聚合线索，待核对原始出处和使用条件。',
+                      evidence:
+                        new URL(s.options.feed).hostname + ' 聚合线索，待核对原始出处和使用条件。',
                     })
                   }}
                 >

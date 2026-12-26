@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { tmpdir } from 'node:os'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { migrate } from '../tools/migrate.mjs'
+import { migrate } from '../tools/legacy/migrate.mjs'
 import { backup, restore } from '../tools/backup.mjs'
 import { connect } from '../tools/connect.mjs'
 import { openDatabase, readState } from '../storage/database.mjs'
@@ -38,6 +38,16 @@ test('migration: no writes to source, retry, conflict, backup, restore and damag
   const external = join(temp, 'external')
   mkdirSync(join(external, 'new'), { recursive: true })
   writeFileSync(join(external, 'new/project.json'), '{}')
+  assert.throws(() => connect(dir, id, 'opentv', external), /画布/)
+  writeFileSync(
+    join(external, 'new/project.json'),
+    JSON.stringify({
+      id: 'sample',
+      name: '测试画布',
+      canvases: [{ id: 'canvas', file: 'canvas.json' }],
+    }),
+  )
+  writeFileSync(join(external, 'new/canvas.json'), '{"nodes":[],"edges":[]}')
   connect(dir, id, 'opentv', external)
   const reg = registry(dir)
   const second = reg.create('乙')

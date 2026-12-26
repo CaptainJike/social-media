@@ -60,7 +60,22 @@ export function Review({ id }) {
   if (!v)
     return (
       <div className="panel">
-        <Empty text="将 MP4 放入已关联 OpenTV 项目的「导出」目录，然后刷新。" />
+        <Empty
+          text={
+            s.episodes.length
+              ? '为制作项目导出成片，即可在这里按时间点审片。'
+              : '确认选题创建项目，再将本地视频导出到该项目。'
+          }
+        >
+          <a className="btn primary" href={s.episodes.length ? '#projects' : '#topics'}>
+            {s.episodes.length ? '选择制作项目' : '去选题池'}
+          </a>
+          {s.captionVersions.some((v) => !v.episodeId) && (
+            <a className="btn soft" href="#captions">
+              归入独立成片
+            </a>
+          )}
+        </Empty>
       </div>
     )
   return (
@@ -167,7 +182,7 @@ function Player({ v }) {
           {v.audio ? '含音轨' : '音轨待查'}
         </p>
         {v.warning && <p className="warn">{v.warning}</p>}
-        {v.width * 16 !== v.height * 9 && (
+        {s.options.ratio === 'vertical' && v.width * 16 !== v.height * 9 && (
           <p className="warn">源文件尺寸偏离 9∶16，正式交付前需复核裁切。</p>
         )}
         <Footage key={v.url} source={v} player={video} />
@@ -185,7 +200,7 @@ function Player({ v }) {
               <Download size={15} /> 关键词 CSV
             </a>
           )}
-          {projectFor(s, e) && (
+          {v.duration > 0 && v.duration <= 300 && (
             <button
               className="soft"
               onClick={() => {
@@ -283,7 +298,7 @@ function Player({ v }) {
             <CostLine e={e} />
             {t && <Brief t={t} />}
             <a className="textlink" href={'#projects/' + e.id}>
-              核对节点与订单 <MoveRight size={16} />
+              {projectFor(s, e) ? '核对节点与订单' : '查看制作项目'} <MoveRight size={16} />
             </a>
           </div>
         )}

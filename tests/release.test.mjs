@@ -1,3 +1,4 @@
+import { python } from '../tools/runtime.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -42,7 +43,7 @@ test('release guard verifies actual Git index, excludes private data and rejects
     delete env[key]
   const run = (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: 'pipe' })
   const check = () =>
-    spawnSync(join(root, '.venv/bin/python'), ['-IB', 'tools/package_source.py', '--index'], {
+    spawnSync(python, ['-IB', 'tools/package_source.py', '--index'], {
       cwd,
       env,
       encoding: 'utf8',

@@ -1,6 +1,8 @@
-"""Private MoliCat video processor, launched on demand by the local workbench."""
+"""Account-local video processor, launched on demand by the local workbench."""
 
 import json
+import os
+import secrets
 import shutil
 import sys
 import threading
@@ -8,7 +10,7 @@ import time
 import uuid
 from pathlib import Path
 
-from flask import jsonify, request
+from flask import jsonify, request, g
 from werkzeug.serving import make_server
 
 from modules.enhancement import jobs as engine
@@ -54,9 +56,7 @@ def publish(doc, temp, state):
     except Exception:
         shutil.rmtree(staging, ignore_errors=True)
         raise
-    state.update(
-        version=key, name=meta["name"] + "_1080p_HUD", percent=100, status="done"
-    )
+    state.update(version=key, name=meta["name"] + "_HUD", percent=100, status="done")
 
 
 engine.drafts.publish_render = publish
@@ -65,14 +65,20 @@ engine.drafts.render_folder = data / "renders"
 
 @app.before_request
 def check_request():
+    if not secrets.compare_digest(request.headers.get("X-Studio-Nonce", ""), nonce):
+        return jsonify(error="仅允许工作台访问"), 403
     if request.path == "/api/process":
-        if engine.branded and request.form.get("preset") == "moli-hailuo":
-            return hailuo_jobs.submit(data)
+        settings = engine.settings()
+        mode = request.form.get("preset")
+        if mode == "moli-hailuo" and settings["repair"]:
+            return hailuo_jobs.submit(data, settings)
         if (
-            request.form.get("preset") != ("moli" if engine.branded else "standard")
+            mode not in ("standard", "moli")
+            or (mode == "moli" and not settings["enhancement"])
             or request.form.get("captions", "hud") != "hud"
         ):
             return jsonify(error="请使用当前账号的处理预设"), 400
+        g.settings = settings
         if any(job["status"] == "processing" for job in engine.jobs.values()):
             return jsonify(error="已有底片正在处理，请稍后重试"), 409
     if request.path.endswith("/export"):
@@ -91,7 +97,9 @@ def watch_parent():
     httpd.shutdown()
 
 
-httpd = make_server("unix://" + str(socket), 0, app, threaded=True)
+nonce = os.environ.pop("STUDIO_NONCE")
+network = str(socket) == "loopback"
+httpd = make_server("127.0.0.1" if network else "unix://" + str(socket), 0, app, threaded=True)
 threading.Thread(target=watch_parent, daemon=True).start()
-print("ready", flush=True)
+print(httpd.server_port if network else 0, flush=True)
 httpd.serve_forever()

@@ -1,3 +1,4 @@
+import { python } from '../tools/runtime.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { tmpdir } from 'node:os'
@@ -24,7 +25,7 @@ test('catalog: isolated preview, rollback, deduplication, typed data, reimport, 
   const source = join(temp, '原工作区'),
     data = join(temp, 'data')
   const py = (args) =>
-    execFileSync('.venv/bin/python', ['-IB', ...args], {
+    execFileSync(python, ['-IB', ...args], {
       encoding: 'utf8',
       env: { ...process.env, SOCIAL_MEDIA_DATA: data },
       stdio: 'pipe',
@@ -52,7 +53,8 @@ test('catalog: isolated preview, rollback, deduplication, typed data, reimport, 
   )
   const dest = accounts.root(id)
   accounts.close()
-  const intake = (account, ...args) => JSON.parse(py(['tools/intake.py', account, source, ...args]))
+  const intake = (account, ...args) =>
+    JSON.parse(py(['tools/legacy/intake.py', account, source, ...args]))
   assert.throws(() => intake(other, '--apply'), /MoliCat/)
   const plan = intake(id)
   assert.equal(plan.face_parts, 2)
@@ -114,8 +116,8 @@ test('catalog: isolated preview, rollback, deduplication, typed data, reimport, 
   restored.close()
   rmSync(source, { recursive: true })
   const destination = join(temp, 'new project')
-  const checkout = ['tools/checkout.py', id, destination]
-  assert.throws(() => py(['tools/checkout.py', other, destination]), /没有已导入/)
+  const checkout = ['tools/legacy/checkout.py', id, destination]
+  assert.throws(() => py(['tools/legacy/checkout.py', other, destination]), /没有已导入/)
   py(checkout)
   assert.match(readFileSync(join(destination, '创作稿/工程/参考.py'), 'utf8'), /never run/)
   assert.throws(() => py(checkout), /不存在的目录/)

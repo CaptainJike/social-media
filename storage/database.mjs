@@ -28,6 +28,7 @@ export function openDatabase(dir) {
       '004-catalog.sql',
       '005-research.sql',
       '006-production.sql',
+      '007-workflow.sql',
     ]
     transaction(db, () => {
       const current = db.prepare('PRAGMA user_version').get().user_version
@@ -46,7 +47,18 @@ export function openDatabase(dir) {
 
 const tables = ['topics', 'episodes', 'fees', 'notes', 'reviews', 'metrics']
 const money = new Set(['estimate', 'actual', 'budget'])
-const optional = new Set(['reference', 'asset', 'topic', 'progress', 'settled'])
+const optional = new Set([
+  'reference',
+  'asset',
+  'topic',
+  'progress',
+  'settled',
+  'platform',
+  'startTotal',
+  'endTotal',
+  'startAt',
+  'endAt',
+])
 function encode(key, value) {
   if (value == null) return null
   if (money.has(key)) {

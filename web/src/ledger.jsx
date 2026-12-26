@@ -3,6 +3,11 @@ import { ImportedRecords } from './catalog'
 import React, { useState } from 'react'
 import { Plus, ArrowUpRight, ReceiptText, Wallet, Clock3 } from 'lucide-react'
 import { useApp, Badge, day, money, totals, Field, Empty, Submit, Modal } from './ui'
+function localTime(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
+}
 export function Ledger({ id, report = false }) {
   const { s, run } = useApp()
   const [modal, set] = useState(null),
@@ -14,13 +19,11 @@ export function Ledger({ id, report = false }) {
   async function submit(ev) {
     ev.preventDefault()
     const type = report ? 'metrics' : modal.id ? 'settle' : 'fee'
-    if (
-      await run(
-        { type, id: modal.id, ...Object.fromEntries(new FormData(ev.currentTarget)) },
-        '已保存到本机',
-      )
-    )
-      set(null)
+    const fields = Object.fromEntries(new FormData(ev.currentTarget))
+    if (report)
+      for (const key of ['startAt', 'endAt'])
+        if (fields[key]) fields[key] = new Date(fields[key]).toISOString()
+    if (await run({ type, id: modal.id, ...fields }, '已保存到本机')) set(null)
   }
   return (
     <>
@@ -59,7 +62,7 @@ export function Ledger({ id, report = false }) {
             <div className="panel" key={label}>
               <Icon size={19} />
               {label}
-              <strong>{money(n)}</strong>
+              <strong>{money(n, s.options.currency)}</strong>
             </div>
           ))}
         </div>
@@ -77,7 +80,8 @@ export function Ledger({ id, report = false }) {
                       '播放',
                       '5 秒留存',
                       '完播',
-                      '新增关注',
+                      '作品新增关注',
+                      '账号净增',
                       '千播涨粉',
                       '耗时',
                       '操作',
@@ -95,7 +99,7 @@ export function Ledger({ id, report = false }) {
                     <strong>{s.episodes.find((ep) => ep.id === x.episode)?.title}</strong>
                     {report ? (
                       <a target="_blank" rel="noreferrer" className="textlink" href={x.url}>
-                        {x.window}
+                        {x.platform} {x.window}
                         <ArrowUpRight size={14} />
                       </a>
                     ) : (
@@ -112,6 +116,24 @@ export function Ledger({ id, report = false }) {
                       <td>{x.finish != null ? x.finish + '%' : '—'}</td>
                       <td>{x.followers ?? '—'}</td>
                       <td>
+                        {x.startTotal != null && x.endTotal != null ? (
+                          <>
+                            <span>{x.endTotal - x.startTotal}</span>
+                            <small>
+                              实测{' '}
+                              {
+                                +((Date.parse(x.endAt) - Date.parse(x.startAt)) / 3600000).toFixed(
+                                  2,
+                                )
+                              }{' '}
+                              小时
+                            </small>
+                          </>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td>
                         {x.plays && x.followers != null
                           ? ((1000 * x.followers) / x.plays).toFixed(2)
                           : '—'}
@@ -126,8 +148,8 @@ export function Ledger({ id, report = false }) {
                   ) : (
                     <>
                       <td>{day(x.created)}</td>
-                      <td>{money(x.estimate)}</td>
-                      <td>{x.actual == null ? '—' : money(x.actual)}</td>
+                      <td>{money(x.estimate, s.options.currency)}</td>
+                      <td>{x.actual == null ? '—' : money(x.actual, s.options.currency)}</td>
                       <td>
                         <Badge tone={x.status === '已结算' ? 'green' : 'amber'}>{x.status}</Badge>
                       </td>
@@ -147,17 +169,29 @@ export function Ledger({ id, report = false }) {
             </tbody>
           </table>
         ) : (
-          <Empty text={report ? '暂无项目的 24 小时或 72 小时复盘。' : '暂无人民币费用记录'} />
+          <Empty
+            text={
+              report
+                ? '暂无项目复盘。可按 ' + s.options.windows.join('、') + ' 记录数据。'
+                : '暂无费用记录'
+            }
+          />
         )}
       </div>
       <p className="helper">
         {report
-          ? '按作品链接和观察窗口保存。缺失数据留空，不用公开点赞数推算。'
+          ? '按作品链接和观察窗口保存。账号净增按期末减期初计算，不能跨作品相加。缺失数据留空。'
           : '台账只记录费用，不会扣款。订单不明先查原单，每次付费生成及返工都需单独确认。'}
       </p>
       {modal && (
         <Modal
-          title={report ? '记录抖音表现' : modal.id ? '核对实际账单' : '登记费用'}
+          title={
+            report
+              ? '记录' + (modal.platform || s.profile.platform || '作品') + '表现'
+              : modal.id
+                ? '核对实际账单'
+                : '登记费用'
+          }
           close={() => set(null)}
         >
           <form onSubmit={submit}>
@@ -171,10 +205,20 @@ export function Ledger({ id, report = false }) {
             )}
             {report ? (
               <>
+                <Field
+                  name="platform"
+                  maxLength={60}
+                  label="发布平台"
+                  value={modal.platform || s.profile.platform}
+                />
                 <Field name="url" type="url" required label="已发布作品链接" value={modal.url} />
                 <Field
                   name="window"
-                  options={['24h', '72h']}
+                  options={
+                    modal.window
+                      ? [...new Set([...s.options.windows, modal.window])]
+                      : s.options.windows
+                  }
                   label="观察窗口"
                   value={modal.window}
                 />
@@ -197,18 +241,39 @@ export function Ledger({ id, report = false }) {
                     />
                   ))}
                 </div>
+                <h3>账号粉丝总数</h3>
+                <p className="helper">可选。填写真实采集时间，不知道的数值留空。</p>
+                {['start', 'end'].map((key, i) => (
+                  <div className="pair" key={key}>
+                    <Field
+                      name={key + 'Total'}
+                      type="number"
+                      min="0"
+                      step="1"
+                      label={(i ? '期末' : '期初') + '粉丝数'}
+                      value={modal[key + 'Total']}
+                    />
+                    <Field
+                      name={key + 'At'}
+                      type="datetime-local"
+                      step="1"
+                      label={(i ? '期末' : '期初') + '采集时间'}
+                      value={localTime(modal[key + 'At'])}
+                    />
+                  </div>
+                ))}
               </>
             ) : modal.id ? (
               <>
                 <p>
-                  {modal.title} · 预估 {money(modal.estimate)}
+                  {modal.title} · 预估 {money(modal.estimate, s.options.currency)}
                 </p>
                 <Field
                   type="number"
                   min="0"
                   step=".01"
                   name="actual"
-                  label="账单实付（元）"
+                  label={'账单实付（' + s.options.currency + '）'}
                   required
                 />
               </>
@@ -227,7 +292,7 @@ export function Ledger({ id, report = false }) {
                     min="0"
                     step=".01"
                     name="estimate"
-                    label="预估（元）"
+                    label={'预估（' + s.options.currency + '）'}
                     required
                   />
                   <Field
@@ -244,7 +309,7 @@ export function Ledger({ id, report = false }) {
                     min="0"
                     step=".01"
                     name="actual"
-                    label="账单实付（元）"
+                    label={'账单实付（' + s.options.currency + '）'}
                     required
                   />
                 )}

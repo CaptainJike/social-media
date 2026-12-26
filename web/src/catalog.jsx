@@ -171,9 +171,9 @@ export function AssetActions({ asset: a, close, show }) {
             用于新选题
           </button>
         )}
-        {['h3', 'portrait'].includes(a.usage) && (
+        {a.type === 'video' && (!a.format || a.format.toLowerCase() === 'mp4') && (
           <a className="btn soft" href={'#captions/asset-' + a.id}>
-            {a.usage === 'h3' ? '带入母图修复' : '带入视频增强与字幕'}
+            {a.usage === 'h3' && s.options.repair ? '带入母图修复' : '带入视频增强与字幕'}
           </a>
         )}
         <a

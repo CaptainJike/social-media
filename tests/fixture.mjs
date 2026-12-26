@@ -7,7 +7,7 @@ import { pilot, seed } from './seed.mjs'
 import { loadLibrary } from '../server/library.mjs'
 import { openDatabase, transaction, persistState } from '../storage/database.mjs'
 export async function fixture(t, mediaWorker, recognize) {
-  const root = mkdtempSync(join(tmpdir(), 'molicat-test-'))
+  const root = mkdtempSync(join(tmpdir(), 'social-media-test-'))
   t.after(() => rmSync(root, { force: true, recursive: true }))
   const dir = join(root, 'data')
   const home = join(root, 'OpenTV', '试镜测试')

@@ -1,3 +1,5 @@
+import { RuntimeTools } from './runtime'
+import { ratios, languages } from '../../modules/topics/preferences.mjs'
 import { scope } from './scope'
 import React, { useEffect, useRef, useState } from 'react'
 import {
@@ -36,6 +38,56 @@ function date(t) {
     hour12: false,
   })
 }
+function AssignVersion({ v }) {
+  const { s, run, busy } = useApp()
+  const [open, toggle] = useState(false)
+  if (!s.episodes.length)
+    return (
+      <a className="btn soft" href="#topics">
+        先创建项目
+      </a>
+    )
+  return (
+    <>
+      <button className="soft" onClick={() => toggle(true)}>
+        归入项目
+      </button>
+      {open && (
+        <Modal title="归入项目并审片" close={() => toggle(false)}>
+          <form
+            onSubmit={async (ev) => {
+              ev.preventDefault()
+              const episode = new FormData(ev.currentTarget).get('owner')
+              if (
+                await run({ type: 'attach', version: v.key, episode }, '已归入项目，原文件保持不变')
+              ) {
+                toggle(false)
+                location.hash = 'review/' + v.key
+              }
+            }}
+          >
+            <label className="field">
+              <span>选择制作项目</span>
+              <select required name="owner">
+                {s.episodes.map((e) => (
+                  <option value={e.id} key={e.id}>
+                    {e.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="helper">直接使用已导出的成片，无需再次转码。请先确认项目归属。</p>
+            <footer>
+              <button type="submit" className="primary" disabled={busy}>
+                归入并审片
+              </button>
+            </footer>
+          </form>
+        </Modal>
+      )}
+    </>
+  )
+}
 function editUrl(draft, episode) {
   return '#captions/' + (episode || '_') + '/' + draft
 }
@@ -48,28 +100,37 @@ export function CaptionStudio({ episodeId }) {
     [posting, submit] = useState(false)
   const [job, update] = useState(null),
     [preview, setPreview] = useState(null)
-  const branded = s.account.preset === 'molicat'
-  const [hailuo, setHailuo] = useState(false)
-  const linked = s.assets.find(
-    (a) => episodeId === 'asset-' + a.id && ['h3', 'portrait'].includes(a.usage),
+  const { enhancement, repair } = s.options
+  const [mode, setMode] = useState(enhancement ? 'moli' : 'standard')
+  const [ratio, setRatio] = useState(s.options.ratio)
+  const [language, setLanguage] = useState(s.options.language)
+  const branded = enhancement && mode === 'moli',
+    hailuo = repair && mode === 'moli-hailuo'
+  const originals = s.assets.filter(
+    (a) => a.type === 'video' && a.url && (!a.format || a.format.toLowerCase() === 'mp4'),
   )
+  const linked = originals.find((a) => episodeId === 'asset-' + a.id)
+  function take(a) {
+    if (!a) {
+      choose(null)
+      return
+    }
+    if (a.bytes > 4 * 1024 ** 3) {
+      warn('素材超过 4 GiB，请先截取需要的片段')
+      return
+    }
+    warn('')
+    setMode(
+      a.usage === 'h3' && repair
+        ? 'moli-hailuo'
+        : a.usage === 'portrait' && enhancement
+          ? 'moli'
+          : 'standard',
+    )
+    choose({ name: a.title, size: a.bytes, asset: a.id })
+  }
   useEffect(() => {
-    if (!linked) return
-    const ctrl = new AbortController()
-    setHailuo(linked.usage === 'h3')
-    fetch(linked.url, { signal: ctrl.signal })
-      .then((r) => {
-        if (!r.ok) throw Error('无法读取账号内的原片')
-        return r.blob()
-      })
-      .then((blob) => {
-        if (!ctrl.signal.aborted)
-          choose(new File([blob], linked.title + '.mp4', { type: 'video/mp4' }))
-      })
-      .catch((e) => {
-        if (!ctrl.signal.aborted) warn(e.message)
-      })
-    return () => ctrl.abort()
+    if (linked) take(linked)
   }, [linked?.id])
   const repairs = s.assets.filter((a) => a.preset === 'moli-hailuo')
   const fileInput = useRef()
@@ -79,6 +140,7 @@ export function CaptionStudio({ episodeId }) {
   const processing = posting || job?.status === 'processing'
   useEffect(() => {
     let live = true
+    if (!s.runtime.captions) return
     call('/drafts')
       .then((data) => {
         if (live) list(data)
@@ -92,13 +154,14 @@ export function CaptionStudio({ episodeId }) {
   }, [s])
   useEffect(() => {
     let live = true
+    if (!s.runtime.captions) return
     call('/jobs')
       .then((jobs) => {
         if (!live) return
         const last = sessionStorage.getItem(savedJob)
         const active =
           jobs.find((j) => j.id === last) || jobs.find((j) => j.status === 'processing')
-        if (active?.mode === 'hailuo') setHailuo(true)
+        if (active?.mode === 'hailuo') setMode('moli-hailuo')
         if (active)
           update({
             ...active,
@@ -113,7 +176,7 @@ export function CaptionStudio({ episodeId }) {
     return () => {
       live = false
     }
-  }, [])
+  }, [s.runtime.captions])
   useEffect(() => {
     if (!job?.id || job.status !== 'processing') return
     let live = true,
@@ -151,7 +214,7 @@ export function CaptionStudio({ episodeId }) {
       return
     }
     if (f.size > 4 * 1024 ** 3) {
-      warn('单个视频请控制在 4 GB 以内')
+      warn('单个视频请控制在 4 GiB 以内')
       return
     }
     warn('')
@@ -164,10 +227,16 @@ export function CaptionStudio({ episodeId }) {
     warn('')
     try {
       const form = new FormData()
-      form.append('video', file)
+      if (!file.asset) form.append('video', file)
+      form.append('ratio', ratio)
+      form.append('language', language)
       form.append('preset', hailuo ? 'moli-hailuo' : branded ? 'moli' : 'standard')
       if (!hailuo) form.append('captions', 'hud')
-      const result = await call('/process', { method: 'POST', body: form })
+      const result = await call('/process', {
+        method: 'POST',
+        body: form,
+        headers: file.asset ? { 'X-Asset-ID': file.asset } : {},
+      })
       choose(null)
       if (result.asset) {
         update({ ...result, status: 'done', mode: 'hailuo' })
@@ -196,21 +265,32 @@ export function CaptionStudio({ episodeId }) {
       warn(e.message)
     }
   }
+  if (!s.runtime.captions)
+    return (
+      <section className="panel caption-import">
+        <h2>准备本地视频工具</h2>
+        <p>首次制作时安装一次即可。添加字幕可以手动完成，语音模型按需下载。</p>
+        <RuntimeTools parts={['captions']} compact />
+      </section>
+    )
   return (
     <div className="caption-workspace">
       <section className="panel caption-import">
         <div className="section">
-          <h2>{branded ? '茉莉工作室' : '竖版视频与字幕'}</h2>
-          {branded && (
-            <div className="moli-presets" role="group" aria-label="处理预设">
-              {['480P 增强与字幕', '海螺 · 母图修复'].map((label, i) => (
+          <h2>视频与字幕</h2>
+          {(enhancement || repair) && (
+            <div className="studio-presets" role="group" aria-label="处理预设">
+              {[
+                ['standard', '通用处理'],
+                ...(enhancement ? [['moli', '480P 增强与字幕']] : []),
+                ...(repair ? [['moli-hailuo', '海螺 · 母图修复']] : []),
+              ].map(([key, label]) => (
                 <button
-                  key={label}
-                  aria-pressed={hailuo === (i === 1)}
+                  key={key}
+                  aria-pressed={mode === key}
                   disabled={!!processing}
                   onClick={() => {
-                    if (hailuo === (i === 1)) return
-                    setHailuo(i === 1)
+                    setMode(key)
                     update(null)
                     warn('')
                   }}
@@ -241,6 +321,71 @@ export function CaptionStudio({ episodeId }) {
             </label>
           )}
         </div>
+        <div className="section video-options">
+          {!!originals.length && (
+            <label>
+              素材库
+              <select
+                aria-label="选用素材库视频"
+                disabled={!!processing}
+                value={file?.asset || ''}
+                onChange={(e) => take(originals.find((a) => a.id === e.target.value))}
+              >
+                <option value="">选择已有 MP4</option>
+                {originals.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {!hailuo && !branded && (
+            <label>
+              输出画幅
+              <select
+                disabled={!!processing}
+                value={ratio}
+                onChange={(e) => setRatio(e.target.value)}
+              >
+                {ratios.map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {!hailuo && (
+            <label>
+              识别语言
+              <select
+                disabled={!!processing}
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+              >
+                {languages.map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+        {branded && !s.runtime.enhancement && <RuntimeTools parts={['enhancement']} compact />}
+        {(branded || hailuo) && !s.runtime.plate && !s.options.plateAsset && (
+          <p className="warn">请在创作规则中选择固定机位母图，或切换通用处理。</p>
+        )}
+        {branded && !s.runtime.weights && (
+          <p className="warn">请按模型清单准备固定机位增强权重。</p>
+        )}
+        {!hailuo && (!s.runtime.model || !s.runtime.recognition) && (
+          <details className="recognition-info">
+            <summary>可使用手动字幕 · 准备自动识别</summary>
+            <RuntimeTools compact parts={s.runtime.model ? ['recognition'] : ['speech']} />
+          </details>
+        )}
         <div className="caption-grid">
           <input
             ref={fileInput}
@@ -274,7 +419,10 @@ export function CaptionStudio({ episodeId }) {
               </button>
               <FileVideo size={26} />
               <strong>{file.name}</strong>
-              <span>{(file.size / 1024 ** 2).toFixed(1)} MB · 同一原片将自动复用已有底片</span>
+              <span>
+                {file.asset ? '本账号素材' : (file.size / 1024 ** 2).toFixed(1) + ' MiB'} ·
+                同一原片和处理设置会复用草稿
+              </span>
               <button className="primary" onClick={start}>
                 {hailuo ? '开始母图修复' : '准备底片并编辑字幕'} <ArrowRight size={16} />
               </button>
@@ -301,8 +449,8 @@ export function CaptionStudio({ episodeId }) {
                 {hailuo
                   ? '点击或拖入 MP4 · 768 × 1344 · 24 fps'
                   : branded
-                    ? '点击选择或拖入 MP4 · 茉莉固定机位竖片'
-                    : '保留完整画面 · 1080 × 1920 · 30 分钟以内'}
+                    ? '点击选择或拖入 MP4 · 固定机位竖片'
+                    : 'MP4 · 4 GiB 以内 · 最长 30 分钟 · 最高 60 fps'}
               </span>
             </button>
           )}
@@ -311,15 +459,15 @@ export function CaptionStudio({ episodeId }) {
               <div>
                 <ScanLine />
                 <div>
-                  <strong>对齐茉莉母图</strong>
-                  <small>仅适用茉莉固定机位，背景不匹配时停止</small>
+                  <strong>对齐本账号母图</strong>
+                  <small>仅适用固定机位，背景不匹配时停止</small>
                 </div>
               </div>
               <div>
                 <ShieldCheck />
                 <div>
                   <strong>修复右下角水印</strong>
-                  <small>保留原声、原分辨率和 MoliCat 墙标</small>
+                  <small>保留原声、原分辨率和 原有墙标</small>
                 </div>
               </div>
               <div>
@@ -335,18 +483,20 @@ export function CaptionStudio({ episodeId }) {
               <div>
                 <ShieldCheck />
                 <div>
-                  <strong>{branded ? '去水印与墙标保护' : '账号专属底片'}</strong>
-                  <small>
-                    {branded ? '保留 MoliCat 墙标与原声' : '保留原画面与声音，不使用品牌母图'}
-                  </small>
+                  <strong>{branded ? '去水印与墙标保护' : '原片与声音'}</strong>
+                  <small>{branded ? '保留原有墙标与原声' : '保留原画面和原声'}</small>
                 </div>
               </div>
               <div>
                 <ScanLine />
                 <div>
-                  <strong>{branded ? '增强至 1080P' : '适配竖版画布'}</strong>
+                  <strong>{branded ? '增强至 1080P' : '适配所选画幅'}</strong>
                   <small>
-                    {branded ? 'Real-ESRGAN · 保留无字幕底片' : '等比缩放，空白区域补黑边'}
+                    {branded
+                      ? 'Real-ESRGAN · 保留无字幕底片'
+                      : ratio === 'source'
+                        ? '沿用原片尺寸，奇数边补齐至偶数'
+                        : '等比缩放，空白区域补黑边'}
                   </small>
                 </div>
               </div>
@@ -355,7 +505,7 @@ export function CaptionStudio({ episodeId }) {
                 <div>
                   <strong>{branded ? '识别口播与关键词' : '本地字幕'}</strong>
                   <small>
-                    {branded ? '实时校对 HUD 字幕，确认后导出' : '无语音或模型时可手写一整句字幕'}
+                    {branded ? '实时校对 HUD 字幕，确认后导出' : '缺少模型或语音时可手动填写字幕'}
                   </small>
                 </div>
               </div>
@@ -545,9 +695,12 @@ export function CaptionStudio({ episodeId }) {
                       去审片
                     </a>
                   ) : (
-                    <a className="btn soft" href={editUrl(v.draft)}>
-                      编辑字幕
-                    </a>
+                    <>
+                      <AssignVersion v={v} />
+                      <a className="btn soft" href={editUrl(v.draft)}>
+                        编辑字幕
+                      </a>
+                    </>
                   )}
                 </div>
               </div>

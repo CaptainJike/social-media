@@ -1,3 +1,4 @@
+import { defaults } from './preferences.mjs'
 const weights = {
   demand: 20,
   emotion: 15,
@@ -52,7 +53,13 @@ export function rankedCandidates(items) {
     .map((row) => ({ row, ...evaluateCandidate(row) }))
     .sort((a, b) => Number(b.eligible) - Number(a.eligible) || (b.score ?? -1) - (a.score ?? -1))
 }
-export function preflight({ title = '', text = '', tags = '', branded = false }) {
+export function preflight({
+  title = '',
+  text = '',
+  tags = '',
+  branded = false,
+  options = defaults(branded ? 'molicat' : 'standard'),
+}) {
   const lines = text
     .trim()
     .split(/\r?\n/)
@@ -72,14 +79,16 @@ export function preflight({ title = '', text = '', tags = '', branded = false })
   if (readings.length) issues.push('配音前确认读法 · ' + readings.join('、'))
   const topics = [...tags.matchAll(/#([^\s#]+)/g)].map((m) => m[1])
   if (new Set(topics).size < topics.length) issues.push('有重复话题')
-  if (branded) {
-    if (length(title) > 20) issues.push('标题超过 20 字')
-    if (topics.length !== 5) issues.push('当前 ' + topics.length + ' 个话题，账号参考为 5 个')
-    const long = lines.map((x, i) => (length(x) > 14 ? i + 1 : null)).filter(Boolean)
-    if (long.length) issues.push('字幕超过 14 字的行 · ' + long.join('、'))
-    const risky = ['拍片', '扣1', '扣2', '未实测', '评论区见', '链接在评论区'].filter((w) =>
-      text.includes(w),
-    )
+  {
+    const { titleLimit, tagCount, lineLimit, watchWords } = options
+    if (titleLimit && length(title) > titleLimit) issues.push('标题超过 ' + titleLimit + ' 字')
+    if (tagCount && topics.length !== tagCount)
+      issues.push('当前 ' + topics.length + ' 个话题，账号参考为 ' + tagCount + ' 个')
+    const long = lines
+      .map((x, i) => (lineLimit && length(x) > lineLimit ? i + 1 : null))
+      .filter(Boolean)
+    if (long.length) issues.push('字幕超过 ' + lineLimit + ' 字的行 · ' + long.join('、'))
+    const risky = watchWords.filter((w) => text.includes(w))
     if (risky.length) issues.push('复核账号用语 · ' + risky.join('、'))
   }
   const facts = lines.filter((l) => /\d|结果|发现|实测/.test(l))

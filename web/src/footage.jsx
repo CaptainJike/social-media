@@ -97,11 +97,13 @@ export function Footage({ source, player }) {
               {metrics.cuts.length} 处
             </p>
           )}
-          {s.account.preset === 'molicat' && metrics.stillPercent > 45 && (
+          {[s.options.stillHigh, s.options.stillWarn].some(
+            (n) => n > 0 && metrics.stillPercent > n,
+          ) && (
             <p className="warn">
-              {metrics.stillPercent > 60
-                ? '静止占比超过 60%，建议重点复查。'
-                : '静止占比超过 45%，建议复查。'}
+              {s.options.stillHigh > 0 && metrics.stillPercent > s.options.stillHigh
+                ? '静止占比超过 ' + s.options.stillHigh + '%，建议重点复查。'
+                : '静止占比超过 ' + s.options.stillWarn + '%，建议复查。'}
               依据账号内部经验阈值。
             </p>
           )}

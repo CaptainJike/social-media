@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
 
-const form = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>MoliCat 本地上传测试</title>
+const form = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Social Media 本地上传测试</title>
 <h1>本地模拟稿</h1><p>合成素材 · 仅发送到本机</p>
 <label>视频 <input type="file" accept="video/mp4" id="video"></label>
 <button id="choose">选择封面</button><label>标题 <input id="title"></label>
@@ -33,7 +33,7 @@ document.querySelector('#choose').onclick = () => {
 </script></html>`
 
 export async function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), 'molicat-ego-'))
+  const dir = mkdtempSync(join(tmpdir(), 'social-media-ego-'))
   const video = join(dir, '模拟成片.mp4')
   const cover = join(dir, '测试封面.png')
   const id = randomUUID()
@@ -108,7 +108,7 @@ export async function fixture() {
       cover,
       received,
       close,
-      name: 'MoliCat本地演练-' + id.slice(0, 12),
+      name: 'Social Media本地演练-' + id.slice(0, 12),
       url: 'http://127.0.0.1:' + server.address().port + base,
     }
   } catch (e) {

@@ -14,7 +14,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
-const executable = fileURLToPath(new URL('../../.venv/bin/python', import.meta.url))
+import { python as executable } from '../../tools/runtime.mjs'
 const script = fileURLToPath(new URL('./media_worker.py', import.meta.url))
 const execute = promisify(execFile)
 const errors = {

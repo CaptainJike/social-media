@@ -55,7 +55,7 @@
       </section>
       <section class="stage">
         <div class="row meta">
-          <span><i></i>实时预览</span><small>1080 × 1920</small>
+          <span><i></i>实时预览</span><small id="resolution"></small>
         </div>
         <div class="viewport">
           <div id="screen">
@@ -91,7 +91,7 @@
             <button id="revert" class="subtle">还原本句</button>
           </div>
           <div class="row detail"><small id="timing"></small><small id="length"></small></div>
-          <textarea id="text" aria-label="当前字幕" rows="2" maxlength="24" spellcheck="false"></textarea>
+          <textarea disabled id="text" aria-label="当前字幕" rows="2" maxlength="24" spellcheck="false"></textarea>
           <div class="row keys">
             <h3>关键词高亮</h3>
             <button id="mark" title="选中字幕文字后点击" disabled>

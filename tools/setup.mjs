@@ -1,15 +1,34 @@
 import { existsSync, readFileSync, writeFileSync, statfsSync, accessSync, constants } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { homedir } from 'node:os'
+import { python, manifest, capabilities, enhancementPath, speechDir, windows } from './runtime.mjs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 process.chdir(fileURLToPath(new URL('../', import.meta.url)))
 const mode = process.argv[2] || 'setup'
-const python = '.venv/bin/python'
-const manifest = JSON.parse(readFileSync('models/manifest.json', 'utf8'))
+const packages = {
+  captions: ['flask', 'numpy', 'opencv-python-headless', 'pillow'],
+  recognition: ['jieba', 'opencc-python-reimplemented', 'faster-whisper', 'numpy'],
+  enhancement: ['torch'],
+}
+function installParts(parts) {
+  const requested = new Set(parts.flatMap((k) => packages[k]))
+  // Install the selected parts against the same lock without removing existing optional tools.
+  run('uv', [
+    'pip',
+    'install',
+    '--python',
+    python,
+    '-c',
+    'requirements.lock',
+    '-r',
+    'vendor/media-parser/requirements.lock',
+    ...requested,
+  ])
+  run('uv', ['pip', 'check', '--python', python])
+}
 function run(name, args) {
-  const result = spawnSync(name, args, { stdio: 'inherit' })
+  const result = spawnSync(name, args, { stdio: 'inherit', shell: windows && name === 'npm' })
   if (result.status !== 0) throw Error(name + ' 执行失败，请检查依赖或网络')
 }
 function available(command) {
@@ -29,7 +48,14 @@ function prepare() {
     process.platform,
     process.arch,
     process.versions.modules,
-    fingerprint(['package.json', 'package-lock.json', 'requirements.lock', 'tools/setup.mjs']),
+    fingerprint([
+      'package.json',
+      'package-lock.json',
+      'requirements.lock',
+      'vendor/media-parser/requirements.lock',
+      'tools/setup.mjs',
+      'tools/runtime.mjs',
+    ]),
   ].join('-')
   const uiFiles = readFileSync('tools/source-files.txt', 'utf8')
     .trim()
@@ -40,7 +66,8 @@ function prepare() {
         f.startsWith('web/') ||
         f.startsWith('public/') ||
         f.startsWith('modules/topics/') ||
-        f.startsWith('modules/editor/editor.'),
+        f.startsWith('modules/editor/editor.') ||
+        f === 'modules/editor/frame.mjs',
     )
   const uiKey = fingerprint(uiFiles)
   const installStamp = 'node_modules/.social-media-setup'
@@ -48,7 +75,7 @@ function prepare() {
   const install =
     mode === 'setup' ||
     !existsSync(python) ||
-    !existsSync('node_modules/.bin/vite') ||
+    !existsSync(windows ? 'node_modules/.bin/vite.cmd' : 'node_modules/.bin/vite') ||
     !existsSync('node_modules/react/package.json') ||
     !existsSync('node_modules/saxes/package.json') ||
     stamp(installStamp) !== installKey
@@ -73,8 +100,8 @@ function prepare() {
       0
     )
       throw Error('项目 .venv 中的 Python 版本异常，请移走该虚拟环境后重试。')
-    run('uv', ['pip', 'sync', '--python', python, 'requirements.lock'])
-    run('uv', ['pip', 'check', '--python', python])
+    const previous = capabilities()
+    installParts(Object.keys(packages).filter((k) => previous[k]))
   }
   console.log('正在构建工作台页面。')
   run('npm', ['run', 'build'])
@@ -91,7 +118,11 @@ function ready() {
   if (mode === 'ensure' && !finish) return
   if (!existsSync(python) || !existsSync('dist/index.html'))
     throw Error('请在项目根目录运行 npm run setup')
+  if (Object.hasOwn(packages, mode))
+    installParts(mode === 'enhancement' ? ['captions', mode] : [mode])
+  if (mode === 'full') installParts(Object.keys(packages))
   if (mode === 'speech') {
+    installParts(['recognition'])
     const { repository, revision, size } = manifest.speech
     console.log('仅下载通用语音模型，' + size)
     run(python, [
@@ -105,24 +136,60 @@ function ready() {
   execFileSync(python, [
     '-IB',
     '-c',
-    'import cv2, torch, flask, jieba, opencc, requests, bs4, lxml, faster_whisper; import sys; assert sys.version_info[:2]==(3,12)',
+    'import requests,bs4,lxml,sys; assert sys.version_info[:2]==(3,12)',
   ])
-  if (finish) finish()
-  const model = join('models', manifest.enhancement.filename)
-  const verified =
-    existsSync(model) &&
-    createHash('sha256').update(readFileSync(model)).digest('hex') === manifest.enhancement.sha256
-  const root = join(
-    homedir(),
-    '.cache/huggingface/hub/models--Systran--faster-whisper-small/snapshots',
-    manifest.speech.revision,
-  )
+  const tools = capabilities()
   console.log('基础环境通过 · Node ' + process.version + ' · Python 3.12 · FFmpeg / FFprobe')
+  if (mode === 'doctor')
+    console.log(
+      '可用磁盘 ' +
+        ((statfsSync('.').bavail * statfsSync('.').bsize) / 1024 ** 3).toFixed(1) +
+        ' GiB',
+    )
+  const checks = {
+    captions: 'import cv2, flask, numpy, PIL',
+    recognition: 'import jieba, opencc, faster_whisper',
+    enhancement: 'import torch',
+  }
+  const labels = { captions: '视频与字幕', recognition: '语音识别', enhancement: '固定机位增强' }
+  for (const key of Object.keys(packages)) {
+    const command = key === 'recognition' ? 'speech' : key
+    if (!tools[key]) {
+      if (mode === key || mode === 'full' || (key === 'recognition' && mode === 'speech'))
+        throw Error('组件安装不完整，请重试')
+      console.log(labels[key] + ' · 可选，npm run setup:' + command)
+    } else if (
+      mode === 'doctor' ||
+      mode === 'full' ||
+      mode === key ||
+      (mode === 'speech' && key === 'recognition')
+    ) {
+      run(python, ['-IB', '-c', checks[key]])
+      console.log(labels[key] + ' · 依赖正常')
+    }
+  }
+  if (tools.captions && ['doctor', 'captions', 'full'].includes(mode)) {
+    run(python, [
+      '-B',
+      '-c',
+      `from modules.editor.moli_hud import HUD,font_source
+cue={"text":"字幕检查","start":0,"end":1,"keys":[]}
+hud=HUD([cue]);hud.layout(0)
+assert hud.slide(cue,0).getbbox()
+print("字体渲染正常 ·",font_source()[0])`,
+    ])
+  }
+  if (mode === 'doctor')
+    console.log('语音模型位置 · ' + speechDir + '\n增强模型位置 · ' + enhancementPath)
+  const verified =
+    existsSync(enhancementPath) &&
+    createHash('sha256').update(readFileSync(enhancementPath)).digest('hex') ===
+      manifest.enhancement.sha256
   console.log(
-    '语音识别 · ' +
-      (existsSync(join(root, 'model.bin')) ? '已缓存' : '可选，运行 npm run model:speech 下载'),
+    'Whisper small · ' + (tools.model ? '已缓存' : '可选，运行 npm run model:speech 下载'),
   )
   console.log('品牌增强 · ' + (verified ? '权重校验通过' : '可选，未提供已校验的专用权重'))
+  if (finish) finish()
 }
 try {
   ready()

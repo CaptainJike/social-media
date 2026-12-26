@@ -1,3 +1,4 @@
+import { RuntimeTools } from './runtime'
 import { scope } from './scope'
 import React, { useEffect, useRef, useState } from 'react'
 import {
@@ -77,7 +78,7 @@ function Intake({ busy, submit }) {
             maxLength={4096}
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            placeholder="粘贴抖音分享链接或整段分享文字"
+            placeholder="粘贴公开分享链接或整段分享文字"
             disabled={busy}
           />
         </label>
@@ -364,7 +365,7 @@ function Result({ item, onSave }) {
 }
 
 export function Breakdowns({ id }) {
-  const { notify } = useApp()
+  const { s, notify } = useApp()
   const [items, history] = useState([])
   const [item, setItem] = useState(null)
   const [job, setJob] = useState(null)
@@ -455,6 +456,12 @@ export function Breakdowns({ id }) {
   const active = item && selected === item.id
   return (
     <div className="ref-page">
+      {(!s.runtime.model || !s.runtime.recognition) && (
+        <details className="panel recognition-info">
+          <summary>口播转写需要本地识别模型 · 查看安装选项</summary>
+          <RuntimeTools compact parts={s.runtime.model ? ['recognition'] : ['speech']} />
+        </details>
+      )}
       <Intake busy={busy || !loaded} submit={submit} />
       {busy && (
         <div role="status" className="panel ref-status">

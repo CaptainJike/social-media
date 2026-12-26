@@ -1,13 +1,16 @@
 """Real-ESRGAN model loader adapted from pixverse-cleaner. See accompanying license."""
 
 import hashlib
+import os
 import json
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from config.paths import ROOT
 
-MODEL_PATH = ROOT / "models" / "realesr-animevideov3.pth"
+MODEL_PATH = (
+    Path(os.environ.get("SOCIAL_MEDIA_MODELS", ROOT / "models")) / "realesr-animevideov3.pth"
+)
 SCALE = 4
 
 
@@ -41,9 +44,7 @@ def load_model(device):
         or hashlib.sha256(MODEL_PATH.read_bytes()).hexdigest() != manifest["sha256"]
     ):
         raise ValueError("本机缺少已校验的增强模型，请查看 models/manifest.json")
-    model = SRVGGNetCompact(
-        num_in_ch=3, num_out_ch=3, num_feat=64, num_conv=16, upscale=SCALE
-    )
+    model = SRVGGNetCompact(num_in_ch=3, num_out_ch=3, num_feat=64, num_conv=16, upscale=SCALE)
     state = torch.load(MODEL_PATH, map_location=device, weights_only=True)
     if "params_ema" in state:
         state = state["params_ema"]

@@ -1,0 +1,349 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright-core'
+import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { setTimeout as wait } from 'node:timers/promises'
+import { server } from '../server/main.mjs'
+import { backup, restore } from '../tools/backup.mjs'
+
+function temp(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'studio smoke-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+async function start(t, dir) {
+  const app = server(dir, { online: async () => false })
+  await new Promise((ok) => app.listen(0, '127.0.0.1', ok))
+  async function stop() {
+    if (!app.listening) return
+    await new Promise((ok) => {
+      app.close(ok)
+      // Chrome can keep a speculative socket open until the browser teardown hook.
+      app.closeAllConnections()
+    })
+  }
+  t.after(stop)
+  const url = 'http://127.0.0.1:' + app.address().port + '/'
+  const base = (await fetch(url)).url
+  const read = () => get(base + 'api/state')
+  return { url, base, read, stop }
+}
+function sample(root) {
+  const path = join(root, 'city.mp4')
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=navy:s=320x180:d=1:r=12',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=550:duration=1',
+    '-c:v',
+    'libx264',
+    '-c:a',
+    'aac',
+    path,
+  ])
+  return path
+}
+async function get(url) {
+  const r = await fetch(url)
+  assert.equal(r.status, 200)
+  return r.json()
+}
+const post = (url, body) =>
+  fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+async function pageFor(t, base) {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 1340, height: 900 } })
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.setDefaultTimeout(20000)
+  await page.goto(base)
+  const click = (name) => page.getByRole('button', { name, exact: true }).first().click()
+  const shown = (name) =>
+    page.getByText(name, { exact: true }).filter({ visible: true }).first().waitFor()
+  return { page, click, shown, errors }
+}
+test('browser: independent library MP4 to caption draft, assign without copying, edit card, approve, back up and reopen', async (t) => {
+  const root = temp(t),
+    video = sample(root),
+    data = join(root, 'workspace')
+  const { url, base, read, stop } = await start(t, data)
+  const { page: p, click, shown, errors } = await pageFor(t, base)
+  await p.goto(base + '#review')
+  await shown('去选题池')
+  assert.doesNotMatch(await p.locator('body').innerText(), /OpenTV|Codex/)
+  await p.goto(base + '#topics')
+  await click('新建选题')
+  await p.locator('[name=title]').fill('城市风景')
+  await click('保存选题')
+  await click('选这条')
+  await click('确认选题')
+  await shown('更新进度')
+  assert.doesNotMatch(await p.locator('.detail').innerText(), /Codex|OpenTV/)
+  const { account, episodes } = await read()
+  await p.goto(base + '#assets')
+  await p.locator('input[type=file]').setInputFiles(video)
+  await p.getByText('city.mp4', { exact: true }).first().click()
+  await p.getByRole('link', { name: '带入视频增强与字幕' }).click()
+  await p.locator('.caption-drop strong').filter({ hasText: 'city.mp4' }).waitFor()
+  await p.getByLabel('输出画幅').selectOption('source')
+  await p.getByLabel('识别语言').selectOption('auto')
+  const sent = p.waitForRequest((r) => r.url().endsWith('/api/captions/process'))
+  await click('准备底片并编辑字幕')
+  const req = await sent
+  assert.equal(req.headers()['x-asset-id'], (await read()).assets[0].id)
+  assert.ok(req.postDataBuffer().length < readFileSync(video).length)
+  await p.locator('#text').fill('城市微光')
+  await shown('320 × 180')
+  await shown('已保存到本机')
+  assert.equal(await p.locator('#overlay').evaluate((el) => el.width), 320)
+  await p.locator('#export').click()
+  await p.getByText('查看导出记录', { exact: true }).click()
+  await click('归入项目')
+  const [original] = (await read()).captionVersions
+  assert.equal(original.episodeId, null)
+  const src = join(data, 'accounts', account.id, 'renders', original.key, 'preview.mp4')
+  const before = readFileSync(src)
+  await click('归入并审片')
+  await p.waitForURL('**/#review/' + original.key)
+  assert.equal((await read()).captionVersions[0].episodeId, episodes[0].id)
+  assert.deepEqual(readFileSync(src), before)
+  await click('通过此版')
+  await shown('通过')
+  await click('编辑信息卡')
+  await click('在此添加')
+  await p.getByPlaceholder('例如　视频时长').fill('城市')
+  await p.getByPlaceholder('例如　5 秒').fill('夜色')
+  const saved = p.waitForResponse((r) => r.url().endsWith('/api/render'))
+  await click('另存为新版本')
+  const r = await saved
+  const body = await r.json()
+  assert.equal(r.status(), 200, body.error)
+  await p.waitForURL('**/#review/' + body.id)
+  await click('通过此版')
+  await shown('通过')
+  const s = await read()
+  const result = s.captionVersions.find((v) => v.key === body.id)
+  assert.deepEqual(
+    [result.width, result.height, result.frames, result.audio, result.episodeId],
+    [320, 180, 12, true, episodes[0].id],
+  )
+  assert.equal(s.reviews.filter((r) => r.result === '通过').length, 2)
+  assert.equal(s.projects.length, 0)
+  assert.deepEqual(s.concat, [])
+  assert.deepEqual(readFileSync(src), before)
+  assert.deepEqual(
+    Buffer.from(await (await fetch(new URL(s.assets[0].url, url))).arrayBuffer()),
+    readFileSync(video),
+  )
+  const b = await (await post(url + 'api/accounts', { name: '另一个账号' })).json()
+  const other = url + 'w/' + b.id + '/api/'
+  assert.equal(
+    (
+      await fetch(other + 'captions/process', {
+        method: 'POST',
+        headers: { 'X-Asset-ID': s.assets[0].id },
+      })
+    ).status,
+    404,
+  )
+  assert.equal(
+    (
+      await post(other + 'action', {
+        type: 'attach',
+        episode: episodes[0].id,
+        version: original.key,
+        revision: 0,
+      })
+    ).status,
+    400,
+  )
+  assert.equal(
+    (await post(other + 'render', { episode: episodes[0].id, source: original.key, cards: [] }))
+      .status,
+    400,
+  )
+  assert.equal(
+    (
+      await post(base + 'api/action', {
+        type: 'attach',
+        episode: episodes[0].id,
+        version: original.key,
+        revision: s.revision,
+      })
+    ).status,
+    400,
+  )
+  await p.close()
+  assert.deepEqual(errors, [])
+  await stop()
+  const copy = join(root, 'copy'),
+    restored = join(root, 'restored')
+  backup(data, account.id, copy)
+  restore(restored, copy)
+  const reopened = await start(t, restored)
+  const after = await reopened.read()
+  assert.equal(after.captionVersions.length, 2)
+  assert(after.captionVersions.every((x) => x.episodeId === episodes[0].id))
+  assert.deepEqual(after.reviews, s.reviews)
+  assert.equal(
+    (await get(reopened.base + 'api/captions/drafts/' + original.draft)).cues[0].text,
+    '城市微光',
+  )
+})
+test('browser: choose and remove integrations, edit content rules and record a 48 h observation', async (t) => {
+  const root = temp(t)
+  const { base, read } = await start(t, join(root, 'data'))
+  const { page: p, click, shown, errors } = await pageFor(t, base)
+  const library = join(root, 'project folder'),
+    dir = join(library, 'one'),
+    cut = join(root, 'timeline')
+  mkdirSync(dir, { recursive: true })
+  mkdirSync(cut)
+  writeFileSync(
+    join(dir, 'project.json'),
+    JSON.stringify({
+      id: 'sample',
+      name: '公园',
+      canvases: [{ id: 'first', file: 'canvas.json' }],
+    }),
+  )
+  writeFileSync(join(dir, 'canvas.json'), '{"nodes":[],"edges":[]}')
+  writeFileSync(join(cut, 'concat.json'), '{"name":"外部样片","video":{"width":320,"height":180}}')
+  writeFileSync(
+    join(cut, 'project.concat'),
+    '{"concat-project":1,"lanes":{"first":{}},"items":{"a":{}}}',
+  )
+  await click('切换或管理账号')
+  await click('集成管理')
+  for (const [name, path] of [
+    ['OpenTV', library],
+    ['Concat', cut],
+  ]) {
+    await click('关联 ' + name)
+    const location = p.locator('.integration input:not([type])').first()
+    await location.fill(join(root, 'missing'))
+    await click('检查路径')
+    await p.locator('dialog').getByRole('alert').filter({ hasText: '未找到路径' }).waitFor()
+    await location.fill(path)
+    await click('检查路径')
+    await shown('工程文件检查通过，可以关联。')
+    await click('确认关联')
+    await shown(path.endsWith('timeline') ? '已关联 1 个' : '文件可用 · 服务离线')
+  }
+  await click('启用 Codex')
+  await shown('停用 Codex')
+  await p.setViewportSize({ width: 390, height: 844 })
+  assert(await p.locator('dialog').evaluate((d) => d.scrollWidth <= d.clientWidth + 1))
+  await click('停用 Codex')
+  await shown('启用 Codex')
+  for (const name of ['OpenTV', 'Concat']) {
+    const box = p.locator('.integration').filter({ has: p.getByText(name, { exact: true }) })
+    await box.getByRole('button', { name: '解除', exact: true }).click()
+    await click('确认解除')
+    await shown('关联 ' + name)
+  }
+  await click('创作规则')
+  await p.getByLabel('栏目（逗号分隔）').fill('旅拍，风景')
+  await p.getByLabel('单期默认预算').fill('0')
+  await p.getByLabel('默认画幅').selectOption('square')
+  await click('保存创作规则')
+  await shown('已保存至当前账号')
+  assert.deepEqual((await read()).options.kinds, ['旅拍', '风景'])
+  await click('关闭')
+  await p.setViewportSize({ width: 1280, height: 900 })
+  await p.reload()
+  await click('新建选题')
+  assert.equal(await p.locator('[name=kind]').inputValue(), '旅拍')
+  assert.equal(await p.locator('[name=budget]').inputValue(), '0')
+  await p.locator('[name=title]').fill('旅拍样例')
+  await click('保存选题')
+  await click('选这条')
+  await click('确认选题')
+  await shown('更新进度')
+  await p.goto(base + '#report')
+  await click('记录数据')
+  const field = (k) => p.locator('[name=' + k + ']')
+  await field('window').selectOption('48h')
+  for (const [key, value] of Object.entries({
+    url: 'https://example.org/demo',
+    startTotal: '80',
+    endTotal: '79',
+    startAt: '2026-01-01T00:00',
+    endAt: '2026-01-03T00:00',
+    followers: '2',
+  }))
+    await field(key).fill(value)
+  await click('保存')
+  await shown('-1')
+  await shown('实测 48 小时')
+  assert.equal((await read()).metrics[0].followers, 2)
+  assert.deepEqual(errors, [])
+})
+async function complete(url) {
+  for (let i = 0; i < 300; i++) {
+    const item = await get(url)
+    if (item.status !== 'processing') {
+      assert.equal(item.status, 'done', item.error)
+      return item
+    }
+    await wait(100)
+  }
+  assert.fail('job timed out')
+}
+test('render profiles separate draft caches and preserve duration, audio, cues and dimensions', async (t) => {
+  const root = temp(t),
+    video = sample(root)
+  const { base, read } = await start(t, join(root, 'data'))
+  const api = base + 'api/captions/'
+  const keys = new Set()
+  const silent = join(root, 'silent.mp4')
+  execFileSync('ffmpeg', ['-v', 'error', '-i', video, '-an', '-c:v', 'copy', silent])
+  for (const [ratio, w, h, audio = true] of [
+    ['horizontal', 1920, 1080],
+    ['square', 1080, 1080],
+    ['vertical', 1080, 1920],
+    ['source', 320, 180, false],
+  ]) {
+    const form = new FormData()
+    form.append('preset', 'standard')
+    form.append('ratio', ratio)
+    form.append('video', new Blob([readFileSync(audio ? video : silent)]), 'same.mp4')
+    const job = await (await fetch(api + 'process', { method: 'POST', body: form })).json()
+    const { draft } = await complete(api + 'status/' + job.id)
+    keys.add(draft)
+    const path = api + 'drafts/' + draft
+    const d = await get(path)
+    assert.deepEqual([d.width, d.height], [w, h])
+    d.cues[0].text = '样片'
+    const save = await (
+      await fetch(path, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(d),
+      })
+    ).json()
+    const result = await (await post(path + '/export', { rev: save.rev })).json()
+    const { version } = await complete(api + 'drafts/export/' + result.token)
+    const row = (await read()).captionVersions.find((v) => v.key === version)
+    assert.deepEqual(
+      [row.width, row.height, row.frames, row.audio, row.duration],
+      [w, h, 12, audio, 1],
+    )
+    assert.match(row.cues, /样片/)
+  }
+  assert.equal(keys.size, 4)
+})

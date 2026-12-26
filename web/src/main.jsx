@@ -210,14 +210,21 @@ function App() {
                 {today}
               </span>
               <div className="grow" />
-              {page === 'captions' || page === 'breakdowns' ? (
+              {page === 'captions' ||
+              page === 'breakdowns' ||
+              (!s.projects.length && !s.connections.some((x) => x.kind === 'opentv')) ? (
                 <div className="online">
                   <HardDrive size={15} /> 本机处理
                 </div>
               ) : (
                 <div className={'online ' + (!s.online ? 'offline' : '')}>
                   <i />
-                  OpenTV {s.online ? '在线' : '离线'}
+                  OpenTV{' '}
+                  {s.connections.some((x) => x.kind === 'opentv' && !x.available)
+                    ? '路径失效'
+                    : s.online
+                      ? '在线'
+                      : '服务离线'}
                 </div>
               )}
               <button

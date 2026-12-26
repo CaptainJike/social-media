@@ -97,3 +97,129 @@
     display: none;
   }
 }
+.account-tabs {
+  margin: 15px 0;
+  gap: clamp(13px, 4vw, 28px);
+}
+.integration-list {
+  display: grid;
+  gap: 12px;
+}
+.integration {
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  min-width: 0;
+}
+.integration header,
+.linked-row,
+.setting-flag {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.integration header svg {
+  color: var(--blue);
+}
+.integration header span {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.integration .enabled,
+.integration [role='status'],
+.account-rules [role='status'] {
+  color: #097356;
+}
+.integration [role='alert'],
+.integration [role='status'] {
+  display: block;
+  margin-top: 9px;
+}
+.integration p,
+.linked-row small {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.65;
+}
+.integration button {
+  font-size: 13px;
+}
+.linked-row {
+  padding: 11px 0;
+  border-top: 1px solid var(--edge);
+}
+.linked-row > div {
+  flex: 1;
+  min-width: 0;
+}
+.linked-row button {
+  flex-shrink: 0;
+  padding: 4px;
+}
+.linked-row small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.setting-flag {
+  margin: 10px 0;
+  cursor: pointer;
+}
+.setting-flag input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--blue);
+}
+.account-rules input[type='color'] {
+  height: 42px;
+  padding: 6px;
+}
+.account-rules details {
+  border-top: 1px solid var(--edge);
+  padding: 12px 0;
+}
+.account-rules summary,
+.integration summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.account-rules .pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.integration details[open] summary,
+.integration[open] summary {
+  margin-bottom: 12px;
+}
+@media (max-width: 520px) {
+  .account-rules .pair {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .integration {
+    padding: 12px;
+  }
+  .integration .actions {
+    flex-wrap: wrap;
+  }
+}
+.recognition-info {
+  margin: 12px 0 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.recognition-info summary {
+  cursor: pointer;
+  color: var(--blue);
+}
+.local-tools {
+  padding: 8px 0;
+  line-height: 1.65;
+}
+.local-tools .linked-row button {
+  min-width: fit-content;
+  padding: 8px;
+}
+.local-tools ~ p,
+.local-tools small {
+  color: var(--muted);
+}

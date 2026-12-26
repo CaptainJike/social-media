@@ -14,15 +14,22 @@ def offline(event, args):
 
 sys.addaudithook(offline)
 
-import numpy as np
-from faster_whisper import WhisperModel
-from opencc import OpenCC
-
 MAX_SECONDS = 1800
 RATE = 16000
 
 
-def transcribe(path):
+def transcribe(path, options=None):
+    try:
+        import numpy as np
+        from faster_whisper import WhisperModel
+        from opencc import OpenCC
+    except ImportError:
+        return {"error": "MODEL"}
+    settings = options or {}
+    lang = settings.get("language", "zh")
+    prompt = ("你好，这是简体中文。请保留标点符号。" if lang == "zh" else "") + " ".join(
+        settings.get("vocabulary", [])
+    )
     # Local containers only, no playlists or network protocols. Keep silence in the timebase.
     proc = subprocess.run(
         [
@@ -76,18 +83,18 @@ def transcribe(path):
         return {"error": "MODEL"}
     segments, info = model.transcribe(
         audio,
-        language="zh",
+        language=None if lang == "auto" else lang,
         beam_size=5,
         word_timestamps=True,
         condition_on_previous_text=False,
         vad_filter=True,
         vad_parameters={"min_silence_duration_ms": 500},
-        initial_prompt="你好，这是简体中文。请保留标点符号。",
+        initial_prompt=prompt or None,
     )
     converter = OpenCC("t2s")
     cues = []
     for s in segments:
-        text = converter.convert(s.text.strip())
+        text = converter.convert(s.text.strip()) if info.language == "zh" else s.text.strip()
         start = round(max(cues[-1]["end"] if cues else 0, s.start), 3)
         end = round(min(duration, s.end), 3)
         if text and end > start:
@@ -103,4 +110,10 @@ def transcribe(path):
 
 
 if __name__ == "__main__":
-    print(json.dumps(transcribe(sys.argv[1]), ensure_ascii=False, allow_nan=False))
+    print(
+        json.dumps(
+            transcribe(sys.argv[1], json.loads(sys.argv[2]) if len(sys.argv) > 2 else None),
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+    )

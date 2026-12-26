@@ -10,8 +10,7 @@ export function ScriptCheck({ initial = '', name = '', asset = '' }) {
   const [title, setTitle] = useState((name || '').slice(0, 90)),
     [text, setText] = useState(initial),
     [tags, setTags] = useState('')
-  const branded = s.account.preset === 'molicat'
-  const result = preflight({ title, text, tags, branded })
+  const result = preflight({ title, text, tags, options: s.options })
   return (
     <details className="production-tools">
       <summary>口播预检与开头备选</summary>
@@ -46,8 +45,7 @@ export function ScriptCheck({ initial = '', name = '', asset = '' }) {
         </label>
       </div>
       <small>
-        {result.chars} 字 · {result.lines} 行。
-        {branded ? '按账号内部习惯提示，发布前需复核。' : '本地预检，仅供参考。'}此处为临时草稿。
+        {result.chars} 字 · {result.lines} 行。 按本账号创作规则预检，发布前需复核。此处为临时草稿。
       </small>
       <div className="tool-result">{result.issues.join('\n') || '未发现已知的文案问题。'}</div>
       {result.hooks.length > 0 && (

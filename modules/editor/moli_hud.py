@@ -1,7 +1,8 @@
-"""Time-driven caption layer for a 1080x1920 BGR frame. Shared between the browser preview and the final encode."""
+"""Time-driven caption layer for a BGR frame of any supported aspect ratio. Shared between the browser preview and the final encode."""
 
 import bisect
 import glob
+import os
 import json
 from functools import lru_cache
 from pathlib import Path
@@ -16,11 +17,36 @@ CYAN = (108, 250, 255, 255)
 
 
 @lru_cache(None)
+def font_source():
+    explicit = os.environ.get("SOCIAL_MEDIA_FONT")
+    candidates = (
+        [(explicit, 0)]
+        if explicit
+        else [
+            *(
+                (path, 11)
+                for path in glob.glob("/System/Library/AssetsV2/*/*/AssetData/PingFang.ttc")
+            ),
+            ("/System/Library/Fonts/STHeiti Medium.ttc", 0),
+            ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 2),
+            ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", 0),
+            (str(Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts" / "msyh.ttc"), 0),
+        ]
+    )
+    for path, index in candidates:
+        try:
+            face = ImageFont.truetype(path, 40, index=index)
+            if bytes(face.getmask("创")) != bytes(face.getmask("作")):
+                return path, index
+        except (OSError, ValueError):
+            continue
+    raise ValueError("缺少中文字体，请用 SOCIAL_MEDIA_FONT 指定可用的中文字体文件")
+
+
+@lru_cache(None)
 def font(size):
-    found = glob.glob("/System/Library/AssetsV2/*/*/AssetData/PingFang.ttc")
-    if found:
-        return ImageFont.truetype(found[0], size, index=11)
-    return ImageFont.truetype("/System/Library/Fonts/STHeiti Medium.ttc", size)
+    path, index = font_source()
+    return ImageFont.truetype(path, size, index=index)
 
 
 def plate(width):
@@ -51,9 +77,7 @@ def plate(width):
     d = ImageDraw.Draw(edges)
     d.line(poly + [poly[0]], fill=(148, 224, 255, 145), width=2)
     d.line([(9, 84), (9, 54), (34, 29), (100, 29)], fill=CYAN, width=4)
-    d.line(
-        [(w - 9, 88), (w - 9, 115), (w - 36, 142), (w - 102, 142)], fill=CYAN, width=4
-    )
+    d.line([(w - 9, 88), (w - 9, 115), (w - 36, 142), (w - 102, 142)], fill=CYAN, width=4)
     for j in range(3):
         x = 44 + j * 12
         d.polygon(
@@ -70,11 +94,10 @@ def plate(width):
 
 
 class HUD:
-    def __init__(self, cues, style=None):
+    def __init__(self, cues, style=None, frame=(1080, 1920)):
+        self.frame = frame
         self.style = style or {}
-        self.color = tuple(bytes.fromhex(self.style.get("color", "#6cfaff")[1:])) + (
-            255,
-        )
+        self.color = tuple(bytes.fromhex(self.style.get("color", "#6cfaff")[1:])) + (255,)
         self.cues = cues
         self.starts = [c["start"] for c in cues]
         self.idx = -1
@@ -94,12 +117,14 @@ class HUD:
         self.face = font(size)
         self.width = min(840, max(492, 2 * round((self.face.getlength(text) + 86) / 2)))
         self.panel = plate(self.width)
-        self.scale = min(self.style.get("size", 100) / 100, 1056 / self.width)
-        self.w = round(self.width * self.scale)
-        self.h = round(HEIGHT * self.scale)
-        self.left = max(0, min(1080 - self.w, self.style.get("x", CX) - self.w // 2))
+        width, height = self.frame
+        unit = min(width, height) / 1080
+        self.scale = min(self.style.get("size", 100) / 100, 1056 / self.width) * unit
+        self.w = max(1, int(self.width * self.scale + 0.5))
+        self.h = max(1, int(HEIGHT * self.scale + 0.5))
+        self.left = max(0, min(width - self.w, self.style.get("x", CX) - self.w // 2))
         self.top = max(
-            0, min(1920 - self.h, self.style.get("y", TOP + HEIGHT // 2) - self.h // 2)
+            0, min(height - self.h, self.style.get("y", TOP + HEIGHT // 2) - self.h // 2)
         )
 
     def slide(self, cue, count):
@@ -171,23 +196,33 @@ class HUD:
         span = max(0.01, cue["end"] - cue["start"])
 
         def point(sec):
-            return 94 + round(
-                (self.width - 188) * min(1, max(0, (sec - cue["start"]) / span))
-            )
+            return 94 + round((self.width - 188) * min(1, max(0, (sec - cue["start"]) / span)))
 
         def at(x):
             return (round(x * self.scale), round(136 * self.scale))
 
         tip = point(t)
-        cv2.line(roi, at(94), at(self.width - 94), (138, 104, 88), 2, cv2.LINE_AA)
-        cv2.line(roi, at(94), at(tip), self.color[:3][::-1], 2, cv2.LINE_AA)
+        cv2.line(
+            roi,
+            at(94),
+            at(self.width - 94),
+            (138, 104, 88),
+            max(1, round(2 * min(self.frame) / 1080)),
+            cv2.LINE_AA,
+        )
+        cv2.line(
+            roi,
+            at(94),
+            at(tip),
+            self.color[:3][::-1],
+            max(1, round(2 * min(self.frame) / 1080)),
+            cv2.LINE_AA,
+        )
         for key in cue["keys"]:
             x, y = at(point(key["start"]))
             lit = t >= key["start"]
             r = round((6 if lit else 4) * self.scale)
-            diamond = np.array(
-                [(x - r, y), (x, y - r), (x + r, y), (x, y + r)], np.int32
-            )
+            diamond = np.array([(x - r, y), (x, y - r), (x + r, y), (x, y + r)], np.int32)
             cv2.fillConvexPoly(
                 roi, diamond, (255, 252, 175) if lit else (230, 182, 180), cv2.LINE_AA
             )

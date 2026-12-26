@@ -18,19 +18,19 @@ import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { createHash } from 'node:crypto'
 import { deepStrictEqual } from 'node:assert'
-import { registry } from '../storage/accounts.mjs'
+import { registry } from '../../storage/accounts.mjs'
 import {
   transaction,
   referenceStore,
   readState,
   persistState,
   openDatabase,
-} from '../storage/database.mjs'
-import { importDraft } from '../storage/import-draft.mjs'
+} from '../../storage/database.mjs'
+import { importDraft } from '../../storage/import-draft.mjs'
 import { legacyAssets } from './legacy-assets.mjs'
-import { loadLibrary } from '../server/library.mjs'
-import { readConcat } from '../integrations/concat/index.mjs'
-import { defaultData } from '../server/main.mjs'
+import { loadLibrary } from '../../server/library.mjs'
+import { readConcat } from '../../integrations/concat/index.mjs'
+import { defaultData } from '../../server/main.mjs'
 
 function sha(file) {
   const h = createHash('sha256'),
@@ -216,6 +216,6 @@ export function migrate(from, directory, { apply = false, name = 'MoliCat' } = {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [from, ...options] = process.argv.slice(2)
   if (!from || options.some((x) => x !== '--apply'))
-    throw Error('用法：node tools/migrate.mjs <原工作区> [--apply]')
+    throw Error('用法：node tools/legacy/migrate.mjs <原工作区> [--apply]')
   console.log(migrate(from, defaultData, { apply: options.includes('--apply') }))
 }

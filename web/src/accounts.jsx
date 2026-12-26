@@ -1,3 +1,5 @@
+import { Integrations, Preferences } from './settings'
+import { createPortal } from 'react-dom'
 import React, { useState } from 'react'
 import { ChevronsUpDown, Check, Plus, UserRound } from 'lucide-react'
 import { useApp, Field, Modal } from './ui'
@@ -6,15 +8,19 @@ import './accounts.css'
 
 export function AccountPicker() {
   const { s, refresh, notify } = useApp()
+  const [issue, setIssue] = useState('')
   const [items, setItems] = useState(null)
   const [busy, lock] = useState(false)
+  const [tab, selectTab] = useState(0)
   const [create, show] = useState(false)
   async function open() {
     try {
       const r = await fetch('/api/accounts')
       if (!r.ok) throw Error('无法载入账号')
       setItems((await r.json()).accounts)
+      setIssue('')
       show(false)
+      selectTab(0)
     } catch (e) {
       notify(e.message, true)
     }
@@ -26,6 +32,7 @@ export function AccountPicker() {
     const rename = body.displayName
     delete body.displayName
     if (!create) body.revision = s.profile.revision
+    setIssue('')
     lock(true)
     try {
       const r = await fetch(create ? '/api/accounts' : scope + '/api/profile', {
@@ -54,7 +61,7 @@ export function AccountPicker() {
       setItems(null)
       notify('当前账号的创作设置已保存')
     } catch (e) {
-      notify(e.message, true)
+      setIssue(e.message)
     } finally {
       lock(false)
     }
@@ -66,96 +73,134 @@ export function AccountPicker() {
         <span>{s.account.name}</span>
         <ChevronsUpDown size={16} />
       </button>
-      {items && (
-        <Modal title="切换或管理账号" close={() => setItems(null)}>
-          <div className="account-options">
-            {items.map((a) => (
-              <a
-                key={a.id}
-                href={'/w/' + a.id + '/'}
-                aria-current={a.id === s.account.id ? 'page' : undefined}
+      {items &&
+        createPortal(
+          <Modal title="切换或管理账号" close={() => setItems(null)}>
+            <div className="account-options">
+              {items.map((a) => (
+                <a
+                  key={a.id}
+                  href={'/w/' + a.id + '/'}
+                  aria-current={a.id === s.account.id ? 'page' : undefined}
+                >
+                  <UserRound size={17} />
+                  {a.name}
+                  {a.id === s.account.id && <Check size={16} />}
+                </a>
+              ))}
+              <button
+                className="soft"
+                onClick={() => {
+                  setIssue('')
+                  show(!create)
+                }}
               >
-                <UserRound size={17} />
-                {a.name}
-                {a.id === s.account.id && <Check size={16} />}
-              </a>
-            ))}
-            <button className="soft" onClick={() => show(!create)}>
-              {create ? (
-                '返回账号设置'
-              ) : (
-                <>
-                  <Plus size={16} />
-                  新建账号
-                </>
-              )}
-            </button>
-          </div>
-          <form key={String(create)} onSubmit={submit}>
-            {create ? (
+                {create ? (
+                  '返回账号设置'
+                ) : (
+                  <>
+                    <Plus size={16} />
+                    新建账号
+                  </>
+                )}
+              </button>
+            </div>
+            {!create && (
+              <div className="tabs account-tabs">
+                {['账号资料', '创作规则', '集成管理'].map((label, i) => (
+                  <button
+                    type="button"
+                    key={label}
+                    aria-pressed={tab === i}
+                    className={tab === i ? 'active' : ''}
+                    onClick={() => selectTab(i)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {!create && (
               <>
-                <h3>创建空白运营空间</h3>
-                <Field
-                  label="账号名称"
-                  name="name"
-                  required
-                  maxLength={40}
-                  placeholder="例如　城市漫游"
-                />
-                <p className="helper">
-                  独立保存素材、草稿、成片和运营记录。只共享本机工具与通用模型。
-                </p>
-              </>
-            ) : (
-              <>
-                <h3>创作设置</h3>
-                <Field
-                  label="账号名称"
-                  name="displayName"
-                  value={s.account.name}
-                  required
-                  maxLength={40}
-                />
-                <div className="pair">
-                  <Field
-                    label="运营平台"
-                    name="platform"
-                    maxLength={60}
-                    value={s.profile.platform}
-                    placeholder="例如　小红书"
-                  />
-                  <Field
-                    label="目标受众"
-                    name="audience"
-                    maxLength={200}
-                    value={s.profile.audience}
-                    placeholder="想触达的人群"
-                  />
+                <div hidden={tab !== 1}>
+                  <Preferences />
                 </div>
-                <Field
-                  label="账号风格与创作要求"
-                  name="style"
-                  multi
-                  maxLength={500}
-                  value={s.profile.style}
-                  placeholder="画面、语气、栏目和创作边界"
-                />
-                <p className="helper">
-                  当前账号的设置会带入新选题和制作交接。其他账号的资料保持独立。
-                </p>
+                <div hidden={tab !== 2}>
+                  <Integrations />
+                </div>
               </>
             )}
-            <footer>
-              <button type="button" onClick={() => setItems(null)}>
-                取消
-              </button>
-              <button disabled={busy} className="primary">
-                {create ? '创建并切换' : '保存账号设置'}
-              </button>
-            </footer>
-          </form>
-        </Modal>
-      )}
+            <form hidden={!create && tab !== 0} key={String(create)} onSubmit={submit}>
+              {create ? (
+                <>
+                  <h3>创建空白运营空间</h3>
+                  <Field
+                    label="账号名称"
+                    name="name"
+                    required
+                    maxLength={40}
+                    placeholder="例如　城市漫游"
+                  />
+                  <p className="helper">
+                    独立保存素材、草稿、成片和运营记录。只共享本机工具与通用模型。
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h3>创作设置</h3>
+                  <Field
+                    label="账号名称"
+                    name="displayName"
+                    value={s.account.name}
+                    required
+                    maxLength={40}
+                  />
+                  <div className="pair">
+                    <Field
+                      label="运营平台"
+                      name="platform"
+                      maxLength={60}
+                      value={s.profile.platform}
+                      placeholder="例如　小红书"
+                    />
+                    <Field
+                      label="目标受众"
+                      name="audience"
+                      maxLength={200}
+                      value={s.profile.audience}
+                      placeholder="想触达的人群"
+                    />
+                  </div>
+                  <Field
+                    label="账号风格与创作要求"
+                    name="style"
+                    multi
+                    maxLength={500}
+                    value={s.profile.style}
+                    placeholder="画面、语气、栏目和创作边界"
+                  />
+                  <p className="helper">
+                    当前账号的设置会带入新选题和制作交接。其他账号的资料保持独立。
+                  </p>
+                </>
+              )}
+              {issue && (
+                <p role="alert" className="warn">
+                  {issue}
+                </p>
+              )}
+              <footer>
+                <button type="button" onClick={() => setItems(null)}>
+                  取消
+                </button>
+                <button disabled={busy} className="primary">
+                  {create ? '创建并切换' : '保存账号设置'}
+                </button>
+              </footer>
+            </form>
+          </Modal>,
+          document.body,
+        )}
     </>
   )
 }

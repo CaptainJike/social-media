@@ -1,7 +1,12 @@
 import http from 'node:http'
+import { defaults } from '../modules/topics/preferences.mjs'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { resolve, join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { createInterface } from 'node:readline'
+import { tmpdir } from 'node:os'
+import { python, runtimeEnv, windows } from '../tools/runtime.mjs'
 import { fileURLToPath } from 'node:url'
 
 const base = fileURLToPath(new URL('../', import.meta.url))
@@ -12,37 +17,43 @@ const routes = {
   PUT: /^\/drafts\/[a-f0-9]{24}$/,
 }
 function worker(dir, preset) {
-  // Each workbench owns a private Unix socket, never a second browser-facing server.
-  const tmp = mkdtempSync('/tmp/moli-')
-  const socketPath = join(tmp, 'worker.sock')
+  // Prefer private sockets. Long temporary paths and Windows use authenticated loopback.
+  const network =
+    windows || process.env.SOCIAL_MEDIA_IPC === 'loopback' || Buffer.byteLength(tmpdir()) > 65
+  const tmp = network ? null : mkdtempSync(join(tmpdir(), 'studio-'))
+  const socketPath = tmp ? join(tmp, 'worker.sock') : 'loopback'
+  const nonce = randomUUID()
   const drafts = join(dir, 'drafts')
   const child = spawn(
-    join(base, '.venv/bin/python'),
+    python,
     ['-u', '-m', 'server.caption_worker', socketPath, resolve(dir), resolve(drafts)],
     {
       cwd: base,
       env: {
-        PATH: process.env.PATH,
-        HOME: process.env.HOME,
-        STUDIO_PRESET: preset,
-        MOLICAT_PLATE: resolve(dir, 'brand/AI.png'),
-        PYTHONDONTWRITEBYTECODE: '1',
-        HF_HUB_OFFLINE: '1',
-        HF_HUB_DISABLE_TELEMETRY: '1',
-        HF_HUB_DISABLE_IMPLICIT_TOKEN: '1',
+        ...runtimeEnv(),
+        STUDIO_NONCE: nonce,
+        STUDIO_DEFAULTS: JSON.stringify(defaults(preset)),
+        STUDIO_PLATE: resolve(dir, 'brand/AI.png'),
       },
       stdio: ['pipe', 'pipe', 'inherit'],
     },
   )
-  const cleanup = () => rmSync(tmp, { force: true, recursive: true })
+  const cleanup = () => tmp && rmSync(tmp, { force: true, recursive: true })
   const ready = new Promise((ok, fail) => {
     const timer = setTimeout(() => {
       child.kill()
       fail(Error('本地字幕引擎启动超时'))
     }, 30000)
-    child.stdout.once('data', () => {
+    const lines = createInterface({ input: child.stdout })
+    lines.once('line', (line) => {
       clearTimeout(timer)
-      ok(socketPath)
+      const port = Number(line)
+      if (!Number.isInteger(port) || (network && !(port > 0 && port <= 65535))) {
+        child.kill()
+        fail(Error('字幕服务未就绪'))
+        return
+      }
+      ok({ connection: network ? { host: '127.0.0.1', port } : { socketPath }, nonce })
     })
     child.once('error', () => {
       clearTimeout(timer)
@@ -72,18 +83,19 @@ export function captions(dir, preset) {
     close() {
       engine?.child.stdin.end()
     },
-    async handle(req, res, path, json) {
+    async handle(req, res, path, json, asset) {
       const route = path.slice('/api/captions'.length)
       if (!routes[req.method === 'HEAD' ? 'GET' : req.method]?.test(route))
         return json({ error: '无效的字幕请求' }, 404)
       try {
-        const socketPath = await connect()
+        const { connection, nonce } = await connect()
         if (res.destroyed) return
-        const headers = { host: 'localhost' }
+        const headers = { host: 'localhost', 'x-studio-nonce': nonce }
+        if (asset) headers['x-studio-input'] = Buffer.from(JSON.stringify(asset)).toString('base64')
         for (const h of ['content-length', 'content-type', 'range', 'if-range'])
           if (req.headers[h]) headers[h] = req.headers[h]
         const upstream = http.request({
-          socketPath,
+          ...connection,
           path: '/api' + route,
           method: req.method,
           headers,

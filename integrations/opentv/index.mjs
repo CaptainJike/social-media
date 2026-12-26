@@ -2,7 +2,7 @@ import { resolve, join, sep, extname, basename } from 'node:path'
 import { readFileSync } from 'node:fs'
 export function scanOpenTV(
   folder,
-  { local, add, entries, inspect, files, projects, warnings, digest },
+  { local, add, entries, inspect, files, projects, warnings, digest, legacyName },
 ) {
   for (const dir of folder ? entries(folder) : []) {
     if (!dir.isDirectory() || dir.name.startsWith('.')) continue
@@ -66,7 +66,7 @@ export function scanOpenTV(
       }))
       projects.push({
         id: p.id,
-        name: p.name.replace(/^MoliCat\s*·\s*/, ''),
+        name: !legacyName ? p.name : p.name.replace(/^MoliCat\s*·\s*/, ''),
         folder: dir.name,
         canvas: c.id,
         nodes,

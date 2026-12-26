@@ -13,7 +13,9 @@ import {
 } from 'lucide-react'
 export const AppContext = createContext(null)
 export const useApp = () => useContext(AppContext)
-export const money = (n) => (n == null ? '待对账' : '¥' + Number(n).toFixed(2))
+import { defaultKinds as kinds, currencies } from '../../modules/topics/preferences.mjs'
+export const money = (n, currency = 'CNY') =>
+  n == null ? '待对账' : currencies[currency] + Number(n).toFixed(2)
 export const clock = (t) =>
   [Math.floor((t || 0) / 60), Math.floor((t || 0) % 60)]
     .map((x) => String(x).padStart(2, '0'))
@@ -21,18 +23,10 @@ export const clock = (t) =>
 export const stamp = (t) => clock(t) + '.' + Math.floor((t % 1) * 10)
 export const day = (t) =>
   t ? new Date(t).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) : '—'
-export const kinds = [
-  'AI 热点解读',
-  '开源项目推荐',
-  '工具教程与实测',
-  '爆款拆解',
-  '经验分享',
-  '作品展示',
-  '剧情与故事',
-  '其他',
-]
-export const pathFor = (p) =>
-  'http://127.0.0.1:41730/projects/' +
+export const pathFor = (p, port) =>
+  'http://127.0.0.1:' +
+  port +
+  '/projects/' +
   encodeURIComponent(p.id) +
   '/canvas/' +
   encodeURIComponent(p.canvas)
@@ -96,11 +90,11 @@ export function CanvasLink({ p }) {
   const { s } = useApp()
   if (!p) return null
   return s.online ? (
-    <a className="btn" href={pathFor(p)} target="_blank" rel="noreferrer">
+    <a className="btn" href={pathFor(p, s.options.port)} target="_blank" rel="noreferrer">
       OpenTV 画布 <ArrowUpRight size={15} />
     </a>
   ) : (
-    <small>OpenTV 未启动 · 端口 41730</small>
+    <small>OpenTV 未启动 · 端口 {s.options.port}</small>
   )
 }
 export function Modal({ title, close, children, wide }) {
@@ -162,20 +156,23 @@ export function CostLine({ e }) {
   return (
     <div className="costline">
       <span>
-        已结算 <b>{money(spent)}</b>
+        已结算 <b>{money(spent, s.options.currency)}</b>
       </span>
       <span>
-        在途 / 待对账 <b>{money(held)}</b>
+        在途 / 待对账 <b>{money(held, s.options.currency)}</b>
       </span>
       {planned > 0 && (
         <span>
-          计划 <b>{money(planned)}</b>
+          计划 <b>{money(planned, s.options.currency)}</b>
         </span>
       )}
       {e.budget != null && (
         <span>
-          扣除预留后 <b className={total > e.budget ? 'danger' : ''}>{money(e.budget - total)}</b> /{' '}
-          {money(e.budget)}
+          扣除预留后{' '}
+          <b className={total > e.budget ? 'danger' : ''}>
+            {money(e.budget - total, s.options.currency)}
+          </b>{' '}
+          / {money(e.budget, s.options.currency)}
         </span>
       )}
     </div>
@@ -226,7 +223,7 @@ export function Brief({ t }) {
       <dt>{t.reference ? '拆解证据' : '画面证据'}</dt>
       <dd style={{ whiteSpace: 'pre-wrap' }}>{t.evidence || '待补充'}</dd>
       <dt>单期预算</dt>
-      <dd>{money(t.budget)}</dd>
+      <dd>{money(t.budget, s.options.currency)}</dd>
     </dl>
   )
 }

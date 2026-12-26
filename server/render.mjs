@@ -1,3 +1,4 @@
+import { cardFrame } from '../modules/editor/frame.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { writeFile, mkdir, rm, rename, copyFile } from 'node:fs/promises'
@@ -9,7 +10,7 @@ function assert(ok, message) {
   if (!ok) throw Object.assign(Error(message), { status: 400 })
 }
 const inside = (x, min, max) => Number.isFinite(x) && x >= min && x <= max
-function card(row, duration) {
+function card(row, duration, frame) {
   const { title, value, start, end, x, y, width, png } = row
   assert(
     [title, value].every((s) => typeof s === 'string' && s.trim() && s.length <= 48),
@@ -23,8 +24,8 @@ function card(row, duration) {
     Number.isInteger(width) &&
       width >= 200 &&
       width <= 432 &&
-      inside(x, 96, 918 - width) &&
-      inside(y, 264, 1536 - 180),
+      inside(x, frame.left, frame.right - width) &&
+      inside(y, frame.top, frame.bottom),
     '信息卡超出安全区',
   )
   assert(
@@ -45,24 +46,31 @@ function card(row, duration) {
   }
 }
 export async function render(lib, dir, payload, episodes = []) {
-  const project = lib.projects.find((p) => p.id === payload.project)
-  const episode = episodes.find((e) => e.project === project?.id)
+  const episode = episodes.find((e) =>
+    payload.episode ? e.id === payload.episode : payload.project && e.project === payload.project,
+  )
+  assert(
+    episode && (!payload.project || episode.project === payload.project),
+    '请选择当前账号的制作项目',
+  )
+  const project = lib.projects.find((p) => p.id === episode.project)
+  const external = project?.exports.find((v) => v.key === payload.source && !v.local)
   const source =
-    project &&
-    (project.exports.find((v) => v.key === payload.source && !v.local) ??
-      lib.captionVersions.find(
-        (v) => v.key === payload.source && episode && v.episodeId === episode.id,
-      ))
+    external ??
+    lib.captionVersions.find(
+      (v) => v.draft && v.key === payload.source && v.episodeId === episode.id,
+    )
   assert(
     source && source.duration > 0 && source.duration <= 300,
     '请使用 5 分钟以内、能读取时长的原片。文件变更后请刷新。',
   )
+  const frame = cardFrame(source)
   assert(
-    source.width / source.height >= 0.5 && source.width / source.height <= 0.65,
-    '目前仅支持接近 9∶16 的竖屏素材',
+    frame.width >= 2 && frame.height >= 2 && frame.width <= 8192 && frame.height <= 8192,
+    '不支持的原片尺寸',
   )
   assert(Array.isArray(payload.cards) && payload.cards.length <= 8, '每版最多 8 张卡片')
-  const cards = payload.cards.map((x) => card(x, source.duration))
+  const cards = payload.cards.map((x) => card(x, source.duration, frame))
   const id = randomUUID(),
     temp = join(dir, 'renders', '.' + id)
   await mkdir(temp, { recursive: true, mode: 0o700 })
@@ -80,7 +88,7 @@ export async function render(lib, dir, payload, episodes = []) {
       path(source.url),
     ]
     const filters = [
-      '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p[base0]',
+      `[0:v]scale=${frame.width}:${frame.height}:force_original_aspect_ratio=increase,crop=${frame.width}:${frame.height},setsar=1,format=yuv420p[base0]`,
     ]
     for (const [i, { image, settings: c }] of cards.entries()) {
       const file = join(temp, 'card' + i + '.png')
@@ -90,7 +98,7 @@ export async function render(lib, dir, payload, episodes = []) {
       filters.push(
         '[' +
           (i + 1) +
-          ':v]format=rgba,fade=t=in:st=0:d=' +
+          `:v]scale=${Math.max(1, Math.round(c.width * frame.scale))}:${Math.max(1, Math.round(180 * frame.scale))},format=rgba,fade=t=in:st=0:d=` +
           fade +
           ':alpha=1,fade=t=out:st=' +
           (c.end - c.start - fade) +
@@ -108,9 +116,9 @@ export async function render(lib, dir, payload, episodes = []) {
           '][card' +
           i +
           ']overlay=x=' +
-          c.x +
+          Math.round(c.x * frame.scale) +
           ':y=' +
-          c.y +
+          Math.round(c.y * frame.scale) +
           ':eof_action=pass:repeatlast=0:enable=between(t\\,' +
           c.start +
           '\\,' +
@@ -152,7 +160,8 @@ export async function render(lib, dir, payload, episodes = []) {
         join(temp, path(source.cover).endsWith('.png') ? 'cover.png' : 'cover.jpg'),
       )
     const meta = {
-      project: project.id,
+      project: external ? project.id : null,
+      episode: episode.id,
       burned: source.burned,
       source: source.key,
       cards: cards.map((x) => x.settings),

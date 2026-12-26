@@ -1,3 +1,11 @@
+import { capabilities } from '../tools/runtime.mjs'
+import { install } from './runtime.mjs'
+import {
+  listConnections,
+  preferences,
+  savePreferences,
+  updateConnection,
+} from '../integrations/manage.mjs'
 import { production, recordSession } from '../modules/analytics/sessions.mjs'
 import { analyze } from '../modules/editor/inspection.mjs'
 import { assetVideo } from './asset-video.mjs'
@@ -71,9 +79,9 @@ function stream(req, res, path) {
   src.on('error', () => res.destroy())
   src.pipe(res)
 }
-async function canvasOnline() {
+async function canvasOnline(port) {
   try {
-    const r = await fetch('http://127.0.0.1:41730/', {
+    const r = await fetch('http://127.0.0.1:' + port + '/', {
       method: 'HEAD',
       redirect: 'manual',
       signal: AbortSignal.timeout(800),
@@ -90,14 +98,16 @@ export function server(
   mediaWorker,
   recognize,
   account = { name: '本地工作台', preset: 'standard' },
+  registry,
 ) {
   const db = store(dir)
   let rendering = false,
-    lib = loadLibrary(root, dir, db.db)
+    lib = loadLibrary(root, dir, db.db, account)
   const profile = () => db.db.prepare('SELECT platform,audience,style,revision FROM profile').get()
+  const settings = () => preferences(db.db, account)
   const processor = captions(dir, account.preset)
   const parser = mediaParser(dir, mediaWorker)
-  const references = breakdowns(db.db, mediaWorker, recognize)
+  const references = breakdowns(db.db, mediaWorker, recognize, () => settings().options)
   const app = http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Cache-Control', 'no-store')
@@ -144,14 +154,30 @@ export function server(
         return await assetVideo(lib, res, { asset: preview[1] }, true)
       if (path === '/api/assets' && req.method === 'POST') {
         const result = await upload(req, dir, db.db)
-        lib = loadLibrary(root, dir, db.db)
+        lib = loadLibrary(root, dir, db.db, account)
         return json(result, 201)
       }
       if (path === '/api/breakdowns' || path.startsWith('/api/breakdowns/'))
         return await references(req, path, json)
-      if (path.startsWith('/api/captions/')) return processor.handle(req, res, path, json)
+      if (path.startsWith('/api/captions/')) {
+        let asset
+        if (path === '/api/captions/process' && req.headers['x-asset-id']) {
+          lib = loadLibrary(root, dir, db.db, account)
+          const row = lib.assets.find(
+            (x) => x.id === req.headers['x-asset-id'] && x.type === 'video',
+          )
+          const file = row && lib.files.get(row.url?.split('/').pop())
+          if (!file || extname(file).toLowerCase() !== '.mp4')
+            return json({ error: '当前账号无此 MP4 素材' }, 404)
+          asset = { file, name: row.title.slice(0, 210) }
+        }
+        return processor.handle(req, res, path, json, asset)
+      }
       if (
         [
+          '/api/install',
+          '/api/settings',
+          '/api/connections',
           '/api/profile',
           '/api/action',
           '/api/render',
@@ -177,6 +203,15 @@ export function server(
         if (!action || typeof action !== 'object' || Array.isArray(action))
           return json({ error: '请求数据格式无效' }, 400)
         if (path === '/api/session') return json(recordSession(db.db, action))
+        if (path === '/api/install') return json(await install(action.part))
+        if (path === '/api/settings') return json(savePreferences(db.db, account, action))
+        if (path === '/api/connections') {
+          if (!registry) return json({ error: '请从账号入口管理集成' }, 400)
+          if (rendering) return json({ error: '请等待当前合成完成' }, 409)
+          const result = updateConnection(registry, account, db.db, action)
+          lib = loadLibrary(root, dir, db.db, account)
+          return json(result)
+        }
         if (path === '/api/profile') {
           const { platform, audience, style, revision } = action
           if (
@@ -195,10 +230,10 @@ export function server(
         if (path === '/api/media-parser/parse') return json(await parser.parse(action))
         if (path === '/api/media-parser/import') {
           const result = await parser.save(action)
-          lib = loadLibrary(root, dir, db.db)
+          lib = loadLibrary(root, dir, db.db, account)
           return json(result, result.duplicate ? 200 : 201)
         }
-        lib = loadLibrary(root, dir, db.db)
+        lib = loadLibrary(root, dir, db.db, account)
         if (['/api/render', '/api/overlay', '/api/inspect', '/api/splice'].includes(path)) {
           if (rendering) return json({ error: '本机已有合成任务，请稍后再试' }, 409)
           rendering = true
@@ -227,10 +262,16 @@ export function server(
             rendering = false
           }
         }
-        return json(db.run(action, lib))
+        const state = db.run(action, lib, settings().options)
+        if (action.type === 'attach') {
+          lib = loadLibrary(root, dir, db.db, account)
+          state.captionVersions = lib.captionVersions
+        }
+        return json(state)
       }
       if (!['GET', 'HEAD'].includes(req.method)) return json({ error: '不支持此操作' }, 405)
-      if (path === '/api/feed' && req.headers['x-molicat'] === 'read') return json(await feed())
+      if (path === '/api/feed' && req.headers['x-social-media'] === 'read')
+        return json(await feed(settings().options.feed, account.id))
       if (path === '/api/media-parser/platforms') return json(await parser.platforms())
       if (path === '/api/media-parser/library') return json({ assets: savedMedia(dir) })
       const document = path.match(/^\/api\/assets\/([\w-]+)\/text$/)
@@ -239,8 +280,13 @@ export function server(
         return row ? json(row) : json({ error: '找不到文档' }, 404)
       }
       if (path === '/api/state') {
-        lib = loadLibrary(root, dir, db.db)
+        lib = loadLibrary(root, dir, db.db, account)
         const { projects, assets, warnings } = lib
+        const connections = listConnections(db.db)
+        const { options, revision: settingsRevision } = settings()
+        const hasCanvas =
+          connections.some((x) => x.kind === 'opentv' && x.available) ||
+          (!account.id && projects.length > 0)
         return json({
           account,
           profile: profile(),
@@ -263,11 +309,16 @@ export function server(
           warnings,
           concat: concatProjects(db.db),
           captionVersions: lib.captionVersions,
-          online: await online(),
+          options,
+          settingsRevision,
+          connections,
+          runtime: capabilities(dir),
+          online: hasCanvas ? await online(options.port) : false,
           ...db.read(),
         })
       }
       if (path === '/api/queue') {
+        if (!settings().options.codex) return json({ error: '此账号未启用 Codex 接续' }, 403)
         const s = db.read()
         return json({
           account,

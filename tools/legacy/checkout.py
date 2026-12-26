@@ -9,8 +9,8 @@ import sqlite3
 import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from intake import BASE, checked, digest
 
 EDIT = BASE / "工程"
@@ -43,7 +43,7 @@ def bind(target, data, account):
     helper.write_text(text)
     for script in helper.parent.glob("v8-*/局部合成.sh"):
         script.write_text(script.read_text().replace('python="$root/../social-media/.venv/bin/python"',
-                          "python=" + shlex.quote(str(ROOT / ".venv/bin/python"))))
+                          "python=" + shlex.quote(sys.executable)))
 
 
 def reference_media(target, db):

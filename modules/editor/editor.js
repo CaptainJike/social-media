@@ -180,28 +180,29 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     $('time').textContent = tc(t) + ' / ' + tc(doc.duration);
     slider($('seek'), t);
     if (!c.text.trim() || t < c.start - 0.001 || t >= c.end) {
-      ctx.clearRect(0, 0, 1080, 1920);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
       bounds = null;
       return;
     }
     const part = sprites.get(spriteKey(c));
     if (!part) {
       if (bounds?.index !== active) {
-        ctx.clearRect(0, 0, 1080, 1920);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
         bounds = null;
       }
       warm(c);
       return;
     }
     const { bitmap, width, height } = part;
-    const s = Math.min(style.size / 100, 1056 / width);
+    const unit = Math.min(canvas.width, canvas.height) / 1080;
+    const s = Math.min(style.size / 100, 1056 / width) * unit;
     const w = Math.round(width * s),
       h = Math.round(height * s);
-    const x = clamp(style.x - Math.floor(w / 2), 0, 1080 - w),
-      y = clamp(style.y - Math.floor(h / 2), 0, 1920 - h);
+    const x = clamp(style.x - Math.floor(w / 2), 0, canvas.width - w),
+      y = clamp(style.y - Math.floor(h / 2), 0, canvas.height - h);
     bounds = { x, y, w, h, index: active };
     const n = c.keys.filter((k) => k.start <= t + 0.001).length;
-    ctx.clearRect(0, 0, 1080, 1920);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, 0, n * height, bitmap.width, height, x, y, w, h);
     const px = (sec) => x + s * (94 + (width - 188) * clamp((sec - c.start) / (c.end - c.start), 0, 1));
     const line = y + 136 * s;
@@ -209,7 +210,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
       ctx.beginPath();
       ctx.moveTo(px(c.start), line);
       ctx.lineTo(px(end), line);
-      ctx.lineWidth = 2;
+      ctx.lineWidth = Math.max(1, Math.round(2 * unit));
       ctx.strokeStyle = color;
       ctx.stroke();
     }
@@ -456,7 +457,10 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
   $('reset').onclick = () => adjust(defaults);
   function point(e) {
     const d = canvas.getBoundingClientRect();
-    return { x: (1080 * (e.clientX - d.left)) / d.width, y: (1920 * (e.clientY - d.top)) / d.height };
+    return {
+      x: (canvas.width * (e.clientX - d.left)) / d.width,
+      y: (canvas.height * (e.clientY - d.top)) / d.height,
+    };
   }
   function over(p) {
     return (
@@ -479,7 +483,10 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     canvas.style.cursor = drag ? 'grabbing' : over(p) ? 'grab' : 'pointer';
     if (!drag) return;
     adjust(
-      { x: clamp(Math.round(p.x - drag.dx), 0, 1080), y: clamp(Math.round(p.y - drag.dy), 0, 1920) },
+      {
+        x: clamp(Math.round(p.x - drag.dx), 0, canvas.width),
+        y: clamp(Math.round(p.y - drag.dy), 0, canvas.height),
+      },
       'drag',
     );
   };
@@ -551,7 +558,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     $('bar').hidden = false;
     $('bar').value = 0;
     $('title').textContent = '正在合成 HUD 字幕';
-    $('report').textContent = '复用 1080P 底片，保留原声';
+    $('report').textContent = '复用本地底片，保留原声';
     $('links').replaceChildren();
     $('close').hidden = true;
     $('result').showModal();
@@ -595,6 +602,15 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
   async function init() {
     doc = await (await request(api)).json();
     if (disposed) return;
+    canvas.width = doc.width;
+    canvas.height = doc.height;
+    defaults.x = Math.round((496 * doc.width) / 1080);
+    defaults.y = Math.round((1651 * doc.height) / 1920);
+    $('screen').style.aspectRatio = doc.width + '/' + doc.height;
+    $('screen').style.width = 'min(100cqw, ' + (100 * doc.width) / doc.height + 'cqh)';
+    $('x').max = doc.width;
+    $('y').max = doc.height;
+    $('resolution').textContent = doc.width + ' × ' + doc.height;
     $('filename').textContent = doc.name;
     if (!doc.cues.length) throw Error('没有识别到字幕');
     $('seek').max = doc.duration;
@@ -603,6 +619,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     buildList();
     showStyle();
     selectCue(0, true);
+    text.disabled = false;
     saveLabel.textContent = '已保存到本机';
     $('export').disabled = false;
   }

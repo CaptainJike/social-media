@@ -99,6 +99,7 @@ export function server(directory = defaultData, overrides = {}) {
             overrides.mediaWorker,
             overrides.recognize,
             profile,
+            accounts,
           ),
         )
       }

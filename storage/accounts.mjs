@@ -21,9 +21,20 @@ export function registry(directory) {
   const file = join(base, 'accounts.sqlite')
   const db = new DatabaseSync(file)
   chmodSync(file, 0o600)
-  db.exec(
-    "PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, preset TEXT NOT NULL CHECK(preset IN ('standard','molicat')), created INTEGER NOT NULL) STRICT",
-  )
+  db.exec('PRAGMA busy_timeout=5000')
+  const schema =
+    'CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, preset TEXT NOT NULL, created INTEGER NOT NULL) STRICT'
+  transaction(db, () => {
+    db.exec(schema)
+    const sql = db.prepare("SELECT sql FROM sqlite_master WHERE name='accounts'").get().sql
+    if (/CHECK\s*\(preset\s+IN/i.test(sql)) {
+      db.exec('ALTER TABLE accounts RENAME TO original_accounts')
+      db.exec(schema)
+      db.exec(
+        'INSERT INTO accounts SELECT id,name,preset,created FROM original_accounts; DROP TABLE original_accounts',
+      )
+    }
+  })
   const list = () => db.prepare('SELECT * FROM accounts ORDER BY created,id').all()
   const find = (id) => db.prepare('SELECT * FROM accounts WHERE id=?').get(id)
   function root(id) {
@@ -75,5 +86,14 @@ export function registry(directory) {
     db.prepare('UPDATE accounts SET name=? WHERE id=?').run(name, id)
     return find(id)
   }
-  return { find, list, root, create, rename, close: () => db.close() }
+  return {
+    base,
+    find,
+    list,
+    root,
+    create,
+    rename,
+    exclusive: (fn) => transaction(db, fn),
+    close: () => db.close(),
+  }
 }

@@ -51,7 +51,7 @@ function inspect(path) {
 function entries(dir) {
   return existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []
 }
-export function loadLibrary(root, dir, database) {
+export function loadLibrary(root, dir, database, account) {
   const files = new Map(),
     projects = [],
     captionVersions = [],
@@ -59,8 +59,16 @@ export function loadLibrary(root, dir, database) {
   const base = realpathSync(root)
   if (dir && existsSync(dir)) dir = realpathSync(dir)
   const external = database?.prepare("SELECT path FROM connections WHERE kind='opentv'").get()?.path
-  const folder = external || join(base, 'OpenTV')
-  const linkedFolder = existsSync(folder) && realpathSync(folder) === folder ? folder : null
+  const folder = external || (!account?.id && join(base, 'OpenTV'))
+  let linkedFolder = null
+  if (folder) {
+    try {
+      if (realpathSync(folder) === folder && statSync(folder).isDirectory()) linkedFolder = folder
+    } catch {
+      // A moved external project must not block access to the local library.
+      linkedFolder = null
+    }
+  }
   if (external && !linkedFolder) warnings.push('外部 OpenTV 工程目录不可用，请重新关联')
   function local(path) {
     if (!existsSync(path)) return null
@@ -196,7 +204,27 @@ export function loadLibrary(root, dir, database) {
       if (add(join(dir, 'imports', item.sha256, 'video.mp4'), item.id)) assets.push(item)
     }
   }
-  scanOpenTV(linkedFolder, { local, add, entries, inspect, files, projects, warnings, digest })
+  try {
+    scanOpenTV(linkedFolder, {
+      local,
+      add,
+      entries,
+      inspect,
+      files,
+      projects,
+      warnings,
+      digest,
+      legacyName: account?.preset === 'molicat',
+    })
+  } catch {
+    warnings.push('无法读取外部 OpenTV 工程，请检查目录和权限')
+  }
+  const owners = new Map(
+    (database?.prepare('SELECT * FROM version_owners').all() || []).map((v) => [
+      v.version,
+      v.episode,
+    ]),
+  )
   if (dir)
     for (const item of entries(join(dir, 'renders'))) {
       if (!item.isDirectory() || !/^[a-f0-9-]{36}$/.test(item.name)) continue
@@ -205,7 +233,7 @@ export function loadLibrary(root, dir, database) {
         const meta = JSON.parse(readFileSync(local(join(folder, 'render.json')), 'utf8'))
         const p = projects.find((x) => x.id === meta.project)
         const hud = meta.type === 'captions'
-        if (!p && !hud) continue
+        if (!p && !hud && !meta.episode) continue
         const path = local(join(folder, 'preview.mp4'))
         const info = inspect(path),
           url = add(path, info.key),
@@ -239,10 +267,10 @@ export function loadLibrary(root, dir, database) {
           burned: hud || !!meta.burned,
           csv: add(join(folder, 'preview.csv')),
         }
-        if (hud)
+        if (hud || !p)
           captionVersions.push({
             ...version,
-            episodeId: meta.episode,
+            episodeId: meta.episode || owners.get(item.name) || null,
             draft: meta.draft,
             revision: meta.revision,
           })

@@ -1,15 +1,7 @@
 import { recordMetrics } from '../analytics/record.mjs'
 import { randomUUID } from 'node:crypto'
-export const kinds = [
-  'AI 热点解读',
-  '开源项目推荐',
-  '工具教程与实测',
-  '爆款拆解',
-  '经验分享',
-  '作品展示',
-  '剧情与故事',
-  '其他',
-]
+import { defaults, defaultKinds as kinds } from './preferences.mjs'
+export { kinds }
 const now = () => new Date().toISOString()
 function check(ok, msg) {
   if (!ok) throw Object.assign(Error(msg), { status: 400 })
@@ -25,7 +17,7 @@ function amount(value, optional = false) {
   check(/^\d{1,7}(\.\d{1,2})?$/.test(String(value)), '请填写非负金额，最多两位小数')
   return Number(value)
 }
-export function change(s, a, lib) {
+export function change(s, a, lib, options = defaults()) {
   const getEpisode = () => {
     const e = s.episodes.find((x) => x.id === a.episode)
     check(e, '找不到该项目')
@@ -49,7 +41,7 @@ export function change(s, a, lib) {
     case 'topic': {
       const old = s.topics.find((x) => x.id === a.id)
       check(!a.id || old?.status === '候选', '只可编辑候选选题')
-      check(kinds.includes(a.kind), '请选择栏目')
+      check(options.kinds.includes(a.kind) || (old && old.kind === a.kind), '请选择栏目')
       if (a.reference)
         check(
           typeof a.reference === 'string' && /^[a-f0-9]{64}$/.test(a.reference),
@@ -93,6 +85,12 @@ export function change(s, a, lib) {
           project: null,
         })
       } else t.status = a.type === 'skip' ? '已跳过' : '候选'
+      break
+    }
+    case 'unbind': {
+      const e = getEpisode()
+      check(e.project && e.project === a.project, '画布关联已变更')
+      e.project = null
       break
     }
     case 'bind': {
@@ -192,7 +190,15 @@ export function change(s, a, lib) {
       break
     }
     case 'metrics':
-      return recordMetrics(s, a, { getEpisode, amount, str, check, created, id })
+      return recordMetrics(s, a, {
+        getEpisode,
+        amount,
+        str,
+        check,
+        created,
+        id,
+        windows: options.windows,
+      })
     default:
       check(false, '不支持此操作')
   }

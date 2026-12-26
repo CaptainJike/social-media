@@ -24,6 +24,4 @@ def write_files(path, cues):
         for n, c in enumerate(cues, 1):
             f.write(f"{n}\n{stamp(c['start'])} --> {stamp(c['end'])}\n{c['text']}\n\n")
             for k in c["keys"]:
-                writer.writerow(
-                    [n, stamp(k["start"]), csv_text(k["word"]), csv_text(c["text"])]
-                )
+                writer.writerow([n, stamp(k["start"]), csv_text(k["word"]), csv_text(c["text"])])

@@ -1,3 +1,4 @@
+import { cardFrame } from '../../modules/editor/frame.mjs'
 import { scope } from './scope'
 import React, { useMemo, useRef, useState } from 'react'
 import { Trash2, Plus, Film, Clock, LoaderCircle } from 'lucide-react'
@@ -57,10 +58,12 @@ export function Composer({ v, time, close }) {
     p = projectFor(s, v.episode)
   const original =
     v.local && !v.draft
-      ? [...p.exports, ...s.captionVersions.filter((x) => x.episodeId === v.episode.id)].find(
-          (x) => x.key === v.source,
-        )
+      ? [
+          ...(p?.exports || []),
+          ...s.captionVersions.filter((x) => x.episodeId === v.episode.id),
+        ].find((x) => x.key === v.source)
       : v
+  const frame = useMemo(() => cardFrame(original || v), [original, v])
   const [cards, set] = useState(v.cards || []),
     [index, select] = useState(0),
     [current, seek] = useState(time)
@@ -72,9 +75,13 @@ export function Composer({ v, time, close }) {
     () =>
       cards.map((c) => {
         const row = paint(c)
-        return { ...row, x: clamp(row.x, 96, 918 - row.width) }
+        return {
+          ...row,
+          x: clamp(row.x, frame.left, frame.right - row.width),
+          y: clamp(row.y, frame.top, frame.bottom),
+        }
       }),
-    [cards],
+    [cards, frame],
   )
   const card = layers[index]
   function change(patch, i = index) {
@@ -91,7 +98,14 @@ export function Composer({ v, time, close }) {
     select(cards.length)
     set([
       ...cards,
-      { title: '', value: '', x: 112, y: 1110, start, end: Math.min(original.duration, start + 3) },
+      {
+        title: '',
+        value: '',
+        x: frame.left + 16,
+        y: Math.round((frame.h * 1110) / 1920),
+        start,
+        end: Math.min(original.duration, start + 3),
+      },
     ])
     jump(start)
   }
@@ -102,7 +116,12 @@ export function Composer({ v, time, close }) {
       const r = await fetch(scope + '/api/render', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project: p.id, source: original.key, cards: layers }),
+        body: JSON.stringify({
+          episode: v.episode.id,
+          project: p?.id,
+          source: original.key,
+          cards: layers,
+        }),
       })
       const data = await r.json()
       if (!r.ok) throw Error(data.error)
@@ -121,7 +140,7 @@ export function Composer({ v, time, close }) {
   return (
     <Modal
       wide
-      title="本地合成 · 竖屏预览"
+      title="本地合成 · 画面预览"
       close={() => {
         if (!saving) close()
       }}
@@ -130,7 +149,7 @@ export function Composer({ v, time, close }) {
         <p>原片已更改或移走，无法重新合成。请恢复原始导出文件。</p>
       ) : (
         <div className="editgrid">
-          <div className="editframe">
+          <div className="editframe" style={{ aspectRatio: frame.width + '/' + frame.height }}>
             <video
               ref={player}
               controls
@@ -150,9 +169,9 @@ export function Composer({ v, time, close }) {
                   className={index === i ? 'focused' : ''}
                   src={l.png}
                   style={{
-                    left: l.x / 10.8 + '%',
-                    top: l.y / 19.2 + '%',
-                    width: l.width / 10.8 + '%',
+                    left: (l.x * 100) / frame.w + '%',
+                    top: (l.y * 100) / frame.h + '%',
+                    width: (l.width * 100) / frame.w + '%',
                   }}
                   onPointerDown={(ev) => {
                     player.current.pause()
@@ -163,7 +182,7 @@ export function Composer({ v, time, close }) {
                       y: ev.clientY,
                       left: l.x,
                       top: l.y,
-                      scale: 1080 / ev.target.parentElement.clientWidth,
+                      scale: frame.w / ev.target.parentElement.clientWidth,
                     }
                   }}
                   onPointerMove={(ev) => {
@@ -172,9 +191,15 @@ export function Composer({ v, time, close }) {
                       change(
                         {
                           x: Math.round(
-                            clamp(d.left + (ev.clientX - d.x) * d.scale, 96, 918 - l.width),
+                            clamp(
+                              d.left + (ev.clientX - d.x) * d.scale,
+                              frame.left,
+                              frame.right - l.width,
+                            ),
                           ),
-                          y: Math.round(clamp(d.top + (ev.clientY - d.y) * d.scale, 264, 1356)),
+                          y: Math.round(
+                            clamp(d.top + (ev.clientY - d.y) * d.scale, frame.top, frame.bottom),
+                          ),
                         },
                         i,
                       )
@@ -269,7 +294,9 @@ export function Composer({ v, time, close }) {
             )}
             {error && <p className="warn">{error}</p>}
             <footer>
-              <small>1080 × 1920 · 本地转码，原文件保留</small>
+              <small>
+                {frame.width} × {frame.height} · 本地转码，原文件保留
+              </small>
               <button className="primary" onClick={save} disabled={saving || bad}>
                 {saving ? <LoaderCircle size={16} /> : <Film size={16} />}
                 {saving ? '合成中…' : '另存为新版本'}

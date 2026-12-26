@@ -1,6 +1,7 @@
 """Offline Mandarin word alignment and short, single-line caption cues."""
 
 import argparse
+import os
 from modules.transcription.model import local_model
 import logging
 import re
@@ -10,7 +11,7 @@ from pathlib import Path
 import jieba
 import jieba.posseg as pos
 import numpy as np
-from modules.editor.moli_files import write_files
+from modules.editor.subtitle_files import write_files
 from opencc import OpenCC
 
 jieba.setLogLevel(logging.WARNING)
@@ -97,12 +98,7 @@ def normalize(words):
     for w in words:
         raw = CONVERT.convert(w.word).translate(str.maketrans("!?;:", "！？；："))
         raw = raw.replace("�", "")
-        if (
-            chars
-            and raw.startswith(" ")
-            and chars[-1][0].isascii()
-            and raw.lstrip()[:1].isascii()
-        ):
+        if chars and raw.startswith(" ") and chars[-1][0].isascii() and raw.lstrip()[:1].isascii():
             chars.append((" ", w.start, w.start))
         raw = raw.strip()
         if not raw:
@@ -154,15 +150,10 @@ def phrases(chars):
             ch, a, _b = chars[limit]
             if limit > start and a - chars[limit - 1][2] > 0.78:
                 break
-            display_length += 1 + int(
-                limit > start and needs_space(chars[limit - 1][0], ch)
-            )
+            display_length += 1 + int(limit > start and needs_space(chars[limit - 1][0], ch))
             if display_length > 24:
                 break
-            if (
-                ch not in PUNCT
-                and units("".join(c[0] for c in chars[start : limit + 1])) > 13
-            ):
+            if ch not in PUNCT and units("".join(c[0] for c in chars[start : limit + 1])) > 13:
                 break
             limit += 1
             if ch in END:
@@ -192,11 +183,7 @@ def phrases(chars):
                 if units(left) < 3.2:
                     continue
                 gap = chars[start + e][1] - chars[start + e - 1][2]
-                score = (
-                    6 * (left[-1] in "，；：")
-                    + 4 * (left[-1] == "、")
-                    + min(2, gap * 6)
-                )
+                score = 6 * (left[-1] in "，；：") + 4 * (left[-1] == "、") + min(2, gap * 6)
                 score -= abs(units(left) - 9) * 0.28 + 2 * (left[-1] in "和把让的给与")
                 choices.append((score, start + e))
             if choices:
@@ -285,25 +272,19 @@ def make_cues(words, duration):
         for i, j in keywords(raw):
             p = offsets[i]
             q = len(text[: offsets[j]].rstrip())
-            keys.append(
-                {"start": round(part[i][1], 3), "lo": p, "hi": q, "word": text[p:q]}
-            )
+            keys.append({"start": round(part[i][1], 3), "lo": p, "hi": q, "word": text[p:q]})
         if cues:
             prev = cues[-1]
             if a - prev["end"] < 0.34:
                 prev["end"] = round(a, 3)
             if prev["end"] <= prev["start"]:
                 cues.pop()
-        cues.append(
-            {"start": round(a, 3), "end": round(b, 3), "text": text, "keys": keys}
-        )
+        cues.append({"start": round(a, 3), "end": round(b, 3), "text": text, "keys": keys})
     # Trimming adjacent phrases can otherwise leave the last word past its cue.
     cues = [c for c in cues if c["end"] > c["start"]]
     for cue in cues:
         for key in cue["keys"]:
-            key["start"] = max(
-                cue["start"], min(round(cue["end"] - 0.001, 3), key["start"])
-            )
+            key["start"] = max(cue["start"], min(round(cue["end"] - 0.001, 3), key["start"]))
     return cues
 
 
@@ -337,14 +318,12 @@ def transcribe(source):
     audio = np.frombuffer(pcm, np.float32).copy()
     if not audio.size or np.max(np.abs(audio)) < 0.0001:
         return []
-    model = WhisperModel(
-        local_model(), device="cpu", compute_type="int8", local_files_only=True
-    )
+    model = WhisperModel(local_model(), device="cpu", compute_type="int8", local_files_only=True)
     segments, _ = model.transcribe(
         audio,
         language="zh",
         word_timestamps=True,
-        initial_prompt=PROMPT,
+        initial_prompt=PROMPT + os.getenv("STUDIO_WORDS", ""),
         condition_on_previous_text=False,
         vad_filter=True,
         vad_parameters={"min_silence_duration_ms": 550},

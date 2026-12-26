@@ -1,7 +1,12 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { join, basename, dirname } from 'node:path'
 
 export function readConcat(file) {
+  if (
+    realpathSync(file) !== file ||
+    realpathSync(join(dirname(file), 'concat.json')) !== join(dirname(file), 'concat.json')
+  )
+    throw Error('关联路径已更改')
   if (basename(file) !== 'project.concat') throw Error('需要 Concat 工程文件')
   const meta = JSON.parse(readFileSync(join(dirname(file), 'concat.json'), 'utf8'))
   const data = JSON.parse(readFileSync(file, 'utf8'))

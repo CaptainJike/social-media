@@ -1,5 +1,7 @@
 """One private worker process per account. No shared job or media directories."""
 
+import base64
+import hashlib
 import json
 import os
 import re
@@ -11,8 +13,8 @@ import uuid
 from collections import deque
 from pathlib import Path
 
-from flask import Flask, abort, jsonify, request, send_file
-from modules.editor import moli_drafts as drafts
+from flask import Flask, g, abort, jsonify, request, send_file
+from modules.editor import drafts
 from modules.editor.video_common import probe
 from storage import drafts as store
 
@@ -23,16 +25,109 @@ app.register_blueprint(drafts.api)
 jobs = {}
 _procs = {}
 lock = threading.RLock()
-branded = os.environ.get("STUDIO_PRESET") == "molicat"
+preset = json.loads(os.environ["STUDIO_DEFAULTS"])
+legacy = preset["enhancement"]
+FORMATS = {"vertical": (1080, 1920), "horizontal": (1920, 1080), "square": (1080, 1080)}
 
 
-def execute(key, command):
+def settings():
+    with store.connection() as db:
+        row = db.execute("SELECT settings FROM preferences").fetchone()
+    return preset | json.loads(row[0])
+
+
+def plate_for(config):
+    if not config.get("plateAsset"):
+        return None
+    with store.connection() as db:
+        row = db.execute(
+            "SELECT path FROM assets WHERE id=? AND type='image'", (config["plateAsset"],)
+        ).fetchone()
+    if row:
+        root = store.DB.parent.resolve()
+        plate = root / row[0]
+        if (
+            plate.resolve() == plate
+            and plate.is_file()
+            and plate.is_relative_to(root)
+            and plate.suffix.lower() == ".png"
+        ):
+            return plate
+    raise ValueError("当前账号参考母图不可用，请重新选择")
+
+
+def saved_input():
+    # This internal header is rebuilt by the account server from its own media registry.
+    header = request.headers.get("X-Studio-Input")
+    if not header:
+        return None
+    ref = json.loads(base64.b64decode(header))
+    path = Path(ref["file"])
+    if (
+        not path.is_file()
+        or path.suffix.lower() != ".mp4"
+        or path.resolve() != path
+        or not path.is_relative_to(store.DB.parent.resolve())
+        or path.stat().st_size > 4 * 1024**3
+    ):
+        abort(400)
+    return path, Path(ref["name"]).name
+
+
+def cleanup_upload(path, key):
+    # Never unlink an original selected from the library.
+    if path == TMP / (key + "_in.mp4"):
+        path.unlink(missing_ok=True)
+
+
+def draft_key(path, config, enhanced):
+    digest = drafts.identity(path)
+    profile = [
+        enhanced,
+        config["ratio"],
+        config["language"],
+        config["vocabulary"],
+        config["studioWords"],
+        config["size"],
+        config["color"],
+    ]
+    if not config.get("plateAsset") and profile == [
+        legacy,
+        "vertical",
+        "zh",
+        [],
+        legacy,
+        100,
+        "#6cfaff",
+    ]:
+        return digest
+    if enhanced and config.get("plateAsset"):
+        profile.append(config["plateAsset"])
+    return hashlib.sha256((digest + json.dumps(profile)).encode()).hexdigest()[:24]
+
+
+def fit_filter(ratio):
+    if ratio == "source":
+        return "pad=ceil(iw/2)*2:ceil(ih/2)*2,setsar=1"
+    w, h = FORMATS[ratio]
+    return (
+        f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
+        f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    )
+
+
+def execute(key, command, words=None, plate=None):
     job = jobs[key]
     with lock:
         if job["status"] == "cancelled":
             return 1, []
+        env = os.environ.copy()
+        if words:
+            env["STUDIO_WORDS"] = " ".join(words)
+        if plate:
+            env["STUDIO_PLATE"] = str(plate)
         proc = subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env
         )
         _procs[key] = proc
     lines = deque(maxlen=12)
@@ -51,13 +146,13 @@ def execute(key, command):
         _procs.pop(key, None)
 
 
-def run_script(key, module, source, out):
+def run_script(key, module, source, out, words=None, plate=None):
     return execute(
-        key, [sys.executable, "-u", "-m", module, str(source), "-o", str(out)]
+        key, [sys.executable, "-u", "-m", module, str(source), "-o", str(out)], words, plate
     )
 
 
-def general_cues(key, source, duration, audio):
+def general_cues(key, source, duration, audio, config):
     if audio:
         code, lines = execute(
             key,
@@ -67,6 +162,7 @@ def general_cues(key, source, duration, audio):
                 "-m",
                 "modules.transcription.reference_asr",
                 str(source),
+                json.dumps({k: config[k] for k in ("vocabulary", "language")}),
             ],
         )
         if code or not lines:
@@ -94,29 +190,36 @@ def general_cues(key, source, duration, audio):
     return [dict(start=0, end=duration, text="", keys=[])]
 
 
-def prepare(key, source, info):
+def prepare(key, source, info, branded, config):
     job = jobs[key]
     final = TMP / (key + "_final.mp4")
     cues = TMP / (key + ".json")
     try:
         timeline = []
-        if branded:
-            if info["audio_codec"]:
-                code, _ = run_script(
-                    key, "modules.transcription.moli_asr", source, cues
-                )
-                if code:
-                    raise ValueError("识别失败，请检查本地 Whisper small 模型")
+        if config["studioWords"] and config["language"] == "zh" and info["audio_codec"]:
+            code, lines = run_script(
+                key, "modules.transcription.moli_asr", source, cues, config["vocabulary"]
+            )
+            if not code:
                 timeline = json.loads(cues.read_text())
+            elif branded:
+                raise ValueError(
+                    "校词转写需本地语音依赖和 Whisper small 模型，可关闭专用校词改用手动字幕"
+                )
+            elif job["status"] != "cancelled":
+                timeline = general_cues(key, source, info["duration"], info["audio_codec"], config)
+                job["caption_note"] = "专用校词不可用，已切换通用字幕，请手动复核"
+        elif not branded or info["audio_codec"]:
+            timeline = general_cues(key, source, info["duration"], info["audio_codec"], config)
+        if branded:
             if job["status"] == "cancelled":
                 return
             job.update(message="保护墙标并增强至 1080P")
             code, lines = run_script(
-                key, "modules.enhancement.moli_clean", source, final
+                key, "modules.enhancement.moli_clean", source, final, plate=plate_for(config)
             )
         else:
-            timeline = general_cues(key, source, info["duration"], info["audio_codec"])
-            job.update(message="正在生成 1080P 竖版底片")
+            job.update(message="正在准备本地底片")
             code, lines = execute(
                 key,
                 [
@@ -138,7 +241,7 @@ def prepare(key, source, info):
                     "-map",
                     "0:a:0?",
                     "-vf",
-                    "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1",
+                    fit_filter(config["ratio"]),
                     "-c:v",
                     "libx264",
                     "-crf",
@@ -158,11 +261,7 @@ def prepare(key, source, info):
             return
         if code:
             detail = next(
-                (
-                    x.partition("ValueError: ")[2]
-                    for x in reversed(lines)
-                    if "ValueError: " in x
-                ),
+                (x.partition("ValueError: ")[2] for x in reversed(lines) if "ValueError: " in x),
                 "",
             )
             raise ValueError(detail or "处理失败，请核对本机模型及视频格式")
@@ -170,7 +269,7 @@ def prepare(key, source, info):
             if job["status"] == "cancelled":
                 return
             if timeline:
-                drafts.create(job["source_key"], job["filename"], final, timeline)
+                drafts.create(job["source_key"], job["filename"], final, timeline, config)
                 job.update(draft=job["source_key"])
                 final.unlink(missing_ok=True)
             else:
@@ -180,12 +279,10 @@ def prepare(key, source, info):
         if job["status"] != "cancelled":
             job.update(
                 status="error",
-                error=str(e)
-                if isinstance(e, ValueError)
-                else "请检查本地视频、模型与可用空间",
+                error=str(e) if isinstance(e, ValueError) else "请检查本地视频、模型与可用空间",
             )
     finally:
-        source.unlink(missing_ok=True)
+        cleanup_upload(source, key)
         for suffix in (".json", ".csv", ".srt"):
             cues.with_suffix(suffix).unlink(missing_ok=True)
         if job["status"] != "done":
@@ -195,13 +292,30 @@ def prepare(key, source, info):
 @app.post("/api/process")
 def process():
     video = request.files.get("video")
-    if not video or not video.filename.lower().endswith(".mp4"):
+    saved = saved_input()
+    if not saved and (not video or not video.filename.lower().endswith(".mp4")):
         return jsonify(error="请选择 MP4 原片"), 400
     key = uuid.uuid4().hex[:8]
-    source = TMP / (key + "_in.mp4")
+    source = saved[0] if saved else TMP / (key + "_in.mp4")
     started = False
     try:
-        video.save(source)
+        if not saved:
+            video.save(source)
+        branded = request.form.get("preset") == "moli"
+        config = g.settings.copy()
+        config["ratio"] = "vertical" if branded else request.form.get("ratio", config["ratio"])
+        config["language"] = request.form.get("language", config["language"])
+        if config["ratio"] not in (*FORMATS, "source") or config["language"] not in (
+            "zh",
+            "auto",
+            "en",
+            "ja",
+            "ko",
+            "es",
+            "fr",
+            "de",
+        ):
+            raise ValueError("请选择支持的画幅和语言")
         info = probe(source)
         if not info["duration"] or not 0 < info["fps"] <= 60:
             raise ValueError("无法读取视频时长或帧率超过 60 fps")
@@ -209,7 +323,13 @@ def process():
             raise ValueError("需要 480P 竖屏原片")
         if not branded and info["duration"] > 1800:
             raise ValueError("视频超过 30 分钟")
-        digest = drafts.identity(source)
+        if config["ratio"] == "source" and (
+            max(info["width"], info["height"]) > 8192
+            or info["width"] * info["height"] > 16777216
+            or min(info["width"], info["height"]) < 16
+        ):
+            raise ValueError("原片尺寸超出范围，请选用标准画幅")
+        digest = draft_key(source, config, branded)
         if store.exists(digest) and (drafts.folder(digest) / "clean.mp4").is_file():
             return jsonify(draft=digest)
         with lock:
@@ -217,26 +337,24 @@ def process():
                 return jsonify(error="同一账号已有任务，请稍后重试"), 409
             jobs[key] = dict(
                 status="processing",
-                filename=Path(video.filename).name,
+                filename=saved[1] if saved else Path(video.filename).name,
                 source_key=digest,
                 started_at=time.time(),
                 message="正在准备本地字幕",
                 progress=0,
             )
             threading.Thread(
-                target=prepare, args=(key, source, info), daemon=True
+                target=prepare, args=(key, source, info, branded, config), daemon=True
             ).start()
             started = True
         return jsonify(id=key)
     except (ValueError, subprocess.SubprocessError, OSError) as e:
         return jsonify(
-            error=str(e)
-            if isinstance(e, ValueError)
-            else "无法读取视频，请核对文件和 FFmpeg"
+            error=str(e) if isinstance(e, ValueError) else "无法读取视频，请核对文件和 FFmpeg"
         ), 400
     finally:
         if not started:
-            source.unlink(missing_ok=True)
+            cleanup_upload(source, key)
 
 
 @app.get("/api/jobs")

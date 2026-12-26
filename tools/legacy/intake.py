@@ -12,7 +12,7 @@ import tempfile
 from uuid import uuid4
 import zipfile
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 BRAND = Path("资料交接/Muse/解压资料/第一包-MoliCat品牌资产")
 BASE = Path("创作稿/茉莉介绍×Concat")
 SPECIAL = {
@@ -236,7 +236,7 @@ def intake(source, data, account, apply=False, selection=None, production=None):
                 folder = temp
             db.execute("PRAGMA foreign_keys=ON")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (3, 4, 5, 6):
+            if version not in (3, 4, 5, 6, 7):
                 raise ValueError("请先使用新版运行工作台，检查数据库版本")
             if db.execute("SELECT path FROM connections WHERE kind='opentv'").fetchone() != (str(source / "OpenTV"),):
                 raise ValueError("原工作区与账号外部工程不匹配")
@@ -244,11 +244,11 @@ def intake(source, data, account, apply=False, selection=None, production=None):
                 plate = checked(source, BRAND / "01-原始参考图/AI.png")
                 if db.execute("SELECT digest FROM assets WHERE id='master'").fetchone() != (digest(plate),):
                     raise ValueError("账号母图与来源不一致")
-            steps = [(4, "004-catalog.sql"), (5, "005-research.sql"), (6, "006-production.sql")]
+            steps = [(4, "004-catalog.sql"), (5, "005-research.sql"), (6, "006-production.sql"), (7, "007-workflow.sql")]
             schema = "\n".join((ROOT / "storage/migrations" / name).read_text()
                                for step, name in steps if step > version)
             db.executescript("BEGIN IMMEDIATE;\n" + schema)
-            db.execute("PRAGMA user_version=6")
+            db.execute("PRAGMA user_version=7")
             if production is not None:
                 from intake_production import import_production
                 report = import_production(source, folder, db, created, production, store_assets, put, checked, check_zip)
@@ -282,6 +282,6 @@ if __name__ == "__main__":
     kind.add_argument("--selection", type=Path, help="已核准的作品与规范清单")
     args = parser.parse_args()
     import sys
-    sys.path.insert(0, str(ROOT / "tools"))
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     print(json.dumps(intake(args.source, Path(os.environ.get("SOCIAL_MEDIA_DATA") or ROOT / "data"),
                             args.account, args.apply, args.selection, args.production), ensure_ascii=False))
