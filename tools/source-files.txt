@@ -5,7 +5,6 @@ LICENSE
 README.md
 config/paths.py
 docs/dependencies.md
-docs/migration.md
 index.html
 integrations/concat/index.mjs
 integrations/ego-lite/ego-check.mjs
