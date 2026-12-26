@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>字幕编辑 · Social Media</title>
+    <link rel="stylesheet" href="/editor.css" />
+    <script type="module" src="/editor.js"></script>
+  </head>
+  <body>
+    <svg style="display: none" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7" /></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M4 10h11a5 5 0 0 1 0 10h-3M9 5l-5 5 5 5" /></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="m7 5 12 7-12 7Z" /></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 6v12M16 6v12" /></symbol>
+      <symbol id="i-skip" viewBox="0 0 24 24"><path d="m6 5 10 7-10 7ZM19 5v14" /></symbol>
+      <symbol id="i-out" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="10" cy="10" r="6.5" />
+        <path d="m15 15 6 6" />
+      </symbol>
+      <symbol id="i-pen" viewBox="0 0 24 24"><path d="m4 15 12-12 5 5-12 12H4ZM13 6l5 5M3 22h18" /></symbol>
+      <symbol id="i-vol" viewBox="0 0 24 24">
+        <path d="M5 9h4l5-5v16l-5-5H5ZM17 9q3 3 0 6m2-9q6 6 0 12" />
+      </symbol>
+    </svg>
+    <header>
+      <a id="back" href="/" title="返回工作台"
+        ><svg><use href="#i-back" /></svg
+      ></a>
+      <span id="editor-account" class="brand"></span>
+      <span class="divider"></span><span id="filename">字幕编辑</span>
+      <span id="save" aria-live="polite">读取草稿…</span>
+      <button id="undo" aria-label="撤销" title="撤销" disabled>
+        <svg><use href="#i-undo" /></svg>
+      </button>
+      <button id="redo" aria-label="重做" title="重做" disabled>
+        <svg class="flip"><use href="#i-undo" /></svg>
+      </button>
+      <button class="primary" id="export" disabled>
+        <svg><use href="#i-out" /></svg>确认导出
+      </button>
+    </header>
+    <main>
+      <section class="library">
+        <div class="row">
+          <h2>字幕列表</h2>
+          <small id="total"></small>
+        </div>
+        <label class="search"
+          ><svg><use href="#i-search" /></svg
+          ><input id="filter" type="search" placeholder="搜索字幕" aria-label="搜索字幕"
+        /></label>
+        <div id="lines"></div>
+      </section>
+      <section class="stage">
+        <div class="row meta">
+          <span><i></i>实时预览</span><small>1080 × 1920</small>
+        </div>
+        <div class="viewport">
+          <div id="screen">
+            <video id="video" preload="auto" playsinline></video>
+            <canvas width="1080" height="1920" id="overlay" title="拖动字幕可调整位置"></canvas>
+          </div>
+        </div>
+        <div class="transport">
+          <input type="range" aria-label="播放位置" min="0" max="1" value="0" step="0.001" id="seek" />
+          <div class="row">
+            <span id="time">00:00.0</span>
+            <div class="actions">
+              <button id="prev" title="上一句" aria-label="上一句">
+                <svg class="flip"><use href="#i-skip" /></svg>
+              </button>
+              <button id="play" title="播放或暂停 · 空格" aria-label="播放或暂停">
+                <svg><use href="#i-play" /></svg>
+              </button>
+              <button id="next" title="下一句" aria-label="下一句">
+                <svg><use href="#i-skip" /></svg>
+              </button>
+            </div>
+            <button id="mute" aria-label="切换静音" title="静音">
+              <svg><use href="#i-vol" /></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+      <aside>
+        <section class="copy">
+          <div class="row">
+            <h2>编辑字幕 <span id="seq"></span></h2>
+            <button id="revert" class="subtle">还原本句</button>
+          </div>
+          <div class="row detail"><small id="timing"></small><small id="length"></small></div>
+          <textarea id="text" aria-label="当前字幕" rows="2" maxlength="24" spellcheck="false"></textarea>
+          <div class="row keys">
+            <h3>关键词高亮</h3>
+            <button id="mark" title="选中字幕文字后点击" disabled>
+              <svg><use href="#i-pen" /></svg>高亮选区
+            </button>
+          </div>
+          <div id="chips"></div>
+          <p class="help">选中文字添加高亮，点击词语调整点亮时间。</p>
+          <div id="keytime" hidden>
+            <div class="row"><label for="onset" id="word"></label><output id="at"></output></div>
+            <input id="onset" type="range" step="0.01" />
+          </div>
+        </section>
+        <section class="style">
+          <div class="row">
+            <h2>字幕样式 <small>全片</small></h2>
+            <button class="subtle" id="reset">恢复默认</button>
+          </div>
+          <div class="row colors">
+            <h3>高亮颜色</h3>
+            <div class="palette">
+              <button data-color="#6cfaff" style="--c: #6cfaff" aria-label="冰蓝"></button>
+              <button data-color="#ffd580" style="--c: #ffd580" aria-label="暖黄"></button>
+              <button data-color="#9df5b5" style="--c: #9df5b5" aria-label="浅绿"></button>
+              <button data-color="#c9acff" style="--c: #c9acff" aria-label="淡紫"></button>
+              <button data-color="#ff9aba" style="--c: #ff9aba" aria-label="粉色"></button>
+              <input type="color" id="color" title="自选颜色" aria-label="自选颜色" />
+            </div>
+          </div>
+          <label
+            >字幕大小<input id="size" type="range" min="60" max="135" /><output id="osize"></output
+          ></label>
+          <label>上下位置<input id="y" type="range" min="0" max="1920" /><output id="oy"></output></label>
+          <label>左右位置<input id="x" type="range" min="0" max="1080" /><output id="ox"></output></label>
+          <p class="help">也可以在画面里拖动字幕。靠近边缘时会自动限制在画面内。</p>
+        </section>
+        <div class="note">底片已保留，导出时只合成字幕。<br />同时保存 MP4、SRT 和关键词表。</div>
+      </aside>
+    </main>
+    <div id="notice" role="alert" hidden></div>
+    <dialog id="result">
+      <h2 id="title">正在合成字幕</h2>
+      <p id="report"></p>
+      <progress id="bar" max="100" value="0"></progress>
+      <div id="links"></div>
+      <button class="primary" id="close" hidden>返回编辑</button>
+    </dialog>
+  </body>
+</html>

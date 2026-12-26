@@ -1,0 +1,99 @@
+.layout aside .brand {
+  font-size: 20px;
+  letter-spacing: -0.5px;
+  margin-bottom: 18px;
+}
+.layout aside .brand img {
+  width: 36px;
+}
+.account-picker {
+  display: flex;
+  width: 100%;
+  padding: 10px 12px;
+  margin-bottom: 18px;
+  color: #f5f8ff;
+  background: #ffffff0d;
+  border-color: #ffffff25;
+  justify-content: flex-start;
+}
+.account-picker img {
+  border-radius: 6px;
+  object-fit: cover;
+}
+.account-picker span,
+.account-tag {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.account-picker span {
+  flex: 1;
+  text-align: left;
+}
+.account-picker:hover {
+  background: #ffffff1a;
+  color: white;
+}
+.account-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 170px;
+  overflow: auto;
+}
+.account-options a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  overflow-wrap: anywhere;
+}
+.account-options a:hover,
+.account-options a[aria-current] {
+  color: var(--blue);
+  background: var(--soft);
+}
+.account-tag {
+  max-width: 130px;
+  color: #2658c2;
+  background: #e6eeff;
+  font-size: 13px;
+  padding: 4px 9px;
+  border-radius: 7px;
+}
+@media (min-width: 901px) {
+  .mini .account-picker span,
+  .mini .account-picker svg:last-of-type {
+    display: none;
+  }
+  .mini .account-picker {
+    justify-content: center;
+  }
+}
+@media (max-width: 1140px) {
+  .account-tag {
+    max-width: 84px;
+  }
+  .layout .top .date {
+    display: none;
+  }
+}
+@media (max-width: 650px) {
+  .account-tag {
+    max-width: 66px;
+    font-size: 11px;
+  }
+  .layout .top .online {
+    display: none;
+  }
+  .layout .top h1 {
+    white-space: nowrap;
+  }
+}
+@media (max-width: 380px) {
+  .account-tag {
+    display: none;
+  }
+}

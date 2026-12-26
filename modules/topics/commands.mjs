@@ -1,0 +1,199 @@
+import { recordMetrics } from '../analytics/record.mjs'
+import { randomUUID } from 'node:crypto'
+export const kinds = [
+  'AI 热点解读',
+  '开源项目推荐',
+  '工具教程与实测',
+  '爆款拆解',
+  '经验分享',
+  '作品展示',
+  '剧情与故事',
+  '其他',
+]
+const now = () => new Date().toISOString()
+function check(ok, msg) {
+  if (!ok) throw Object.assign(Error(msg), { status: 400 })
+}
+function str(v, limit = 240, required = false) {
+  const s = typeof v === 'string' ? v.trim() : ''
+  check(s.length <= limit, '内容过长，请控制在 ' + limit + ' 字以内')
+  check(s || !required, '请填写必填项')
+  return s
+}
+function amount(value, optional = false) {
+  if (optional && (value == null || value === '')) return null
+  check(/^\d{1,7}(\.\d{1,2})?$/.test(String(value)), '请填写非负金额，最多两位小数')
+  return Number(value)
+}
+export function change(s, a, lib) {
+  const getEpisode = () => {
+    const e = s.episodes.find((x) => x.id === a.episode)
+    check(e, '找不到该项目')
+    return e
+  }
+  const getVersion = (e) => {
+    const v =
+      lib.projects.find((p) => p.id === e.project)?.exports.find((x) => x.key === a.version) ??
+      lib.captionVersions.find((x) => x.key === a.version && x.episodeId === e.id)
+    check(v, '文件已变动，请刷新后再审片')
+    return v
+  }
+  const id = randomUUID(),
+    created = now()
+  function reopen(version, episode, file) {
+    if (s.reviews.find((r) => r.version === version)?.result === '通过') {
+      s.reviews.unshift({ id: randomUUID(), created, episode, version, file, result: '待审核' })
+    }
+  }
+  switch (a.type) {
+    case 'topic': {
+      const old = s.topics.find((x) => x.id === a.id)
+      check(!a.id || old?.status === '候选', '只可编辑候选选题')
+      check(kinds.includes(a.kind), '请选择栏目')
+      if (a.reference)
+        check(
+          typeof a.reference === 'string' && /^[a-f0-9]{64}$/.test(a.reference),
+          '口播记录编号无效',
+        )
+      if (a.asset)
+        check(
+          lib.assets.some((x) => x.id === a.asset),
+          '素材不属于当前账号或已失效',
+        )
+      const input = {
+        ...(a.asset !== undefined ? { asset: a.asset || null } : {}),
+        ...(a.reference ? { reference: a.reference } : {}),
+        title: str(a.title, 90, true),
+        kind: a.kind,
+        hook: str(a.hook, 240),
+        audience: str(a.audience),
+        timing: str(a.timing, 80),
+        source: str(a.source, 900),
+        evidence: str(a.evidence, 1500),
+        budget: amount(a.budget),
+      }
+      if (old) Object.assign(old, input)
+      else s.topics.unshift({ ...input, id, created, status: '候选', origin: '新提案' })
+      break
+    }
+    case 'choose':
+    case 'skip':
+    case 'restore': {
+      const t = s.topics.find((x) => x.id === a.id)
+      check(t && t.status === (a.type === 'restore' ? '已跳过' : '候选'), '选题状态已变动')
+      if (a.type === 'choose') {
+        t.status = '已选'
+        s.episodes.unshift({
+          id,
+          created,
+          title: t.title,
+          budget: t.budget,
+          topic: t.id,
+          stage: '待编排',
+          project: null,
+        })
+      } else t.status = a.type === 'skip' ? '已跳过' : '候选'
+      break
+    }
+    case 'bind': {
+      const e = getEpisode()
+      check(
+        !e.project &&
+          lib.projects.some((x) => x.id === a.project) &&
+          !s.episodes.some((x) => x.project === a.project),
+        '画布不存在或已关联',
+      )
+      e.project = a.project
+      e.stage = '制作中'
+      break
+    }
+    case 'stage': {
+      const e = getEpisode()
+      check(
+        ['待编排', '调研中', '写稿中', '分镜中', '制作中', '验证中', '待核实', '暂停'].includes(
+          a.stage,
+        ),
+        '无效阶段',
+      )
+      e.stage = a.stage
+      e.progress = str(a.progress, 1000)
+      break
+    }
+    case 'note': {
+      const e = getEpisode(),
+        v = getVersion(e)
+      check(
+        Number.isFinite(a.time) && a.time >= 0 && a.time <= (v.duration ?? 86400) + 0.05,
+        '时间点无效',
+      )
+      reopen(v.key, e.id, v.title)
+      s.notes.push({
+        id,
+        created,
+        episode: e.id,
+        version: v.key,
+        file: v.title,
+        time: a.time,
+        text: str(a.text, 600, true),
+        resolved: false,
+      })
+      break
+    }
+    case 'resolve': {
+      const n = s.notes.find((x) => x.id === a.id)
+      check(n, '找不到意见')
+      n.resolved = !n.resolved
+      if (!n.resolved) reopen(n.version, n.episode, n.file)
+      break
+    }
+    case 'review': {
+      const e = getEpisode(),
+        v = getVersion(e)
+      check(['通过', '需修改', '候选', '待审核'].includes(a.result), '无效审核结果')
+      if (a.result === '通过')
+        check(
+          !s.notes.some((n) => n.version === v.key && !n.resolved),
+          '请先处理这个版本的修改意见',
+        )
+      s.reviews.unshift({
+        id,
+        created,
+        episode: e.id,
+        version: v.key,
+        file: v.title,
+        result: a.result,
+      })
+      break
+    }
+    case 'fee': {
+      const e = getEpisode(),
+        task = str(a.task, 150)
+      check(!task || !s.fees.some((f) => f.task === task), '这笔任务已登记')
+      check(['预估', '在途', '待对账', '已结算'].includes(a.status), '费用状态无效')
+      const actual = a.status === '已结算' ? amount(a.actual) : null
+      s.fees.unshift({
+        id,
+        created,
+        episode: e.id,
+        title: str(a.title, 180, true),
+        actual,
+        estimate: amount(a.estimate),
+        task,
+        status: a.status,
+      })
+      break
+    }
+    case 'settle': {
+      const f = s.fees.find((x) => x.id === a.id)
+      check(f && f.status !== '已结算', '该笔费用已结算或不存在')
+      f.status = '已结算'
+      f.actual = amount(a.actual)
+      f.settled = created
+      break
+    }
+    case 'metrics':
+      return recordMetrics(s, a, { getEpisode, amount, str, check, created, id })
+    default:
+      check(false, '不支持此操作')
+  }
+}

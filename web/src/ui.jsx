@@ -1,0 +1,241 @@
+import React, { createContext, useContext, useEffect, useRef } from 'react'
+import {
+  X,
+  Check,
+  ChevronRight,
+  ArrowUpRight,
+  Film,
+  Clapperboard,
+  Flame,
+  Boxes,
+  BookOpen,
+  SquareArrowOutUpRight,
+} from 'lucide-react'
+export const AppContext = createContext(null)
+export const useApp = () => useContext(AppContext)
+export const money = (n) => (n == null ? '待对账' : '¥' + Number(n).toFixed(2))
+export const clock = (t) =>
+  [Math.floor((t || 0) / 60), Math.floor((t || 0) % 60)]
+    .map((x) => String(x).padStart(2, '0'))
+    .join(':')
+export const stamp = (t) => clock(t) + '.' + Math.floor((t % 1) * 10)
+export const day = (t) =>
+  t ? new Date(t).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) : '—'
+export const kinds = [
+  'AI 热点解读',
+  '开源项目推荐',
+  '工具教程与实测',
+  '爆款拆解',
+  '经验分享',
+  '作品展示',
+  '剧情与故事',
+  '其他',
+]
+export const pathFor = (p) =>
+  'http://127.0.0.1:41730/projects/' +
+  encodeURIComponent(p.id) +
+  '/canvas/' +
+  encodeURIComponent(p.canvas)
+export const projectFor = (s, e) => s.projects.find((p) => p.id === e?.project)
+export function totals(fees) {
+  const sum = (statuses) =>
+    fees
+      .filter((f) => statuses.includes(f.status))
+      .reduce((a, f) => a + Math.round(100 * (f.actual ?? f.estimate)), 0) / 100
+  return {
+    spent: sum(['已结算']),
+    held: sum(['在途', '待对账']),
+    planned: sum(['预估']),
+    total: sum(['预估', '在途', '已结算', '待对账']),
+  }
+}
+export function versions(s) {
+  return s.episodes
+    .flatMap((e) =>
+      [
+        ...(projectFor(s, e)?.exports || []),
+        ...s.captionVersions.filter((v) => v.episodeId === e.id),
+      ].map((v) => ({
+        ...v,
+        episode: e,
+        result: s.reviews.find((r) => r.version === v.key)?.result || '待审核',
+      })),
+    )
+    .sort((a, b) => b.updated - a.updated)
+}
+export function IconTile({ kind }) {
+  const i = kinds.indexOf(kind),
+    Icon = [Flame, Boxes, BookOpen][i] || Film
+  return (
+    <span className={'tile tone' + i}>
+      <Icon size={21} />
+    </span>
+  )
+}
+export function Badge({ children, tone = '' }) {
+  return <span className={'badge ' + tone}>{children}</span>
+}
+export function Empty({ text, children }) {
+  return (
+    <div className="empty">
+      <Clapperboard size={28} />
+      <p>{text}</p>
+      {children}
+    </div>
+  )
+}
+export function Jump({ to, children }) {
+  return (
+    <a className="jump" href={'#' + to}>
+      {children}
+      <ChevronRight size={15} />
+    </a>
+  )
+}
+export function CanvasLink({ p }) {
+  const { s } = useApp()
+  if (!p) return null
+  return s.online ? (
+    <a className="btn" href={pathFor(p)} target="_blank" rel="noreferrer">
+      OpenTV 画布 <ArrowUpRight size={15} />
+    </a>
+  ) : (
+    <small>OpenTV 未启动 · 端口 41730</small>
+  )
+}
+export function Modal({ title, close, children, wide }) {
+  const dialog = useRef(null)
+  useEffect(() => {
+    const d = dialog.current
+    d.showModal()
+    return () => d.close()
+  }, [])
+  return (
+    <dialog
+      ref={dialog}
+      onCancel={close}
+      className={wide ? 'wide' : ''}
+      onClick={(e) => {
+        if (e.target === dialog.current) close()
+      }}
+    >
+      <div className="sheet">
+        <header className="section">
+          <h2>{title}</h2>
+          <button aria-label="关闭" type="button" className="icon" onClick={close}>
+            <X size={20} />
+          </button>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+export function Field({ label, name, value, options, multi = false, ...props }) {
+  const opts = { name, defaultValue: value ?? '', ...props }
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {options ? (
+        <select {...opts}>
+          {options.map((x) =>
+            typeof x === 'string' ? (
+              <option key={x}>{x}</option>
+            ) : (
+              <option key={x[0]} value={x[0]}>
+                {x[1]}
+              </option>
+            ),
+          )}
+        </select>
+      ) : multi ? (
+        <textarea rows={3} {...opts} />
+      ) : (
+        <input {...opts} />
+      )}
+    </label>
+  )
+}
+export function CostLine({ e }) {
+  const { s } = useApp()
+  const { spent, held, planned, total } = totals(s.fees.filter((f) => f.episode === e.id))
+  return (
+    <div className="costline">
+      <span>
+        已结算 <b>{money(spent)}</b>
+      </span>
+      <span>
+        在途 / 待对账 <b>{money(held)}</b>
+      </span>
+      {planned > 0 && (
+        <span>
+          计划 <b>{money(planned)}</b>
+        </span>
+      )}
+      {e.budget != null && (
+        <span>
+          扣除预留后 <b className={total > e.budget ? 'danger' : ''}>{money(e.budget - total)}</b> /{' '}
+          {money(e.budget)}
+        </span>
+      )}
+    </div>
+  )
+}
+export function Source({ value }) {
+  return /^https?:\/\/[^\s]+$/i.test(value) ? (
+    <a href={value} rel="noreferrer" target="_blank" className="textlink">
+      {value} <SquareArrowOutUpRight size={13} />
+    </a>
+  ) : (
+    value || '待核实'
+  )
+}
+export function Brief({ t }) {
+  const { s } = useApp()
+  const asset = s.assets.find((a) => a.id === t.asset)
+  return (
+    <dl className="brief">
+      <dt>栏目</dt>
+      <dd>{t.kind}</dd>
+      <dt>开场</dt>
+      <dd>{t.hook || '待写稿'}</dd>
+      <dt>受众</dt>
+      <dd>{t.audience || '待确认'}</dd>
+      <dt>时效</dt>
+      <dd>{t.timing || '待核实'}</dd>
+      <dt>来源</dt>
+      <dd>
+        <Source value={t.source} />
+        {asset && (
+          <a className="textlink" href={'#assets/' + asset.id}>
+            {' '}
+            查看材料 <ArrowUpRight size={13} />
+          </a>
+        )}
+      </dd>
+      {t.reference && (
+        <>
+          <dt>拆解记录</dt>
+          <dd>
+            <a className="textlink" href={'#breakdowns/' + t.reference}>
+              查看口播时间轴 <ArrowUpRight size={14} />
+            </a>
+          </dd>
+        </>
+      )}
+      <dt>{t.reference ? '拆解证据' : '画面证据'}</dt>
+      <dd style={{ whiteSpace: 'pre-wrap' }}>{t.evidence || '待补充'}</dd>
+      <dt>单期预算</dt>
+      <dd>{money(t.budget)}</dd>
+    </dl>
+  )
+}
+export function Submit({ children = '保存' }) {
+  const { busy } = useApp()
+  return (
+    <button type="submit" disabled={busy} className="primary">
+      <Check size={16} />
+      {children}
+    </button>
+  )
+}

@@ -1,0 +1,73 @@
+.production-tools {
+  min-width: 0;
+  margin: 14px 0;
+  padding: 12px 15px;
+  background: #f5f8ff;
+  border: 1px solid #dfe7f7;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.production-tools summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #28478d;
+  line-height: 1.6;
+}
+.production-tools .actions {
+  flex-wrap: wrap;
+  margin-block: 10px;
+}
+.production-tools .catalog-bar select {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.production-tools .viewer video {
+  max-height: 36vh;
+}
+.production-tools .viewer {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+.production-tools textarea {
+  resize: vertical;
+}
+.production-tools .tool-fields {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+}
+.production-tools .tool-fields label {
+  display: grid;
+  gap: 5px;
+}
+.production-tools .tool-fields input {
+  min-width: 0;
+}
+.production-tools .dimensions {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+}
+.production-tools .scorecard {
+  background: white;
+  border: 1px solid var(--edge);
+  padding: 12px;
+  border-radius: 10px;
+  margin-bottom: 10px;
+}
+.production-tools .scorecard .catalog-bar {
+  margin: 0;
+}
+.production-tools .screening {
+  border-top: 1px solid var(--edge);
+  padding: 14px 2px;
+}
+.production-tools .screening .soft {
+  margin-left: 12px;
+}
+.production-tools .tool-result {
+  white-space: pre-wrap;
+  line-height: 1.7;
+  padding-block: 10px;
+}

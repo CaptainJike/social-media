@@ -1,0 +1,324 @@
+import { ScriptCheck } from './production'
+import { Footage } from './footage'
+import { Composer } from './composer'
+import React, { useState, useRef } from 'react'
+import {
+  Download,
+  Check,
+  MessageSquarePlus,
+  CornerDownLeft,
+  Captions,
+  Undo2,
+  Play,
+  Image as ImageIcon,
+  MoveRight,
+} from 'lucide-react'
+import {
+  useApp,
+  versions,
+  projectFor,
+  Badge,
+  clock,
+  stamp,
+  CanvasLink,
+  CostLine,
+  Empty,
+  Modal,
+  Brief,
+} from './ui'
+const seconds = (ts) =>
+  ts
+    .replace(',', '.')
+    .split(':')
+    .reduce((n, x) => n * 60 + Number(x), 0)
+export function parseSrt(text) {
+  return text
+    .trim()
+    .split(/\r?\n\s*\r?\n/)
+    .flatMap((block) => {
+      const lines = block.split(/\r?\n/)
+      const i = lines.findIndex((l) => l.includes('-->'))
+      if (i < 0) return []
+      const [start, end] = lines[i].split('-->').map((x) => seconds(x.trim()))
+      return [{ start, end, text: lines.slice(i + 1).join('\n') }]
+    })
+}
+export function Review({ id }) {
+  const { s } = useApp()
+  const list = versions(s)
+  const v = id ? list.find((x) => x.key === id) : list[0]
+  if (id && !v)
+    return (
+      <div className="panel">
+        <Empty text="这个版本已移动或发生变化。">
+          <a className="btn" href="#review">
+            返回审片室
+          </a>
+        </Empty>
+      </div>
+    )
+  if (!v)
+    return (
+      <div className="panel">
+        <Empty text="将 MP4 放入已关联 OpenTV 项目的「导出」目录，然后刷新。" />
+      </div>
+    )
+  return (
+    <>
+      <div className="section versionnav">
+        <select
+          aria-label="审片版本"
+          value={v.key}
+          onChange={(ev) => (location.hash = 'review/' + ev.target.value)}
+        >
+          {list.map((x) => (
+            <option key={x.key} value={x.key}>
+              {x.episode.title} / {x.title} · {x.result}
+            </option>
+          ))}
+        </select>
+        <CanvasLink p={projectFor(s, v.episode)} />
+      </div>
+      <Player key={v.key} v={v} />
+    </>
+  )
+}
+function Player({ v }) {
+  const { s, run, busy } = useApp()
+  const [compose, openEditor] = useState(false)
+  const video = useRef(),
+    input = useRef()
+  const [time, tick] = useState(0),
+    [sub, show] = useState(false),
+    [text, set] = useState(''),
+    [cover, preview] = useState(false),
+    [section, tab] = useState('审片意见')
+  const e = v.episode,
+    t = s.topics.find((t) => t.id === e.topic)
+  const notes = s.notes.filter((n) => n.episode === e.id).sort((a, b) => a.time - b.time)
+  const open = notes.filter((n) => !n.resolved && n.version === v.key)
+  const cues = parseSrt(v.cues)
+  const range = cues.find((c) => time >= c.start && time < c.end)
+  function seek(sec) {
+    video.current.pause()
+    video.current.currentTime = sec
+    tick(sec)
+  }
+  async function comment(ev) {
+    ev.preventDefault()
+    if (!text.trim()) return
+    video.current.pause()
+    if (
+      await run(
+        { type: 'note', version: v.key, episode: e.id, time: video.current.currentTime, text },
+        '已保存时间点和意见',
+      )
+    )
+      set('')
+  }
+  async function review(result) {
+    await run(
+      { type: 'review', version: v.key, episode: e.id, result },
+      '已记录「' + result + '」，未触发发布或生成',
+    )
+  }
+  return (
+    <div className="reviewgrid">
+      <section className="playerbox">
+        <div className="screen">
+          <video
+            ref={video}
+            playsInline
+            controls
+            preload="auto"
+            src={v.url}
+            onSeeked={(ev) => tick(ev.target.currentTime)}
+            onTimeUpdate={(ev) => tick(ev.target.currentTime)}
+          />
+          {!v.burned && sub && range && <span className="subtitle">{range.text}</span>}
+        </div>
+        <div className="controls">
+          <button
+            onClick={() => show(!sub)}
+            disabled={v.burned || !cues.length}
+            className={sub ? 'ison' : ''}
+          >
+            <Captions size={18} />
+            {v.burned ? '已嵌入 HUD 字幕' : !cues.length ? '无字幕' : sub ? '字幕已开' : '字幕已关'}
+          </button>
+          <button
+            onClick={() => {
+              seek(video.current.currentTime)
+              tab('审片意见')
+              setTimeout(() => input.current?.focus(), 20)
+            }}
+          >
+            <MessageSquarePlus size={16} /> {stamp(time)} 留言
+          </button>
+        </div>
+      </section>
+      <section className="panel reviewbody">
+        <div className="section">
+          <h2>{e.title}</h2>
+          <Badge tone={v.result === '通过' ? 'green' : 'blue'}>{v.result}</Badge>
+        </div>
+        <p className="fileinfo">
+          {clock(v.duration)}　{v.width} × {v.height}　{v.fps} fps　{v.frames} 帧　
+          {v.audio ? '含音轨' : '音轨待查'}
+        </p>
+        {v.warning && <p className="warn">{v.warning}</p>}
+        {v.width * 16 !== v.height * 9 && (
+          <p className="warn">源文件尺寸偏离 9∶16，正式交付前需复核裁切。</p>
+        )}
+        <Footage key={v.url} source={v} player={video} />
+        {!!cues.length && (
+          <ScriptCheck key={v.key} initial={cues.map((x) => x.text).join('\n')} name={v.title} />
+        )}
+        <div className="downloads">
+          {v.draft && (
+            <a className="btn soft" href={'#captions/' + e.id + '/' + v.draft}>
+              <Captions size={15} /> 编辑字幕
+            </a>
+          )}
+          {v.csv && (
+            <a download={v.title + '.csv'} href={v.csv}>
+              <Download size={15} /> 关键词 CSV
+            </a>
+          )}
+          {projectFor(s, e) && (
+            <button
+              className="soft"
+              onClick={() => {
+                seek(video.current.currentTime)
+                openEditor(true)
+              }}
+            >
+              编辑信息卡
+            </button>
+          )}
+          <a download={v.title + '.mp4'} href={v.url}>
+            <Download size={15} /> MP4
+          </a>
+          {v.srt && (
+            <a download={v.title + '.srt'} href={v.srt}>
+              <Download size={15} /> SRT
+            </a>
+          )}
+          {v.cover && (
+            <button className="link" onClick={() => preview(true)}>
+              <ImageIcon size={15} />
+              封面裁切
+            </button>
+          )}
+        </div>
+        <div className="tabs">
+          {['审片意见', '字幕时间轴', '来源与费用'].map((x) => (
+            <button key={x} className={section === x ? 'active' : ''} onClick={() => tab(x)}>
+              {x}
+              {x === '审片意见' && open.length ? ' (' + open.length + ')' : ''}
+            </button>
+          ))}
+        </div>
+        {section === '审片意见' ? (
+          <>
+            <form onSubmit={comment} className="comment">
+              <textarea
+                ref={input}
+                maxLength={600}
+                placeholder="暂停在想改的位置，写下修改意见…"
+                onFocus={() => video.current.pause()}
+                value={text}
+                onChange={(ev) => set(ev.target.value)}
+              />
+              <div className="section">
+                <b>{stamp(time)}</b>
+                <button className="soft" disabled={!text.trim() || busy}>
+                  添加意见 <CornerDownLeft size={14} />
+                </button>
+              </div>
+            </form>
+            <div className="scrollnotes">
+              {!notes.length && <p className="helper">暂无意见。可在选定的时间点添加修改说明。</p>}
+              {notes.map((n) => (
+                <div className={'note ' + (n.resolved ? 'done' : '')} key={n.id}>
+                  {n.version === v.key ? (
+                    <button className="link" onClick={() => seek(n.time)}>
+                      {stamp(n.time)}
+                    </button>
+                  ) : (
+                    <small>
+                      {n.file} · {stamp(n.time)}
+                    </small>
+                  )}
+                  <span className="grow">{n.text}</span>
+                  <button
+                    className="icon"
+                    title={n.resolved ? '恢复意见' : '标为已处理'}
+                    onClick={() =>
+                      run({ type: 'resolve', id: n.id }, n.resolved ? '已恢复' : '已处理')
+                    }
+                  >
+                    {n.resolved ? <Undo2 size={15} /> : <Check size={16} />}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : section === '字幕时间轴' ? (
+          <div className="scrollnotes">
+            {cues.map((c, i) => (
+              <button
+                key={i}
+                className={'cue ' + (range === c ? 'current' : '')}
+                onClick={() => seek(c.start)}
+              >
+                <Play size={14} />
+                {stamp(c.start)}　{c.text}
+              </button>
+            ))}
+            {!cues.length && <p>未找到同名 SRT。</p>}
+          </div>
+        ) : (
+          <div className="scrollnotes">
+            <CostLine e={e} />
+            {t && <Brief t={t} />}
+            <a className="textlink" href={'#projects/' + e.id}>
+              核对节点与订单 <MoveRight size={16} />
+            </a>
+          </div>
+        )}
+        <footer>
+          {v.result !== '待审核' && (
+            <button className="link" onClick={() => review('待审核')}>
+              重开审核
+            </button>
+          )}
+          <button disabled={busy} onClick={() => review('需修改')}>
+            需修改
+          </button>
+          <button
+            disabled={busy || !!open.length || v.result === '通过'}
+            className="primary"
+            onClick={() => review('通过')}
+          >
+            <Check size={16} />
+            通过此版
+          </button>
+        </footer>
+        {open.length > 0 && <small>通过前请先处理当前版本的意见。</small>}
+        {compose && <Composer v={v} time={time} close={() => openEditor(false)} />}
+        {cover && (
+          <Modal title="封面全图与 3∶4 居中裁切" close={() => preview(false)}>
+            <div className="pair covers">
+              <img src={v.cover} />
+              <img src={v.cover} />
+            </div>
+            <a href={v.cover} download>
+              下载封面
+            </a>
+          </Modal>
+        )}
+      </section>
+    </div>
+  )
+}

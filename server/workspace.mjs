@@ -1,0 +1,309 @@
+import { production, recordSession } from '../modules/analytics/sessions.mjs'
+import { analyze } from '../modules/editor/inspection.mjs'
+import { assetVideo } from './asset-video.mjs'
+import { upload } from '../storage/assets.mjs'
+import { concatProjects } from '../integrations/concat/index.mjs'
+import http from 'node:http'
+import { createReadStream, statSync } from 'node:fs'
+import { join, extname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { loadLibrary } from './library.mjs'
+import { feed } from '../modules/topics/feed.mjs'
+import { render } from './render.mjs'
+import { store } from './store.mjs'
+import { captions } from './captions.mjs'
+import { mediaParser, savedMedia } from '../modules/extraction/media-parser.mjs'
+import { breakdowns } from '../modules/extraction/breakdowns.mjs'
+
+const here = fileURLToPath(new URL('../', import.meta.url))
+const mime = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css',
+  '.js': 'text/javascript',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.mov': 'video/quicktime',
+  '.gif': 'image/gif',
+  '.py': 'text/plain; charset=utf-8',
+  '.swift': 'text/plain; charset=utf-8',
+  '.sh': 'text/plain; charset=utf-8',
+  '.yaml': 'text/plain; charset=utf-8',
+  '.jsonl': 'text/plain; charset=utf-8',
+  '.json': 'text/plain; charset=utf-8',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.txt': 'text/plain; charset=utf-8',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.md': 'text/plain; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
+  '.srt': 'application/x-subrip; charset=utf-8',
+}
+function stream(req, res, path) {
+  const size = statSync(path).size,
+    ext = extname(path).toLowerCase()
+  const headers = {
+    'Content-Type': mime[ext] || 'application/octet-stream',
+    'Accept-Ranges': 'bytes',
+  }
+  const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/)
+  let start = 0,
+    end = size - 1
+  if (range) {
+    if (!range[1]) start = Math.max(0, size - Number(range[2]))
+    else {
+      start = Number(range[1])
+      if (range[2]) end = Math.min(+range[2], end)
+    }
+    if (start > end || start >= size)
+      return res.writeHead(416, { 'Content-Range': 'bytes */' + size }).end()
+    headers['Content-Range'] = 'bytes ' + start + '-' + end + '/' + size
+  }
+  res.writeHead(range ? 206 : 200, { ...headers, 'Content-Length': end - start + 1 })
+  if (req.method === 'HEAD' || !size) return res.end()
+  const src = createReadStream(path, { start, end })
+  res.on('close', () => src.destroy())
+  src.on('error', () => res.destroy())
+  src.pipe(res)
+}
+async function canvasOnline() {
+  try {
+    const r = await fetch('http://127.0.0.1:41730/', {
+      method: 'HEAD',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(800),
+    })
+    return r.ok
+  } catch {
+    return false
+  }
+}
+export function server(
+  root,
+  dir,
+  online = canvasOnline,
+  mediaWorker,
+  recognize,
+  account = { name: '本地工作台', preset: 'standard' },
+) {
+  const db = store(dir)
+  let rendering = false,
+    lib = loadLibrary(root, dir, db.db)
+  const profile = () => db.db.prepare('SELECT platform,audience,style,revision FROM profile').get()
+  const processor = captions(dir, account.preset)
+  const parser = mediaParser(dir, mediaWorker)
+  const references = breakdowns(db.db, mediaWorker, recognize)
+  const app = http.createServer(async (req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Referrer-Policy', 'same-origin')
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+    )
+    const scope = account.id ? '/w/' + account.id : ''
+    const json = (value, status = 200) =>
+      res
+        .writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
+        .end(
+          JSON.stringify(value, (key, v) =>
+            scope &&
+            ['url', 'cover', 'srt', 'csv', 'media'].includes(key) &&
+            typeof v === 'string' &&
+            v.startsWith('/media/')
+              ? scope + v
+              : v,
+          ),
+        )
+    try {
+      const host = req.headers.host,
+        port = req.socket.localPort
+      if (
+        !['127.0.0.1:' + port, 'localhost:' + port].includes(host) ||
+        (req.url !== '/' && req.headers['sec-fetch-site'] === 'cross-site') ||
+        (req.headers.origin && req.headers.origin !== 'http://' + host)
+      )
+        return json({ error: '仅允许本机同源访问' }, 403)
+      const path = req.url.split('?')[0]
+      const marks = path.match(/^\/api\/assets\/([\w-]+)\/markers$/)
+      if (marks && req.method === 'GET') {
+        const rows = db.db
+          .prepare(
+            'SELECT kind,start,end,label FROM production_markers WHERE asset=? ORDER BY start,kind',
+          )
+          .all(marks[1])
+        return rows.length ? json(rows) : json({ error: '时间线不存在' }, 404)
+      }
+      const preview = path.match(/^\/api\/assets\/([a-zA-Z0-9-]+)\/preview$/)
+      if (preview && req.method === 'GET')
+        return await assetVideo(lib, res, { asset: preview[1] }, true)
+      if (path === '/api/assets' && req.method === 'POST') {
+        const result = await upload(req, dir, db.db)
+        lib = loadLibrary(root, dir, db.db)
+        return json(result, 201)
+      }
+      if (path === '/api/breakdowns' || path.startsWith('/api/breakdowns/'))
+        return await references(req, path, json)
+      if (path.startsWith('/api/captions/')) return processor.handle(req, res, path, json)
+      if (
+        [
+          '/api/profile',
+          '/api/action',
+          '/api/render',
+          '/api/overlay',
+          '/api/inspect',
+          '/api/session',
+          '/api/splice',
+          '/api/media-parser/parse',
+          '/api/media-parser/import',
+        ].includes(path) &&
+        req.method === 'POST'
+      ) {
+        if (req.headers['content-type'] !== 'application/json')
+          return json({ error: '需要 JSON' }, 415)
+        let body = ''
+        req.setEncoding('utf8')
+        for await (const chunk of req) {
+          body += chunk
+          if (body.length > (path === '/api/render' ? 2000000 : 32768))
+            return json({ error: '请求过长' }, 413)
+        }
+        const action = JSON.parse(body)
+        if (!action || typeof action !== 'object' || Array.isArray(action))
+          return json({ error: '请求数据格式无效' }, 400)
+        if (path === '/api/session') return json(recordSession(db.db, action))
+        if (path === '/api/profile') {
+          const { platform, audience, style, revision } = action
+          if (
+            ![platform, audience, style].every((x) => typeof x === 'string' && x.length <= 500) ||
+            !Number.isSafeInteger(revision)
+          )
+            return json({ error: '请核对账号资料' }, 400)
+          const result = db.db
+            .prepare(
+              'UPDATE profile SET platform=?,audience=?,style=?,revision=revision+1 WHERE revision=?',
+            )
+            .run(platform.trim(), audience.trim(), style.trim(), revision)
+          if (!result.changes) return json({ error: '账号设置已更新，请刷新' }, 409)
+          return json(profile())
+        }
+        if (path === '/api/media-parser/parse') return json(await parser.parse(action))
+        if (path === '/api/media-parser/import') {
+          const result = await parser.save(action)
+          lib = loadLibrary(root, dir, db.db)
+          return json(result, result.duplicate ? 200 : 201)
+        }
+        lib = loadLibrary(root, dir, db.db)
+        if (['/api/render', '/api/overlay', '/api/inspect', '/api/splice'].includes(path)) {
+          if (rendering) return json({ error: '本机已有合成任务，请稍后再试' }, 409)
+          rendering = true
+          try {
+            if (path === '/api/inspect') {
+              const ctrl = new AbortController()
+              const cancel = () => ctrl.abort()
+              res.once('close', cancel)
+              try {
+                return json(await analyze(lib, action, ctrl.signal))
+              } catch (e) {
+                if (res.destroyed) return
+                if (e.status) throw e
+                return json(
+                  { error: '读取画面失败，请检查文件是否完整以及 FFmpeg 是否可用。' },
+                  422,
+                )
+              } finally {
+                res.off('close', cancel)
+              }
+            }
+            if (path === '/api/splice') return await assetVideo(lib, res, action, false, true)
+            if (path === '/api/overlay') return await assetVideo(lib, res, action)
+            return json({ id: await render(lib, dir, action, db.read().episodes) })
+          } finally {
+            rendering = false
+          }
+        }
+        return json(db.run(action, lib))
+      }
+      if (!['GET', 'HEAD'].includes(req.method)) return json({ error: '不支持此操作' }, 405)
+      if (path === '/api/feed' && req.headers['x-molicat'] === 'read') return json(await feed())
+      if (path === '/api/media-parser/platforms') return json(await parser.platforms())
+      if (path === '/api/media-parser/library') return json({ assets: savedMedia(dir) })
+      const document = path.match(/^\/api\/assets\/([\w-]+)\/text$/)
+      if (document) {
+        const row = db.db.prepare('SELECT body FROM document_text WHERE asset=?').get(document[1])
+        return row ? json(row) : json({ error: '找不到文档' }, 404)
+      }
+      if (path === '/api/state') {
+        lib = loadLibrary(root, dir, db.db)
+        const { projects, assets, warnings } = lib
+        return json({
+          account,
+          profile: profile(),
+          production: production(db.db),
+          research: db.db
+            .prepare(
+              "SELECT * FROM research_items ORDER BY collected DESC, (batch='候选') DESC, batch, position",
+            )
+            .all(),
+          observations: db.db
+            .prepare(
+              'SELECT * FROM work_observations ORDER BY published_day DESC,published_time DESC',
+            )
+            .all(),
+          generationRuns: db.db
+            .prepare('SELECT * FROM generation_runs ORDER BY submitted DESC')
+            .all(),
+          projects,
+          assets,
+          warnings,
+          concat: concatProjects(db.db),
+          captionVersions: lib.captionVersions,
+          online: await online(),
+          ...db.read(),
+        })
+      }
+      if (path === '/api/queue') {
+        const s = db.read()
+        return json({
+          account,
+          profile: profile(),
+          revision: s.revision,
+          episodes: s.episodes.map((e) => ({
+            ...e,
+            brief: s.topics.find((t) => t.id === e.topic),
+            notes: s.notes.filter((n) => n.episode === e.id && !n.resolved),
+            reviews: s.reviews.filter((r) => r.episode === e.id),
+            fees: s.fees.filter((f) => f.episode === e.id),
+          })),
+        })
+      }
+      if (path === '/media/logo' && !lib.files.has('logo'))
+        return stream(req, res, join(here, 'dist/brand.svg'))
+      const file = lib.files.get(path.slice(7))
+      if (path.startsWith('/media/') && file) return stream(req, res, file)
+      if (path === '/') return stream(req, res, join(here, 'dist/index.html'))
+      if (/^\/assets\/[\w.-]+\.(js|css)$/.test(path))
+        return stream(req, res, join(here, 'dist', path))
+      json({ error: '找不到文件' }, 404)
+    } catch (err) {
+      if (res.headersSent) return res.destroy()
+      if (err.status) return json({ error: err.message, code: err.code }, err.status)
+      if (err.code === 'ENOENT') return json({ error: '文件不存在，请刷新' }, 404)
+      if (err instanceof SyntaxError && req.method === 'POST')
+        return json({ error: '数据格式无效' }, 400)
+      console.error(err.message)
+      json({ error: '读取本地数据失败，请核对工作台文件' }, 500)
+    }
+  })
+  app.once('close', () => {
+    processor.close()
+    db.db.close()
+  })
+  app.account = account
+  return app
+}

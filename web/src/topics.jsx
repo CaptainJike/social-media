@@ -1,0 +1,437 @@
+import { Screening, ScriptCheck } from './production'
+import { scope } from './scope'
+import { Research } from './research'
+import React, { useState } from 'react'
+import {
+  ArrowUpRight,
+  Rss,
+  ExternalLink,
+  Check,
+  ChevronRight,
+  RotateCcw,
+  Pencil,
+  SkipForward,
+  Plus,
+  ArrowRight,
+  Play,
+  Layers3,
+  ReceiptText,
+} from 'lucide-react'
+import {
+  useApp,
+  money,
+  clock,
+  kinds,
+  IconTile,
+  Badge,
+  Empty,
+  Jump,
+  Modal,
+  Field,
+  Brief,
+  Submit,
+  projectFor,
+  CanvasLink,
+  versions,
+  totals,
+} from './ui'
+export function Editor({ topic: t = {}, close }) {
+  const { run, s } = useApp()
+  return (
+    <Modal title={t.id ? '编辑选题' : '新建选题'} close={close}>
+      <form
+        onSubmit={async (ev) => {
+          ev.preventDefault()
+          if (
+            await run(
+              { type: 'topic', id: t.id, ...Object.fromEntries(new FormData(ev.currentTarget)) },
+              '选题已保存',
+            )
+          )
+            close()
+        }}
+      >
+        {s.assets.length > 0 && (
+          <Field
+            label="引用账号素材"
+            name="asset"
+            options={[['', '暂不引用'], ...s.assets.map((a) => [a.id, a.title])]}
+            value={t.asset}
+          />
+        )}
+        {t.reference && <input type="hidden" name="reference" value={t.reference} />}
+        <Field
+          name="title"
+          label="选题标题 *"
+          required
+          maxLength={90}
+          placeholder="这期帮观众做什么决定？"
+          value={t.title}
+        />
+        <div className="pair">
+          <Field
+            name="kind"
+            label="栏目"
+            options={kinds}
+            value={t.kind || (s.account.preset === 'standard' ? '经验分享' : kinds[0])}
+          />
+          <Field
+            name="budget"
+            label="预算上限（元）"
+            type="number"
+            required
+            min="0"
+            step="0.01"
+            value={t.budget ?? 10}
+          />
+        </div>
+        <Field
+          name="hook"
+          label="开场一句话"
+          value={t.hook}
+          placeholder="先说结果、反差或实际影响"
+          maxLength={240}
+        />
+        <div className="pair">
+          <Field name="audience" label="受影响的人" value={t.audience ?? s.profile.audience} />
+          <Field name="timing" label="时效与截止日期" value={t.timing} maxLength={80} />
+        </div>
+        <Field
+          name="source"
+          label="原始出处"
+          placeholder="官方链接、第三方实测或本地资料名称"
+          value={t.source}
+          maxLength={900}
+        />
+        <Field
+          name="evidence"
+          label="可以展示的证据"
+          multi
+          value={t.evidence}
+          placeholder="录屏、截图、图表或待核实的事实"
+          maxLength={1500}
+        />
+        <footer>
+          <button type="button" onClick={close}>
+            取消
+          </button>
+          <Submit>保存选题</Submit>
+        </footer>
+      </form>
+    </Modal>
+  )
+}
+export function Topics({ home = false }) {
+  const { s, run, edit, busy } = useApp()
+  const [scan, showScan] = useState(false)
+  const [status, tab] = useState('候选'),
+    [chosen, view] = useState(null)
+  const topics = s.topics.filter((t) => t.status === status)
+  const t = s.topics.find((t) => t.id === chosen)
+  async function act(type, id) {
+    const next = await run(
+      { type, id },
+      type === 'choose'
+        ? '已记录选题，等待当前 Codex 会话接续'
+        : type === 'skip'
+          ? '已跳过，可在选题池恢复'
+          : '已恢复到候选',
+    )
+    if (!next) return
+    view(null)
+    if (type === 'choose') location.hash = 'projects/' + next.episodes[0].id
+  }
+  return (
+    <div className="topics">
+      {home ? (
+        <div className="section">
+          <h2>
+            今日选题 <span className="count">{Math.min(topics.length, 3)}</span>
+          </h2>
+          <Jump to="topics">全部选题</Jump>
+        </div>
+      ) : (
+        <div className="tabs">
+          {['候选', '已选', '已跳过'].map((x) => (
+            <button key={x} onClick={() => tab(x)} className={status === x ? 'active' : ''}>
+              {x} {s.topics.filter((t) => t.status === x).length}
+            </button>
+          ))}
+          <button className="feedbtn" onClick={() => showScan(true)}>
+            <Rss size={16} />
+            热点线索
+          </button>
+        </div>
+      )}
+      {scan && <Feed close={() => showScan(false)} />}
+      {!home && (
+        <>
+          <Research />
+          <ScriptCheck />
+          <Screening />
+        </>
+      )}
+      <div className="panel topiclist">
+        {(home ? topics.slice(0, 3) : topics).map((item) => (
+          <div className="topic" key={item.id}>
+            <button className="topicmain" onClick={() => view(item.id)}>
+              <IconTile kind={item.kind} />
+              <span className="grow">
+                <span className="topicmeta">
+                  {item.kind} <i /> {item.timing || '时效待核'} <i /> 预算{' '}
+                  {money(item.budget).replace('.00', '')}
+                </span>
+                <strong>{item.title}</strong>
+                <span className="hook">{item.hook || item.source || '待调研'}</span>
+              </span>
+            </button>
+            {status === '候选' ? (
+              <div className="choice">
+                <button className="soft" onClick={() => view(item.id)}>
+                  选这条 <ChevronRight size={14} />
+                </button>
+                <button className="link" disabled={busy} onClick={() => act('skip', item.id)}>
+                  跳过
+                </button>
+              </div>
+            ) : (
+              <button onClick={() => view(item.id)}>查看</button>
+            )}
+          </div>
+        ))}
+        {!topics.length && (
+          <Empty text={'暂无' + status + '选题'}>
+            {status === '候选' && (
+              <button onClick={() => edit({})}>
+                <Plus size={16} />
+                新建选题
+              </button>
+            )}
+          </Empty>
+        )}
+      </div>
+      {home && topics.some((x) => x.origin === '本地提案') && (
+        <p className="helper">
+          本地提案来自已有素材。
+          <a className="textlink" href="#topics">
+            去选题池查看热点线索
+          </a>
+        </p>
+      )}
+      {t && (
+        <Modal title="选题详情" close={() => view(null)}>
+          <h3>{t.title}</h3>
+          <Brief t={t} />
+          {t.status === '候选' ? (
+            <>
+              <div className="info">
+                选定后保存到本机，由当前 Codex 会话接续。此操作不会提交付费任务。
+              </div>
+              <footer>
+                <button
+                  onClick={() => {
+                    view(null)
+                    edit(t)
+                  }}
+                >
+                  <Pencil size={15} />
+                  编辑
+                </button>
+                <button disabled={busy} onClick={() => act('skip', t.id)}>
+                  <SkipForward size={15} />
+                  跳过
+                </button>
+                <button className="primary" disabled={busy} onClick={() => act('choose', t.id)}>
+                  <Check size={16} />
+                  确认选题
+                </button>
+              </footer>
+            </>
+          ) : t.status === '已跳过' ? (
+            <footer>
+              <button onClick={() => act('restore', t.id)}>
+                <RotateCcw size={15} />
+                恢复到候选
+              </button>
+            </footer>
+          ) : (
+            <footer>
+              <a className="btn" href={'#projects/' + s.episodes.find((e) => e.topic === t.id)?.id}>
+                查看制作项目 <ArrowRight size={16} />
+              </a>
+            </footer>
+          )}
+        </Modal>
+      )}
+    </div>
+  )
+}
+function Spotlight() {
+  const { s } = useApp()
+  const list = versions(s),
+    v = list.find((x) => x.result !== '通过') || list[0]
+  return (
+    <section className="spot">
+      <div className="section">
+        <h2>审片室</h2>
+        <Jump to="review">查看全部</Jump>
+      </div>
+      {v ? (
+        <a className="hero" href={'#review/' + v.key}>
+          <video src={v.url + '#t=0.15'} muted playsInline preload="auto" />
+          <div className="shade" />
+          <span className="tag">
+            <i />
+            {v.result === '候选' ? '试镜候选' : v.result}
+          </span>
+          <span className="play">
+            <Play size={24} fill="currentColor" />
+          </span>
+          <div className="herodesc">
+            <strong>{v.episode.title}</strong>
+            <div>
+              {clock(v.duration)} <i /> {v.width} × {v.height} <i /> {v.fps} fps
+            </div>
+          </div>
+          <span className="heroarrow">
+            <ArrowUpRight size={20} />
+          </span>
+        </a>
+      ) : (
+        <div className="panel">
+          <Empty text="尚无导出视频" />
+        </div>
+      )}
+    </section>
+  )
+}
+export function Pipeline() {
+  const { s } = useApp()
+  return (
+    <section className="pipe">
+      <div className="section">
+        <h2>制作进度</h2>
+        <Jump to="projects">全部项目</Jump>
+      </div>
+      <div className="panel">
+        {s.episodes.slice(0, 3).map((e) => {
+          const p = projectFor(s, e),
+            fees = s.fees.filter((f) => f.episode === e.id),
+            cost = totals(fees)
+          return (
+            <div className="production" key={e.id}>
+              <a className="prodtitle" href={'#projects/' + e.id}>
+                <span className="tile">
+                  <Layers3 size={21} />
+                </span>
+                <span>
+                  <strong>{e.title}</strong>
+                  <small>
+                    {p
+                      ? p.nodes.length + ' 个节点 · ' + p.exports.length + ' 个导出版本'
+                      : '已交接至本机队列'}
+                  </small>
+                </span>
+              </a>
+              <Badge tone="blue">{e.stage}</Badge>
+              <span className="prodstat">
+                <ReceiptText size={16} />
+                {cost.held ? money(cost.held) + ' 待核账' : money(cost.spent) + ' 已结算'}
+              </span>
+              <CanvasLink p={p} />
+              <a className="icon" aria-label="查看项目" href={'#projects/' + e.id}>
+                <ChevronRight size={19} />
+              </a>
+            </div>
+          )
+        })}
+        {!s.episodes.length && <Empty text="选定一个题目后在这里跟进制作" />}
+      </div>
+    </section>
+  )
+}
+export function Home() {
+  return (
+    <>
+      <div className="homegrid">
+        <Topics home />
+        <Spotlight />
+      </div>
+      <Pipeline />
+    </>
+  )
+}
+function Feed({ close }) {
+  const { s, edit } = useApp()
+  const [data, save] = useState(null),
+    [busy, loading] = useState(false),
+    [error, fail] = useState('')
+  async function scan() {
+    loading(true)
+    fail('')
+    try {
+      const r = await fetch(scope + '/api/feed', { headers: { 'X-MoliCat': 'read' } })
+      const result = await r.json()
+      if (!r.ok) throw Error(result.error)
+      save(result)
+    } catch (err) {
+      fail(err.message)
+    } finally {
+      loading(false)
+    }
+  }
+  return (
+    <Modal title="AI 之家 · 热点线索" close={close}>
+      <p className="info">
+        按需读取近 48 小时的公开 RSS，缓存 5 分钟。只向 aiho.net
+        请求订阅文件，不发送本机素材。聚合消息仅供选题，写稿前需要回原始出处核实。
+      </p>
+      {error && <p className="warn">{error}</p>}
+      {!data ? (
+        <footer>
+          <button className="primary" onClick={scan} disabled={busy}>
+            <Rss size={15} />
+            {busy ? '正在读取…' : '读取公开订阅'}
+          </button>
+        </footer>
+      ) : (
+        <>
+          <p className="helper">
+            {new Date(data.at).toLocaleString('zh-CN')} 读取 · 共 {data.items.length} 条
+          </p>
+          {data.items.map((x) => {
+            const exists = s.topics.some((t) => t.source === x.link || x.title === t.title)
+            return (
+              <div className="assetrow" key={x.link}>
+                <div className="grow">
+                  <strong>{x.title}</strong>
+                  <small>
+                    {new Date(x.date).toLocaleString('zh-CN')}　
+                    <a className="textlink" target="_blank" rel="noreferrer" href={x.link}>
+                      查看线索 <ExternalLink size={13} />
+                    </a>
+                  </small>
+                </div>
+                <button
+                  className="soft"
+                  disabled={exists}
+                  onClick={() => {
+                    close()
+                    edit({
+                      title: x.title.slice(0, 90),
+                      source: x.link,
+                      timing: '线索日期 ' + new Date(x.date).toLocaleDateString('zh-CN'),
+                      evidence: 'AI 之家聚合线索，待核对原始出处和使用条件。',
+                    })
+                  }}
+                >
+                  {exists ? '已收录' : '拟选题'}
+                </button>
+              </div>
+            )
+          })}
+        </>
+      )}
+    </Modal>
+  )
+}

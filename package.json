@@ -1,0 +1,35 @@
+{
+  "name": "social-media",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "start": "node tools/start.mjs",
+    "check:source": ".venv/bin/python -IB tools/package_source.py --index",
+    "build": "vite build",
+    "test": "node --test tests/*.test.mjs",
+    "setup": "node tools/setup.mjs",
+    "source:zip": ".venv/bin/python -IB tools/package_source.py",
+    "doctor": "node tools/setup.mjs doctor",
+    "model:speech": "node tools/setup.mjs speech",
+    "test:parser": ".venv/bin/python -IB tests/media_worker_test.py",
+    "project:checkout": ".venv/bin/python -IB tools/checkout.py",
+    "intake": ".venv/bin/python -IB tools/intake.py",
+    "migrate": "node tools/migrate.mjs",
+    "backup": "node tools/backup.mjs",
+    "connect": "node tools/connect.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "0.468.0",
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
+    "saxes": "^6.0.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.0",
+    "prettier": "^3.5.3",
+    "vite": "6.4.6"
+  }
+}

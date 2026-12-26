@@ -1,0 +1,13 @@
+{
+  "speech": {
+    "repository": "Systran/faster-whisper-small",
+    "revision": "536b0662742c02347bc0e980a01041f333bce120",
+    "size": "约 460 MB",
+    "purpose": "本地普通话转写"
+  },
+  "enhancement": {
+    "filename": "realesr-animevideov3.pth",
+    "sha256": "b8a8376811077954d82ca3fcf476f1ac3da3e8a68a4f4d71363008000a18b75d",
+    "purpose": "MoliCat 480P 固定机位增强"
+  }
+}

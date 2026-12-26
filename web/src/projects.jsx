@@ -1,0 +1,474 @@
+import { WorkClock, Markers, ScriptCheck } from './production'
+import { Footage } from './footage'
+import { AssetActions, CatalogTools, previewUrl } from './catalog'
+import { scope } from './scope'
+import React, { useState } from 'react'
+import {
+  ExternalLink,
+  ArrowUpRight,
+  Copy,
+  ChevronRight,
+  FileText,
+  Headphones,
+  ImageIcon,
+  Play,
+  Layers3,
+  Captions,
+} from 'lucide-react'
+import {
+  useApp,
+  projectFor,
+  CanvasLink,
+  Brief,
+  CostLine,
+  Jump,
+  Field,
+  Badge,
+  Modal,
+  Submit,
+  Empty,
+  day,
+  versions,
+  clock,
+} from './ui'
+export function Projects({ id }) {
+  const { s, run, notify } = useApp()
+  const [modal, set] = useState(null)
+  const e = s.episodes.find((x) => x.id === id) || s.episodes[0]
+  const t = s.topics.find((x) => x.id === e?.topic),
+    p = projectFor(s, e)
+  const free = s.projects.filter((x) => !s.episodes.some((ep) => ep.project === x.id))
+  if (!e)
+    return (
+      <div className="panel">
+        <Empty text="尚未选定题目">
+          <Jump to="topics">去选题</Jump>
+        </Empty>
+      </div>
+    )
+  const list = versions(s).filter((v) => v.episode.id === e.id)
+  const notes = s.notes.filter((n) => n.episode === e.id && !n.resolved)
+  async function copy() {
+    const brief = [
+      '请接续账号「' + s.account.name + '」的项目「' + e.title + '」。',
+      '请读取 Social Media 工作台 ' +
+        location.origin +
+        scope +
+        '/api/queue 中项目 ' +
+        e.id +
+        ' 的最新记录。',
+      '只处理本账号本期。核对该账号平台、受众和风格。每次付费、发送样音都要先单独确认，不发布。',
+    ].join('\n')
+    try {
+      await navigator.clipboard.writeText(brief)
+      notify('接续说明已复制，粘贴到当前 Codex 会话即可')
+    } catch {
+      set({ brief })
+    }
+  }
+  return (
+    <div className="projectgrid">
+      <div className="panel projectlist">
+        {s.episodes.map((x) => (
+          <a className={e.id === x.id ? 'selected' : ''} key={x.id} href={'#projects/' + x.id}>
+            <strong>{x.title}</strong>
+            <small>
+              {day(x.created)} · {x.stage}
+            </small>
+          </a>
+        ))}
+      </div>
+      <section className="panel detail">
+        <div className="section">
+          <h2>{e.title}</h2>
+          <Badge tone="blue">{e.stage}</Badge>
+        </div>
+        <div className="actions">
+          <CanvasLink p={p} />
+          <a className="btn soft" href={'#captions/' + e.id}>
+            <Captions size={16} /> 视频增强与字幕
+          </a>
+          <button onClick={copy}>
+            <Copy size={15} />
+            复制接续说明
+          </button>
+          <button onClick={() => set('stage')}>更新进度</button>
+        </div>
+        {e.progress && <div className="info">{e.progress}</div>}
+        {!p && (
+          <div className="info">
+            已记录到本机队列。请在当前 Codex
+            会话说“接着做选定的题目”，无需后台常驻。创建项目后刷新即可关联。
+            {free.length > 0 && (
+              <form
+                className="actions"
+                onSubmit={(ev) => {
+                  ev.preventDefault()
+                  run(
+                    {
+                      type: 'bind',
+                      episode: e.id,
+                      project: new FormData(ev.currentTarget).get('project'),
+                    },
+                    '已关联画布',
+                  )
+                }}
+              >
+                <Field
+                  name="project"
+                  label="未关联画布"
+                  options={free.map((x) => [x.id, x.name])}
+                />
+                <Submit>关联 OpenTV</Submit>
+              </form>
+            )}
+          </div>
+        )}
+        {t ? (
+          <Brief t={t} />
+        ) : (
+          <p className="helper">{s.profile.style || '请在账号设置中填写本账号的创作要求。'}</p>
+        )}
+        {s.production && <WorkClock key={e.id} episode={e} />}
+        <div className="section">
+          <h3>单期费用</h3>
+          <Jump to={'fees/' + e.id}>费用明细</Jump>
+        </div>
+        <CostLine e={e} />
+        {p && (
+          <>
+            <h3>
+              画布素材与任务 <span className="count">{p.nodes.length}</span>
+            </h3>
+            {p.nodes.map((x) => (
+              <div key={x.id} className="assetrow">
+                <span className="tile">
+                  {x.type === 'audio' ? (
+                    <Headphones size={18} />
+                  ) : x.type === 'image' ? (
+                    <ImageIcon size={18} />
+                  ) : (
+                    <Layers3 size={18} />
+                  )}
+                </span>
+                <div className="grow">
+                  <strong>{x.label?.replace(/ · 待确认$/, '') || x.type}</strong>
+                  <small>
+                    {[
+                      x.model,
+                      x.duration ? x.duration + ' 秒' : '',
+                      x.takes ? x.takes + ' 个版本' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || '参考素材'}
+                  </small>
+                </div>
+                <Badge tone={x.status === 'completed' ? 'green' : ''}>
+                  {x.status === 'completed' ? '已完成' : x.status || '未运行'}
+                </Badge>
+                {x.media && (
+                  <a href={x.media} target="_blank" rel="noreferrer" className="textlink">
+                    原件 <ArrowUpRight size={15} />
+                  </a>
+                )}
+              </div>
+            ))}
+            {p.orders.map((o) => (
+              <p className="helper" key={o.id}>
+                订单 {o.id} · {o.status === 'saved' ? '已保存' : o.status}
+              </p>
+            ))}
+          </>
+        )}
+        <div>
+          <h3>导出与审核</h3>
+          {list.map((v) => (
+            <a key={v.key} href={'#review/' + v.key} className="assetrow">
+              <Play size={17} />
+              <span className="grow">
+                {v.title} · {clock(v.duration)}
+              </span>
+              <Badge>{v.result}</Badge>
+              <ChevronRight size={16} />
+            </a>
+          ))}
+          {!list.length && (
+            <p className="helper">从「视频增强与字幕」导出到本期，或刷新同步 OpenTV 的导出文件。</p>
+          )}
+          {notes.map((n) => (
+            <p className="info" key={n.id}>
+              {n.file} · {clock(n.time)}　{n.text}
+            </p>
+          ))}
+        </div>
+        {modal === 'stage' && (
+          <Modal title="更新制作进度" close={() => set(null)}>
+            <form
+              onSubmit={async (ev) => {
+                ev.preventDefault()
+                if (
+                  await run(
+                    {
+                      type: 'stage',
+                      episode: e.id,
+                      ...Object.fromEntries(new FormData(ev.currentTarget)),
+                    },
+                    '进度已更新',
+                  )
+                )
+                  set(null)
+              }}
+            >
+              <Field
+                label="当前环节"
+                name="stage"
+                value={e.stage}
+                options={[
+                  '待编排',
+                  '调研中',
+                  '写稿中',
+                  '分镜中',
+                  '制作中',
+                  '验证中',
+                  '待核实',
+                  '暂停',
+                ]}
+              />
+              <Field
+                label="进度、阻碍或预计交付时间"
+                name="progress"
+                value={e.progress}
+                multi
+                maxLength={1000}
+              />
+              <footer>
+                <Submit />
+              </footer>
+            </form>
+          </Modal>
+        )}
+        {modal?.brief && (
+          <Modal title="接续说明" close={() => set(null)}>
+            <textarea readOnly rows={7} value={modal.brief} />
+          </Modal>
+        )}
+      </section>
+    </div>
+  )
+}
+export function Assets({ id }) {
+  const { s, refresh, notify } = useApp()
+  const picker = React.useRef()
+  const [pending, busy] = useState(false)
+  async function upload(event) {
+    const file = event.target.files[0]
+    event.target.value = ''
+    if (!file) return
+    busy(true)
+    try {
+      const response = await fetch(scope + '/api/assets', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-File-Name': encodeURIComponent(file.name),
+        },
+        body: file,
+      })
+      const value = await response.json()
+      if (!response.ok) throw Error(value.error)
+      await refresh()
+      notify(value.reused ? '当前账号已有这份素材' : '已导入 ' + s.account.name)
+    } catch (e) {
+      notify(e.message, true)
+    } finally {
+      busy(false)
+    }
+  }
+  const player = React.useRef()
+  const [asset, show] = useState(null)
+  React.useEffect(() => {
+    show(s.assets.find((x) => x.id === id) || null)
+  }, [id])
+  const close = () => {
+    show(null)
+    if (id) location.hash = 'assets'
+  }
+  const items = [
+    ...s.assets,
+    ...s.projects.flatMap((p) =>
+      p.nodes
+        .filter((n) => n.type === 'audio' && n.media)
+        .map((n) => ({
+          title: n.label || p.name,
+          desc: p.name + ' · OpenTV 音频',
+          type: 'audio',
+          url: n.media,
+          id: 'node-' + p.id + '-' + n.id,
+        })),
+    ),
+  ]
+  return (
+    <>
+      <div className="section">
+        <h2>{s.account.name} · 专属素材</h2>
+        <input
+          hidden
+          ref={picker}
+          type="file"
+          accept=".mp4,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a"
+          onChange={upload}
+        />
+        <button className="primary" disabled={pending} onClick={() => picker.current.click()}>
+          {pending ? '正在导入' : '导入素材'}
+        </button>
+      </div>
+      {!items.length && (
+        <Empty text="这个账号还没有素材。可导入图片、音频或 MP4，单个文件不超过 512 MiB。" />
+      )}
+      <CatalogTools items={items}>
+        {(filtered) => (
+          <div className="assetgrid">
+            {filtered.map((a) => (
+              <button className="panel asset" key={a.id} onClick={() => show(a)}>
+                <span className={'thumb ' + a.id}>
+                  {a.type === 'image' ? (
+                    <img loading="lazy" src={a.url} alt="" />
+                  ) : a.type === 'video' ? (
+                    <video
+                      muted
+                      preload={a.format === 'mov' ? 'none' : 'metadata'}
+                      playsInline
+                      src={previewUrl(a) + '#t=0.2'}
+                    />
+                  ) : a.type === 'audio' ? (
+                    <Headphones size={38} />
+                  ) : (
+                    <FileText size={36} />
+                  )}
+                  {a.usage === 'overlay' && <b>透明 · MOV</b>}
+                </span>
+                <strong>{a.title}</strong>
+                {a.collections?.length > 0 && <small>{a.collections.join(' · ')}</small>}
+                <small>
+                  {[a.categories?.join(' · ') || a.desc, a.format?.toUpperCase()]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </small>
+              </button>
+            ))}
+          </div>
+        )}
+      </CatalogTools>
+      {s.concat?.length > 0 && (
+        <>
+          <h3>Concat · 已关联的外部工程</h3>
+          {s.concat.map((project, i) => (
+            <div key={i} className="panel assetrow linked-project">
+              <span className="project-mark" aria-hidden="true">
+                <Layers3 size={19} />
+              </span>
+              <div>
+                <strong>{project.name}</strong>
+                <small>
+                  {project.unavailable
+                    ? '请检查外部工程目录'
+                    : project.width +
+                      ' × ' +
+                      project.height +
+                      ' · ' +
+                      project.tracks +
+                      ' 条轨道 · ' +
+                      project.items +
+                      ' 个片段 · 只读'}
+                </small>
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+      {asset && (
+        <Modal title={asset.title} close={close}>
+          <div className="viewer">
+            {asset.type === 'image' ? (
+              <img src={asset.url} />
+            ) : asset.type === 'video' ? (
+              <video controls playsInline ref={player} src={previewUrl(asset)} />
+            ) : asset.type === 'audio' ? (
+              <audio controls src={asset.url} />
+            ) : asset.hasMarkers ? (
+              <details>
+                <summary>查看时间线原文</summary>
+                <Document key={asset.id} url={asset.url} />
+              </details>
+            ) : (
+              <Document
+                item={asset}
+                key={asset.id}
+                url={asset.url}
+                word={asset.format === 'docx' && asset.id}
+              />
+            )}
+          </div>
+          {asset.type === 'video' && (!asset.format || asset.format === 'mp4') && (
+            <Footage key={'check' + asset.id} source={asset} player={player} />
+          )}
+          {asset.hasMarkers && <Markers key={'markers-' + asset.id} asset={asset} />}
+          {asset.related?.length > 0 && (
+            <details className="production-tools">
+              <summary>文内关联素材 · {asset.related.length}</summary>
+              <div className="actions">
+                {asset.related
+                  .map((key) => s.assets.find((a) => a.id === key))
+                  .filter(Boolean)
+                  .map((a) => (
+                    <button key={a.id} className="soft" onClick={() => show(a)}>
+                      {a.title}
+                    </button>
+                  ))}
+              </div>
+            </details>
+          )}
+          <AssetActions key={asset.id} asset={asset} close={close} show={show} />
+          <a className="textlink" href={asset.url} target="_blank" rel="noreferrer">
+            打开原件 <ExternalLink size={15} />
+          </a>
+        </Modal>
+      )}
+    </>
+  )
+}
+function Document({ url, word, item }) {
+  const [text, set] = useState('')
+  React.useEffect(() => {
+    fetch(word ? scope + '/api/assets/' + word + '/text' : url)
+      .then(async (r) => {
+        if (!r.ok) throw Error()
+        return word ? (await r.json()).body : r.text()
+      })
+      .then(set)
+      .catch(() => set('文件读取失败，请刷新。'))
+  }, [url, word])
+  const script =
+    item &&
+    text &&
+    text.length <= 12000 &&
+    !text.startsWith('文件读取失败') &&
+    (['srt', 'txt'].includes(item.format) ||
+      (item.categories?.some((x) => /口播稿|文案|脚本|分镜/.test(x)) &&
+        ['docx', 'md'].includes(item.format)))
+  const lines =
+    item?.format === 'srt'
+      ? text
+          .replace(/^\d+\r?\n(?=\d\d:\d\d:)/gm, '')
+          .replace(/^.*-->.*$/gm, '')
+          .split(/\r?\n/)
+          .filter(Boolean)
+          .join('\n')
+      : text
+  return (
+    <>
+      <pre>{text}</pre>
+      {script && <ScriptCheck initial={lines} name={item.title} asset={item.id} />}
+    </>
+  )
+}

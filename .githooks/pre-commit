@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+if [ -x .venv/bin/python ]; then
+  exec .venv/bin/python -IB tools/package_source.py --index
+fi
+exec python3 -IB tools/package_source.py --index

@@ -1,0 +1,261 @@
+import { scope } from './scope'
+import { AccountPicker } from './accounts'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  LayoutDashboard,
+  Lightbulb,
+  AudioLines,
+  Clapperboard,
+  MonitorPlay,
+  Captions,
+  Wallet,
+  ChartNoAxesCombined,
+  LibraryBig,
+  RefreshCw,
+  Plus,
+  HardDrive,
+  PanelLeftClose,
+  PanelLeftOpen,
+  X,
+  Menu,
+  CircleCheck,
+  AlertCircle,
+  CalendarDays,
+} from 'lucide-react'
+import { AppContext, versions } from './ui'
+import { Topics, Home, Editor } from './topics'
+import { Breakdowns } from './breakdowns'
+import { Projects, Assets } from './projects'
+import { Review } from './review'
+import { CaptionStudio } from './captions'
+import { SubtitleEditor } from './subtitle-editor'
+import { Ledger } from './ledger'
+import './style.css'
+
+const pages = [
+  ['home', LayoutDashboard, '今日工作台'],
+  ['topics', Lightbulb, '选题池'],
+  ['breakdowns', AudioLines, '爆款拆解'],
+  ['projects', Clapperboard, '制作项目'],
+  ['captions', Captions, '视频增强与字幕'],
+  ['review', MonitorPlay, '审片室'],
+  ['assets', LibraryBig, '素材库'],
+  ['fees', Wallet, '费用台账'],
+  ['report', ChartNoAxesCombined, '发布复盘'],
+]
+const route = () => location.hash.slice(1).split('/')
+function App() {
+  const [[page, id, draft], navigate] = useState(route)
+  const [s, update] = useState(null),
+    [topic, edit] = useState(null),
+    [message, msg] = useState(null)
+  const [busy, lock] = useState(false),
+    [menu, toggle] = useState(false),
+    [mini, shrink] = useState(false)
+  const timer = useRef(),
+    pending = useRef(false)
+  const notify = useCallback((text, error = false) => {
+    clearTimeout(timer.current)
+    msg({ text, error })
+    timer.current = setTimeout(() => msg(null), error ? 5500 : 3100)
+  }, [])
+  const refresh = useCallback(
+    async (silent = true) => {
+      if (pending.current) return
+      pending.current = true
+      lock(true)
+      try {
+        const r = await fetch(scope + '/api/state')
+        const next = await r.json()
+        if (!r.ok) throw Error(next.error)
+        update(next)
+        document.title = next.account.name + ' · Social Media'
+        if (!silent) notify('已同步本地项目和导出文件')
+      } catch (err) {
+        notify('连接工作台失败 · ' + err.message, true)
+      } finally {
+        pending.current = false
+        lock(false)
+      }
+    },
+    [notify],
+  )
+  async function run(action, message) {
+    if (pending.current) return
+    pending.current = true
+    lock(true)
+    try {
+      const r = await fetch(scope + '/api/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...action, revision: s.revision }),
+      })
+      const data = await r.json()
+      if (!r.ok) throw Error(data.error)
+      update((old) => ({ ...old, ...data }))
+      notify(message)
+      return data
+    } catch (err) {
+      notify(err.message, true)
+    } finally {
+      pending.current = false
+      lock(false)
+    }
+  }
+  useEffect(() => {
+    refresh()
+    const onNav = () => {
+      navigate(route())
+      toggle(false)
+      window.scrollTo(0, 0)
+    }
+    window.addEventListener('hashchange', onNav)
+    return () => window.removeEventListener('hashchange', onNav)
+  }, [refresh])
+  useEffect(() => {
+    const d = document.querySelector('dialog[open]')
+    if (!d || !message?.error) return
+    const item = document.createElement('div')
+    item.className = 'errorbar'
+    item.textContent = message.text
+    d.querySelector('.sheet').prepend(item)
+    return () => item.remove()
+  }, [message])
+  if (!s)
+    return (
+      <div className="loading">
+        <img width="68" src={scope + '/media/logo'} />
+        <h2>{message?.text || 'Social Media'}</h2>
+        <button onClick={() => refresh()}>重新连接</button>
+      </div>
+    )
+  const current = pages.find((x) => x[0] === page) || pages[0]
+  const count = versions(s).filter((x) => x.result !== '通过').length
+  const today = new Date().toLocaleDateString('zh-CN', {
+    month: 'long',
+    day: 'numeric',
+    weekday: 'long',
+  })
+  const views = {
+    home: <Home />,
+    topics: <Topics />,
+    breakdowns: <Breakdowns id={id} />,
+    projects: <Projects id={id} />,
+    captions: <CaptionStudio episodeId={id} />,
+    review: <Review id={id} />,
+    assets: <Assets id={id} />,
+    fees: <Ledger id={id} />,
+    report: <Ledger key="report" id={id} report />,
+  }
+  return (
+    <AppContext.Provider value={{ s, refresh, notify, busy, run, edit }}>
+      {page === 'captions' && draft ? (
+        <SubtitleEditor key={id + '/' + draft} episodeId={id} draft={draft} />
+      ) : (
+        <div className={'layout ' + (mini ? 'mini ' : '') + (menu ? 'opened' : '')}>
+          {menu && <div className="scrim" onClick={() => toggle(false)} />}
+          <aside>
+            <a className="brand" href="#home">
+              <img alt="" src="/brand.svg" />
+              <strong>
+                Social<span>Media</span>
+              </strong>
+            </a>
+            {scope && <AccountPicker />}
+            <nav>
+              {pages.map(([key, Icon, label], i) => (
+                <React.Fragment key={key}>
+                  {(i === 0 || key === 'fees') && (
+                    <div className="group">{i === 0 ? '创作空间' : '运营管理'}</div>
+                  )}
+                  <a
+                    href={'#' + key}
+                    title={label}
+                    className={key === current[0] ? 'active' : ''}
+                    onClick={() => toggle(false)}
+                  >
+                    <Icon size={19} />
+                    <span>{label}</span>
+                    {key === 'review' && count > 0 && <b>{count}</b>}
+                  </a>
+                </React.Fragment>
+              ))}
+            </nav>
+            <div className="bottom">
+              <div className="local">
+                <HardDrive size={18} />
+                <span>本机存储</span>
+                <i />
+              </div>
+              <button className="fold" onClick={() => shrink(!mini)} aria-label="折叠导航">
+                {mini ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+                <span>收起导航</span>
+              </button>
+            </div>
+          </aside>
+          <main>
+            <header className="top">
+              <button aria-label="打开导航" className="icon mobile" onClick={() => toggle(true)}>
+                <Menu size={21} />
+              </button>
+              <h1>{current[2]}</h1>
+              {scope && (
+                <span className="account-tag" title={s.account.name}>
+                  {s.account.name}
+                </span>
+              )}
+              <span className="date">
+                <CalendarDays size={15} />
+                {today}
+              </span>
+              <div className="grow" />
+              {page === 'captions' || page === 'breakdowns' ? (
+                <div className="online">
+                  <HardDrive size={15} /> 本机处理
+                </div>
+              ) : (
+                <div className={'online ' + (!s.online ? 'offline' : '')}>
+                  <i />
+                  OpenTV {s.online ? '在线' : '离线'}
+                </div>
+              )}
+              <button
+                className="icon refresh"
+                title="同步本地项目"
+                aria-label="同步本地项目"
+                disabled={busy}
+                onClick={() => refresh(false)}
+              >
+                <RefreshCw size={17} />
+              </button>
+              {['home', 'topics'].includes(current[0]) && (
+                <button className="primary" onClick={() => edit({})}>
+                  <Plus size={17} />
+                  新建选题
+                </button>
+              )}
+            </header>
+            {s.warnings.map((x) => (
+              <p key={x} className="warn">
+                {x}
+              </p>
+            ))}
+            {views[current[0]]}
+          </main>
+        </div>
+      )}
+      {topic && <Editor topic={topic} close={() => edit(null)} />}
+      {message && (
+        <div role="status" className={'toast ' + (message.error ? 'err' : '')}>
+          {message.error ? <AlertCircle size={17} /> : <CircleCheck size={17} />}
+          {message.text}
+          <button className="icon" onClick={() => msg(null)}>
+            <X size={15} />
+          </button>
+        </div>
+      )}
+    </AppContext.Provider>
+  )
+}
+createRoot(document.getElementById('root')).render(<App />)

@@ -1,0 +1,225 @@
+.caption-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.caption-workspace .panel {
+  min-width: 0;
+  padding: 21px 26px 23px;
+}
+.caption-workspace .section {
+  margin-bottom: 18px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.caption-workspace .section label,
+.caption-files {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--muted);
+}
+.caption-workspace select {
+  max-width: clamp(160px, 29vw, 335px);
+  width: auto;
+  padding: 7px 12px;
+  color: var(--text);
+}
+.caption-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(228px, 1fr);
+  gap: clamp(22px, 4vw, 72px);
+}
+.caption-drop {
+  width: 100%;
+  min-height: 196px;
+  border: 1.5px dashed #abbeed;
+  border-radius: 14px;
+  background: #f6f9ff;
+  color: var(--blue);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  gap: 9px;
+  white-space: normal;
+  padding: 22px;
+  text-align: center;
+}
+.caption-drop > strong {
+  font-size: 17px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.caption-drop > span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+button.caption-drop:hover,
+.caption-drop.hover {
+  background: #edf4ff;
+  border-color: #5385f5;
+}
+.caption-drop progress {
+  width: min(300px, 90%);
+  height: 10px;
+  accent-color: var(--blue);
+}
+.caption-drop .unstage {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+.caption-flow {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 17px;
+}
+.caption-flow > div,
+.caption-item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.caption-flow > div > svg {
+  width: 22px;
+  height: 22px;
+  color: var(--blue);
+}
+.caption-workspace small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 3px;
+}
+.caption-item {
+  padding: 14px 0;
+  border-top: 1px solid var(--edge);
+}
+.caption-item:last-of-type {
+  padding-bottom: 0;
+}
+.caption-item .grow {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.caption-item .grow strong {
+  font-size: 15px;
+}
+.caption-item .grow a:hover {
+  color: var(--blue);
+}
+.caption-thumb {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 78px;
+  flex: none;
+  border-radius: 8px;
+  overflow: hidden;
+  position: relative;
+  background: #12192c;
+  color: white;
+}
+.caption-thumb video {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.caption-thumb svg {
+  z-index: 1;
+  filter: drop-shadow(0 1px 2px #0008);
+}
+.caption-workspace .helper {
+  margin: 6px 0 0;
+}
+.caption-workspace .warn {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.downloads {
+  flex-wrap: wrap;
+}
+@media (max-width: 900px) {
+  .caption-grid {
+    grid-template-columns: 1fr;
+  }
+  .caption-flow {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .caption-flow > div {
+    align-items: flex-start;
+    gap: 9px;
+  }
+  .caption-item {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .caption-item .grow {
+    min-width: 40%;
+  }
+  .caption-item .clean-download {
+    order: 4;
+  }
+}
+@media (max-width: 620px) {
+  .caption-flow {
+    display: flex;
+    gap: 10px;
+  }
+  .caption-flow small {
+    display: none;
+  }
+  .caption-item small {
+    font-size: 11px;
+  }
+  .caption-workspace .section {
+    gap: 5px;
+  }
+  .caption-workspace .panel {
+    padding: 16px;
+  }
+  .caption-item .grow {
+    width: calc(100% - 70px);
+    flex-basis: auto;
+  }
+  .caption-files {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+.caption-import .moli-presets {
+  display: inline-flex;
+  gap: 3px;
+  background: #eef2f8;
+  border-radius: 11px;
+  padding: 4px;
+  flex-wrap: wrap;
+}
+.moli-presets button {
+  padding: 7px 12px;
+  min-height: 34px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+}
+.moli-presets button[aria-pressed='true'] {
+  background: white;
+  box-shadow: 0 1px 4px #1c336d20;
+  color: var(--blue);
+  font-weight: 650;
+}
+.caption-import .info .link {
+  margin-left: 12px;
+}
