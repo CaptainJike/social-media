@@ -18,6 +18,8 @@ import { fileURLToPath } from 'node:url'
 import { loadLibrary } from './library.mjs'
 import { feed } from '../modules/topics/feed.mjs'
 import { render } from './render.mjs'
+import { saveBoard } from '../storage/storyboards.mjs'
+import { boardView, buildEdit, localEditors, revealEdit } from './storyboard.mjs'
 import { store } from './store.mjs'
 import { captions } from './captions.mjs'
 import { mediaParser, savedMedia } from '../modules/extraction/media-parser.mjs'
@@ -185,6 +187,9 @@ export function server(
           '/api/inspect',
           '/api/session',
           '/api/splice',
+          '/api/board',
+          '/api/assemble',
+          '/api/reveal-edit',
           '/api/media-parser/parse',
           '/api/media-parser/import',
         ].includes(path) &&
@@ -196,12 +201,16 @@ export function server(
         req.setEncoding('utf8')
         for await (const chunk of req) {
           body += chunk
-          if (body.length > (path === '/api/render' ? 2000000 : 32768))
+          if (
+            body.length >
+            (path === '/api/render' ? 2000000 : path === '/api/board' ? 120000 : 32768)
+          )
             return json({ error: '请求过长' }, 413)
         }
         const action = JSON.parse(body)
         if (!action || typeof action !== 'object' || Array.isArray(action))
           return json({ error: '请求数据格式无效' }, 400)
+        if (path === '/api/reveal-edit') return json(await revealEdit(db.db, dir, action))
         if (path === '/api/session') return json(recordSession(db.db, action))
         if (path === '/api/install') return json(await install(action.part))
         if (path === '/api/settings') return json(savePreferences(db.db, account, action))
@@ -234,10 +243,34 @@ export function server(
           return json(result, result.duplicate ? 200 : 201)
         }
         lib = loadLibrary(root, dir, db.db, account)
-        if (['/api/render', '/api/overlay', '/api/inspect', '/api/splice'].includes(path)) {
+        if (path === '/api/board') return json(saveBoard(db.db, lib, action))
+        if (
+          ['/api/render', '/api/overlay', '/api/inspect', '/api/splice', '/api/assemble'].includes(
+            path,
+          )
+        ) {
           if (rendering) return json({ error: '本机已有合成任务，请稍后再试' }, 409)
           rendering = true
           try {
+            if (path === '/api/assemble') {
+              const controller = new AbortController()
+              const abort = () => controller.abort()
+              res.once('close', abort)
+              try {
+                const result = await buildEdit(
+                  db.db,
+                  lib,
+                  dir,
+                  action,
+                  settings().options,
+                  controller.signal,
+                )
+                lib = loadLibrary(root, dir, db.db, account)
+                return json(result)
+              } finally {
+                res.off('close', abort)
+              }
+            }
             if (path === '/api/inspect') {
               const ctrl = new AbortController()
               const cancel = () => ctrl.abort()
@@ -270,6 +303,12 @@ export function server(
         return json(state)
       }
       if (!['GET', 'HEAD'].includes(req.method)) return json({ error: '不支持此操作' }, 405)
+      if (path === '/api/editors') return json(localEditors())
+      const board = path.match(/^\/api\/board\/([\w-]+)$/)
+      if (board) {
+        lib = loadLibrary(root, dir, db.db, account)
+        return json(boardView(db.db, lib, dir, board[1], settings().options))
+      }
       if (path === '/api/feed' && req.headers['x-social-media'] === 'read')
         return json(await feed(settings().options.feed, account.id))
       if (path === '/api/media-parser/platforms') return json(await parser.platforms())

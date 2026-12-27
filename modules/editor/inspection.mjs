@@ -11,10 +11,11 @@ const round = (value) => Math.round(value * 1000) / 1000
 function requireInput(ok, message) {
   if (!ok) throw Object.assign(Error(message), { status: 400 })
 }
-export async function videoSource(lib, id, signal) {
+export async function videoSource(lib, id, signal, selected = []) {
   requireInput(typeof id === 'string' && id.length < 128, '请从当前账号选择视频')
   const file = lib.files.get(id)
   const refs = [
+    ...selected,
     ...lib.assets.filter((a) => a.type === 'video' && a.usage !== 'overlay'),
     ...lib.projects.flatMap((p) => p.exports),
     ...lib.captionVersions,

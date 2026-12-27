@@ -1,7 +1,12 @@
 import { deepStrictEqual } from 'node:assert'
 export function importDraft(db, doc) {
   const { id, name, rev, updated, duration, style } = doc
-  if (!/^[a-f0-9]{24}$/.test(id) || doc.cues.length !== doc.original.length)
+  const manual =
+    doc.original.length === 1 &&
+    doc.original[0].text === '' &&
+    doc.original[0].start === 0 &&
+    doc.original[0].end === duration
+  if (!/^[a-f0-9]{24}$/.test(id) || (!manual && doc.cues.length !== doc.original.length))
     throw Error('草稿结构无法识别')
   db.prepare('INSERT INTO drafts VALUES(?,?,?,?,?,?)').run(
     id,

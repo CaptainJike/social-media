@@ -262,6 +262,6 @@ test('versioned account defaults, independent content rules, platform and net fo
   assert.equal(row.platform, '旅行平台')
   assert.equal((await A.read()).metrics.length, 0)
   const check = openDatabase(accountDir)
-  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 7)
+  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 8)
   check.close()
 })

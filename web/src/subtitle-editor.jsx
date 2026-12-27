@@ -42,7 +42,8 @@ export function SubtitleEditor({ draft, episodeId, reviewId }) {
     destination.textContent = '保存到「' + s.account.name + '」'
     root.querySelector('.note').prepend(destination)
     const back = root.getElementById('back')
-    const backLabel = feedback.current.length ? '审片室' : '视频增强与字幕'
+    const board = reviewId === 'board' && initial.current.some((e) => e.id === episodeId)
+    const backLabel = board ? '脚本与分镜' : feedback.current.length ? '审片室' : '视频增强与字幕'
     back.append(backLabel)
     back.setAttribute('aria-label', '返回' + backLabel)
     const project = document.createElement('select')
@@ -78,11 +79,13 @@ export function SubtitleEditor({ draft, episodeId, reviewId }) {
     return mountEditor(root, {
       id: draft,
       base: scope + '/api/captions',
-      back: feedback.current.length
-        ? '#review/' + reviewId
-        : entry
-          ? '#captions/' + entry.id
-          : '#captions',
+      back: board
+        ? '#projects/' + episodeId + '/board'
+        : feedback.current.length
+          ? '#review/' + reviewId
+          : entry
+            ? '#captions/' + entry.id
+            : '#captions',
       studio,
       onError: (e) => notify(e.message, true),
     })

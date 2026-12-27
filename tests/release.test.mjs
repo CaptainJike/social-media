@@ -59,6 +59,8 @@ test('release guard verifies actual Git index, excludes private data and rejects
   const privateFiles = [
     'data/accounts/example/studio.sqlite-wal',
     'config/local.json',
+    '.tools/opentv-mcp',
+    '.tools/Concat.app/Contents/MacOS/concat',
     'models/whisper/model.bin',
     'tools/.env.prod',
     'web/src/local.key',

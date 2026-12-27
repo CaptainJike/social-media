@@ -7,9 +7,12 @@ config/paths.py
 docs/dependencies.md
 index.html
 integrations/concat/index.mjs
+integrations/concat/timeline.mjs
+integrations/editor-mcp.mjs
 integrations/ego-lite/ego-check.mjs
 integrations/manage.mjs
 integrations/opentv/index.mjs
+integrations/opentv/storyboard.mjs
 models/manifest.json
 modules/analytics/record.mjs
 modules/analytics/sessions.mjs
@@ -21,6 +24,7 @@ modules/editor/frame.mjs
 modules/editor/inspection.mjs
 modules/editor/moli_hud.py
 modules/editor/subtitle_files.py
+modules/editor/timeline.mjs
 modules/editor/video_common.py
 modules/enhancement/LICENSE.pixverse-cleaner
 modules/enhancement/jobs.py
@@ -52,6 +56,7 @@ server/main.mjs
 server/render.mjs
 server/runtime.mjs
 server/store.mjs
+server/storyboard.mjs
 server/workspace.mjs
 storage/accounts.mjs
 storage/assets.mjs
@@ -65,6 +70,8 @@ storage/migrations/004-catalog.sql
 storage/migrations/005-research.sql
 storage/migrations/006-production.sql
 storage/migrations/007-workflow.sql
+storage/migrations/008-storyboards.sql
+storage/storyboards.mjs
 tests/accounts.test.mjs
 tests/breakdowns.test.mjs
 tests/browser.test.mjs
@@ -82,6 +89,7 @@ tests/production.test.mjs
 tests/release.test.mjs
 tests/seed.mjs
 tests/settings.test.mjs
+tests/storyboard.test.mjs
 tests/workbench.test.mjs
 tools/backup.mjs
 tools/connect.mjs
@@ -151,6 +159,7 @@ vendor/media-parser/utils/html_video_extractor.py
 vendor/media-parser/utils/web_fetcher.py
 web/src/accounts.css
 web/src/accounts.jsx
+web/src/asset-upload.js
 web/src/breakdowns.css
 web/src/breakdowns.jsx
 web/src/captions.css
@@ -169,6 +178,8 @@ web/src/review.jsx
 web/src/runtime.jsx
 web/src/scope.js
 web/src/settings.jsx
+web/src/storyboard.css
+web/src/storyboard.jsx
 web/src/style.css
 web/src/subtitle-editor.jsx
 web/src/topics.jsx

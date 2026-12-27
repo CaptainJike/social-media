@@ -70,7 +70,16 @@ export function backup(directory, id, output) {
       try {
         const version = db.prepare('PRAGMA data_version').get().data_version
         db.prepare('VACUUM INTO ?').run(join(dest, 'studio.sqlite'))
-        for (const sub of ['assets', 'drafts', 'brand', 'renders', 'hailuo', 'imports', 'OpenTV']) {
+        for (const sub of [
+          'assets',
+          'drafts',
+          'brand',
+          'renders',
+          'hailuo',
+          'imports',
+          'OpenTV',
+          'edits',
+        ]) {
           if (existsSync(join(root, sub)))
             cpSync(join(root, sub), join(dest, sub), {
               recursive: true,
@@ -121,6 +130,14 @@ export function restore(directory, source) {
         // Links and locks belong to the original machine. Reconnect externally after restoration.
         try {
           restored.exec('DELETE FROM connections')
+          // Native timelines can contain absolute paths. Keep their files in the snapshot,
+          // but rebuild links from the restored account instead of opening original media.
+          if (
+            restored
+              .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='edit_outputs'")
+              .get()
+          )
+            restored.exec("DELETE FROM edit_outputs WHERE kind!='local'")
         } finally {
           restored.close()
         }

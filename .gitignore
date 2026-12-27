@@ -34,6 +34,7 @@
 !/public/brand.svg
 
 # Local installations, generated output and private workspaces at any depth.
+.tools/
 node_modules/
 dist/
 .venv/

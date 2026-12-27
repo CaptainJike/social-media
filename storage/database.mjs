@@ -29,6 +29,7 @@ export function openDatabase(dir) {
       '005-research.sql',
       '006-production.sql',
       '007-workflow.sql',
+      '008-storyboards.sql',
     ]
     transaction(db, () => {
       const current = db.prepare('PRAGMA user_version').get().user_version

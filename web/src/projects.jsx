@@ -1,6 +1,7 @@
 import { WorkClock, Markers, ScriptCheck } from './production'
 import { Footage } from './footage'
 import { AssetActions, CatalogTools, previewUrl } from './catalog'
+import { uploadAsset } from './asset-upload'
 import { scope } from './scope'
 import React, { useState } from 'react'
 import {
@@ -93,6 +94,13 @@ export function Projects({ id }) {
           </Badge>
         </div>
         <div className="actions">
+          <a
+            className={current || p ? 'btn soft' : 'btn primary'}
+            href={'#projects/' + e.id + '/board'}
+          >
+            <Layers3 size={16} />
+            脚本与分镜
+          </a>
           <CanvasLink p={p} />
           {current && (
             <a className="btn primary" href={'#review/' + current.key}>
@@ -100,7 +108,7 @@ export function Projects({ id }) {
               {current.result === '通过' ? '查看已验收成片' : '审看最新版'}
             </a>
           )}
-          <a className={!current && !p ? 'btn primary' : 'btn soft'} href={'#captions/' + e.id}>
+          <a className="btn soft" href={'#captions/' + e.id}>
             <Captions size={16} /> {video ? '带入选题视频' : '视频增强与字幕'}
           </a>
           {s.options.codex && (
@@ -121,7 +129,7 @@ export function Projects({ id }) {
             {!current &&
               (video
                 ? '已选用「' + video.title + '」，点击「带入选题视频」继续，可随时换片。'
-                : '从「视频增强与字幕」选择 MP4，导出后即可审片。')}
+                : '有脚本或多段素材，进入「脚本与分镜」编排。已有整条 MP4 可直接选「视频增强与字幕」。')}
             {!current && s.options.codex && ' 如需 Codex 辅助，可复制接续说明到本机会话。'}
             {e.project && (
               <button
@@ -317,16 +325,7 @@ export function Assets({ id }) {
       return notify('素材库单个文件上限 512 MiB。较大 MP4 可直接在视频增强与字幕中处理。', true)
     busy(true)
     try {
-      const response = await fetch(scope + '/api/assets', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'X-File-Name': encodeURIComponent(file.name),
-        },
-        body: file,
-      })
-      const value = await response.json()
-      if (!response.ok) throw Error(value.error)
+      const value = await uploadAsset(file)
       await refresh()
       notify(value.reused ? '当前账号已有这份素材' : '已导入 ' + s.account.name)
     } catch (e) {

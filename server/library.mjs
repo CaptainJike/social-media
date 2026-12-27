@@ -219,6 +219,31 @@ export function loadLibrary(root, dir, database, account) {
   } catch {
     warnings.push('无法读取外部 OpenTV 工程，请检查目录和权限')
   }
+  const boards = []
+  if (database && dir) {
+    for (const row of database
+      .prepare(
+        "SELECT id,episode,target FROM edit_outputs WHERE kind='opentv' ORDER BY created DESC",
+      )
+      .all()) {
+      if (!/^[a-f0-9-]{36}$/.test(row.id)) continue
+      const home = local(join(dir, 'edits', row.id))
+      if (!home) continue
+      const generated = []
+      scanOpenTV(home, {
+        local,
+        add,
+        entries,
+        inspect,
+        files,
+        projects: generated,
+        warnings,
+        digest,
+      })
+      const project = generated.find((p) => p.folder === row.target)
+      if (project) boards.push({ ...project, episode: row.episode })
+    }
+  }
   const owners = new Map(
     (database?.prepare('SELECT * FROM version_owners').all() || []).map((v) => [
       v.version,
@@ -283,5 +308,5 @@ export function loadLibrary(root, dir, database, account) {
       }
     }
   captionVersions.sort((a, b) => b.updated - a.updated)
-  return { files, projects, assets, warnings, captionVersions }
+  return { files, projects, assets, boards, warnings, captionVersions }
 }

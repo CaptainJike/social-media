@@ -392,14 +392,14 @@ export function Home() {
     return (
       <section className="panel first-project">
         <h2>制作第一条视频</h2>
-        <p>准备一条本地 MP4。先写下选题，再把视频导出到项目里验收。</p>
+        <p>从一份脚本、几张图片或一条 MP4 开始。</p>
         <ol>
           <li>
             <strong>确定选题</strong>填好标题，点「保存并创建项目」。也可以只保存选题，稍后再选。
           </li>
           <li>
             <strong>制作视频</strong>
-            选择画幅，手动分句或使用本地语音识别。首次制作时按提示安装字幕工具。
+            从「脚本与分镜」编排多段素材，或直接为 MP4 添加字幕。
           </li>
           <li>
             <strong>审片验收</strong>按时间点留言，修改后另存新版。验收通过不会自动发布。

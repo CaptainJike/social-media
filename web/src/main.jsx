@@ -26,6 +26,7 @@ import {
 import { AppContext, versions, latestExports, isFirstProject } from './ui'
 import { Topics, Home, Editor } from './topics'
 import { Breakdowns } from './breakdowns'
+import { Storyboard } from './storyboard'
 import { Projects, Assets } from './projects'
 import { Review } from './review'
 import { CaptionStudio } from './captions'
@@ -141,7 +142,7 @@ function App() {
     home: <Home />,
     topics: <Topics />,
     breakdowns: <Breakdowns id={id} />,
-    projects: <Projects id={id} />,
+    projects: draft === 'board' ? <Storyboard key={id} id={id} /> : <Projects id={id} />,
     captions: <CaptionStudio episodeId={id} />,
     review: <Review id={id} />,
     assets: <Assets id={id} />,
