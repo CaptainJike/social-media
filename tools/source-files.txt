@@ -5,6 +5,7 @@ LICENSE
 README.md
 config/paths.py
 docs/dependencies.md
+docs/getting-started.md
 index.html
 integrations/concat/index.mjs
 integrations/concat/timeline.mjs
