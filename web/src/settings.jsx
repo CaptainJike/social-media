@@ -185,7 +185,7 @@ export function Integrations() {
         name="Concat"
         kind="concat"
         Icon={Layers}
-        description="在素材库查看轨道和片段概况。工程目录应含 project.concat 和 concat.json。"
+        description="工程目录应含 project.concat 和 concat.json。在制作项目中绑定一次即可自动回传成片。"
       />
       <section className="integration">
         <header>

@@ -186,7 +186,7 @@ export function CaptionStudio({ episodeId }) {
   const fileInput = useRef()
   const episode = s.episodes.find((e) => e.id === episodeId)
   const owner = episode?.id || ''
-  const cards = s.captionVersions.filter((v) => !owner || v.episodeId === owner)
+  const cards = s.captionVersions.filter((v) => !v.returned && (!owner || v.episodeId === owner))
   const processing = posting || job?.status === 'processing'
   useEffect(() => {
     let live = true

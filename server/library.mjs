@@ -1,3 +1,4 @@
+import { loadReturns } from '../storage/returns.mjs'
 import { scanOpenTV } from '../integrations/opentv/index.mjs'
 import { readFileSync, realpathSync, statSync, readdirSync, existsSync } from 'node:fs'
 import { join, resolve, sep, extname, basename, dirname, normalize } from 'node:path'
@@ -214,6 +215,15 @@ export function loadLibrary(root, dir, database, account) {
       projects,
       warnings,
       digest,
+      managed:
+        account?.id && database
+          ? new Set(
+              database
+                .prepare('SELECT project FROM episodes WHERE project IS NOT NULL')
+                .all()
+                .map((x) => x.project),
+            )
+          : null,
       legacyName: account?.preset === 'molicat',
     })
   } catch {
@@ -307,6 +317,8 @@ export function loadLibrary(root, dir, database, account) {
         warnings.push('一个本地合成版本无法读取。')
       }
     }
+  if (database && dir && account?.id)
+    loadReturns(database, dir, add, projects, captionVersions, warnings)
   captionVersions.sort((a, b) => b.updated - a.updated)
   return { files, projects, assets, boards, warnings, captionVersions }
 }

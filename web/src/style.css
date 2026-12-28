@@ -1044,6 +1044,10 @@ tbody tr:last-child td {
 .reviewgrid {
   grid-template-columns: minmax(320px, 44%) minmax(0, 1fr);
 }
+.playerbox .helper {
+  color: #e5ecff;
+  padding: 0 16px;
+}
 .playerbox {
   background: #0b1221;
   color: white;

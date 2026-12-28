@@ -17,7 +17,7 @@ import { ratios } from '../../modules/topics/preferences.mjs'
 import { preflight } from '../../modules/topics/preflight.mjs'
 import { scope } from './scope'
 import { uploadAsset } from './asset-upload'
-import { useApp } from './ui'
+import { useApp, versions, versionLabel } from './ui'
 import { RuntimeTools } from './runtime'
 import './storyboard.css'
 
@@ -134,6 +134,7 @@ function Board({ episode: e, initial }) {
   const current = outputs.filter((o) => o.revision === revision && o.available && !dirty)
   const canCut = shots.length && !changed && !missing
   const own = e.id
+  const returned = versions(s).filter((v) => v.returned && v.episode.id === own)
   const bound = sources.filter((a) => a.group !== '素材库')
   useEffect(() => {
     if (!dirty && !locked) return
@@ -246,6 +247,7 @@ function Board({ episode: e, initial }) {
         location.hash = 'captions/' + own + '/' + output.target + '/board'
       } else {
         await load()
+        await refresh()
         notify(kinds[kind] + (output.reused ? '已存在' : '已生成并回读核对'))
       }
     })
@@ -626,6 +628,25 @@ function Board({ episode: e, initial }) {
           </details>
           {outputs.length > 0 && (
             <div className="story-history">
+              {outputs.some((o) => o.kind !== 'local') && (
+                <>
+                  <p className="helper">
+                    成片会自动进入审片室。Concat 导出到工程根目录，OpenTV 使用成片导出。也可将 MP4
+                    存到工程内的「导出」目录。
+                  </p>
+                  {(s.returns?.status.failed || s.returns?.status.issues.includes(own)) && (
+                    <a className="textlink" href={'#projects/' + own}>
+                      部分回传未完成，查看详情
+                    </a>
+                  )}
+                  {s.returns?.status.pending.includes(own) && <small>正在检查成片…</small>}
+                  {!!returned.length && (
+                    <a className="textlink" href={'#review/' + returned[0].key}>
+                      查看回传 · {versionLabel(returned[0])} · {returned[0].result}
+                    </a>
+                  )}
+                </>
+              )}
               {outputs.map((o) => (
                 <div key={o.id}>
                   <span>

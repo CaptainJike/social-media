@@ -1,12 +1,56 @@
 import test from 'node:test'
+import { withEditor } from '../integrations/editor-mcp.mjs'
+import { setTimeout as pause } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, readFileSync, realpathSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { server } from '../server/main.mjs'
 import { backup, restore } from '../tools/backup.mjs'
 
+// Optional integration test with real local editors. Only touch generated, temporary projects.
+async function exportNative(native, root) {
+  const path = native.folder
+  assert(path.startsWith(root + '/'))
+  await withEditor(
+    native.kind,
+    dirname(path),
+    [root],
+    new AbortController().signal,
+    async (call) => {
+      if (native.kind === 'concat') {
+        await call('project_open', { path })
+        const { job } = await call('export_start', {
+          path,
+          output: join(path, '成片.mp4'),
+          crf: 20,
+          codec: 'h264',
+        })
+        await call('export_wait', { job, timeoutSeconds: 30 })
+        await call('project_close', { path, save: false })
+        assert(existsSync(join(path, '成片.mp4')))
+      } else {
+        const json = (f) => JSON.parse(readFileSync(join(path, f), 'utf8'))
+        const project = json('project.json')
+        const clip = Object.keys(json('assets-index.json')).find((k) =>
+          k.startsWith('assets/videos/'),
+        )
+        await call('opentv_stitch_video', {
+          projectId: project.id,
+          canvasId: project.activeCanvasId,
+          clipPaths: [clip],
+          outputFilename: '成片.mp4',
+          width: 320,
+          height: 180,
+          fps: 30,
+          keepClipAudio: true,
+          subtitles: [{ startSec: 0, endSec: 1, text: '开场' }],
+        })
+      }
+    },
+  )
+}
 async function start(t, root) {
   const app = server(root)
   await new Promise((ok) => app.listen(0, '127.0.0.1', ok))
@@ -186,7 +230,28 @@ test('shot order, cuts, silence, subtitle drafts and account isolation survive r
       assert(native.available && native.version)
       assert(existsSync(join(native.folder, kind === 'opentv' ? 'project.json' : 'project.concat')))
       assert.equal((await request(build, { ...edit, kind })).id, native.id)
+      await exportNative(native, root)
     }
+    let returned = []
+    const deadline = Date.now() + 25000
+    while (returned.length < 2 && Date.now() < deadline) {
+      await pause(350)
+      returned = (await request(a + 'api/state')).captionVersions.filter((v) => v.returned)
+    }
+    assert.equal(returned.length, 2)
+    assert(
+      returned.every(
+        (v) =>
+          v.episodeId === id &&
+          v.output &&
+          v.revision === edit.revision &&
+          v.width === 320 &&
+          v.audio,
+      ),
+    )
+    assert.match(returned.find((v) => v.kind === 'opentv').cues, /开场/)
+    assert.equal(returned.find((v) => v.kind === 'concat').frames, 45)
+    assert.equal((await request(b + 'api/state')).captionVersions.length, 0)
     assert((await request(read)).sources.some((x) => x.group.startsWith('OpenTV')))
   }
   await request(b + 'api/reveal-edit', { episode: other, id: output.id }, 404)

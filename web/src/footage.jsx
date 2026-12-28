@@ -32,7 +32,7 @@ export function Footage({ source, player }) {
         ...s.captionVersions,
         ...s.projects.flatMap((p) => p.exports),
       ]
-        .filter((x) => x.url !== source.url)
+        .filter((x) => x.url !== source.url && (!x.format || x.format === 'mp4'))
         .map((v) => [v.url, v]),
     ).values(),
   ]

@@ -1,7 +1,8 @@
 import { ScriptCheck } from './production'
 import { Footage } from './footage'
 import { Composer } from './composer'
-import React, { useState, useRef } from 'react'
+import { scope } from './scope'
+import React, { useState, useRef, useEffect } from 'react'
 import {
   Download,
   Check,
@@ -17,6 +18,7 @@ import {
   useApp,
   versions,
   nextReview,
+  versionLabel,
   projectFor,
   Badge,
   clock,
@@ -48,8 +50,12 @@ export function Review({ id }) {
   const { s } = useApp()
   const list = versions(s)
   // A decision must not switch the player to the next project while the user is still watching.
-  const [initial] = useState(() => nextReview(list)?.key)
-  const v = list.find((x) => x.key === (id || initial)) || (!id && nextReview(list))
+  const initial = useRef()
+  const v = list.find((x) => x.key === (id || initial.current)) || (!id && nextReview(list))
+  useEffect(() => {
+    if (v) initial.current = v.key
+  }, [v?.key])
+  const latest = list.find((x) => x.episode.id === v?.episode.id)
   if (id && !v)
     return (
       <div className="panel">
@@ -91,7 +97,7 @@ export function Review({ id }) {
         >
           {list.map((x) => (
             <option key={x.key} value={x.key}>
-              {x.episode.title} / {x.title} · {x.result}
+              {x.episode.title} / {versionLabel(x)} · {x.result}
             </option>
           ))}
         </select>
@@ -100,6 +106,14 @@ export function Review({ id }) {
         </a>
         <CanvasLink p={projectFor(s, v.episode)} />
       </div>
+      {latest?.returned && latest.key !== v.key && (
+        <div className="info">
+          当前仍在查看「{versionLabel(v)}」。　
+          <a className="textlink" href={'#review/' + latest.key}>
+            查看新版 · {versionLabel(latest)}
+          </a>
+        </div>
+      )}
       <Player key={v.key} v={v} list={list} />
     </>
   )
@@ -121,6 +135,40 @@ function Player({ v, list }) {
   const history = all.filter((n) => n.version !== v.key)
   const open = notes.filter((n) => !n.resolved)
   const available = new Set(list.filter((x) => x.episode.id === e.id).map((x) => x.key))
+  const format = v.format || 'mp4'
+  const [fallback, playback] = useState(false)
+  const [previewUrl, showPreview] = useState('')
+  const [previewError, failPreview] = useState(false)
+  function incompatible(ev) {
+    if (!v.returned) return
+    // Some browsers play only the audio stream of a ProRes MOV without raising an error.
+    if (ev.currentTarget.currentSrc.startsWith('blob:')) failPreview(true)
+    else playback(true)
+  }
+  useEffect(() => {
+    if (!fallback) return
+    const ctrl = new AbortController()
+    let url
+    async function convert() {
+      try {
+        const r = await fetch(scope + '/api/returns/' + v.url.split('/').pop() + '/preview', {
+          signal: ctrl.signal,
+        })
+        if (!r.ok) throw Error()
+        const blob = await r.blob()
+        if (ctrl.signal.aborted) return
+        url = URL.createObjectURL(blob)
+        showPreview(url)
+      } catch {
+        if (!ctrl.signal.aborted) failPreview(true)
+      }
+    }
+    convert()
+    return () => {
+      ctrl.abort()
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [v.url, fallback])
   const wide = v.width >= v.height && v.height > 0
   function resolveButton(n) {
     return (
@@ -171,12 +219,25 @@ function Player({ v, list }) {
             playsInline
             controls
             preload="auto"
-            src={v.url}
+            src={previewUrl || v.url}
+            onLoadedMetadata={(ev) => {
+              if (v.width && !ev.currentTarget.videoWidth) incompatible(ev)
+            }}
+            onError={incompatible}
             onSeeked={(ev) => tick(ev.target.currentTime)}
             onTimeUpdate={(ev) => tick(ev.target.currentTime)}
           />
           {!v.burned && sub && range && <span className="subtitle">{range.text}</span>}
         </div>
+        {fallback && (
+          <p className="helper" role="status">
+            {previewError
+              ? '预览失败，请下载原件核对格式。'
+              : previewUrl
+                ? '正在播放兼容预览，下载可查看原件。'
+                : '浏览器无法直接播放，正在本机准备兼容预览…'}
+          </p>
+        )}
         <div className="controls">
           <button
             onClick={() => show(!sub)}
@@ -215,7 +276,7 @@ function Player({ v, list }) {
             v.width / v.height -
               { vertical: 9 / 16, horizontal: 16 / 9, square: 1 }[s.options.ratio],
           ) > 0.01 && <p className="warn">此工程的画幅与账号默认设置不同，请核对交付要求。</p>}
-        <Footage key={v.url} source={v} player={video} />
+        {format === 'mp4' && <Footage key={v.url} source={v} player={video} />}
         {!!cues.length && (
           <ScriptCheck key={v.key} initial={cues.map((x) => x.text).join('\n')} name={v.title} />
         )}
@@ -228,7 +289,7 @@ function Player({ v, list }) {
               <Captions size={15} /> 编辑字幕
             </a>
           )}
-          {v.duration > 0 && v.duration <= 300 && (
+          {format === 'mp4' && v.duration > 0 && v.duration <= 300 && (
             <button
               className="soft"
               onClick={() => {
@@ -240,8 +301,8 @@ function Player({ v, list }) {
             </button>
           )}
           <div className="export-files">
-            <a download={v.title + '.mp4'} href={v.url}>
-              <Download size={15} /> MP4
+            <a download={v.title + '.' + format} href={v.url}>
+              <Download size={15} /> {format.toUpperCase()}
             </a>
             {v.srt && (
               <a download={v.title + '.srt'} href={v.srt}>

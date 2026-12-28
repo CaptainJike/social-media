@@ -43,6 +43,18 @@ export function totals(fees) {
     total: sum(['预估', '在途', '已结算', '待对账']),
   }
 }
+export function versionLabel(v) {
+  if (!v.returned) return v.title
+  const name = v.kind === 'concat' ? 'Concat' : 'OpenTV'
+  return (
+    name +
+    ' · 回传 V' +
+    v.number +
+    (v.revision ? ' · 分镜第 ' + v.revision + ' 版' : '') +
+    ' · ' +
+    v.title
+  )
+}
 export function versions(s) {
   return s.episodes
     .flatMap((e) =>

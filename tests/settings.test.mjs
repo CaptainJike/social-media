@@ -1,4 +1,6 @@
 import test from 'node:test'
+import { execFileSync } from 'node:child_process'
+import { setTimeout as pause } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import {
   mkdtempSync,
@@ -7,6 +9,9 @@ import {
   writeFileSync,
   readFileSync,
   renameSync,
+  symlinkSync,
+  readdirSync,
+  copyFileSync,
   existsSync,
   realpathSync,
 } from 'node:fs'
@@ -262,6 +267,193 @@ test('versioned account defaults, independent content rules, platform and net fo
   assert.equal(row.platform, '旅行平台')
   assert.equal((await A.read()).metrics.length, 0)
   const check = openDatabase(accountDir)
-  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 8)
+  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 9)
   check.close()
+})
+
+async function project(client) {
+  const { options } = await client.read()
+  const state = await client.cmd({
+    type: 'topic',
+    title: '同名实验',
+    kind: options.kinds[0],
+    budget: 0,
+    createProject: true,
+  })
+  return state.episodes[0].id
+}
+async function until(client, ready) {
+  const end = Date.now() + 25000
+  while (Date.now() < end) {
+    const state = await client.read()
+    if (ready(state)) return state
+    await pause(250)
+  }
+  const s = await client.read()
+  assert.fail(JSON.stringify([s.returns.status, s.captionVersions.map((v) => v.title), s.warnings]))
+}
+function clip(path, color, codec = 'libx264') {
+  execFileSync('ffmpeg', [
+    '-nostdin',
+    '-v',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=' + color + ':s=160x90:r=10:d=1',
+    '-c:v',
+    codec,
+    path,
+  ])
+}
+test('Concat routes isolate accounts and versions, ignore partial inputs and catch up on restart', async (t) => {
+  const root = temp(t),
+    data = join(root, 'data')
+  const reg = registry(data),
+    a = reg.create('甲'),
+    b = reg.create('乙'),
+    dir = reg.root(a.id)
+  reg.close()
+  const app = await start(t, data)
+  const A = api(app.url, a.id),
+    B = api(app.url, b.id)
+  const first = await project(A),
+    second = await project(A),
+    other = await project(B)
+  const folder = join(root, '剪辑 一'),
+    path = cut(folder),
+    path2 = cut(join(root, '剪辑 二'))
+  writeFileSync(
+    path,
+    JSON.stringify({ 'concat-project': 1, lanes: {}, media: { clip: { path: '原片.mp4' } } }),
+  )
+  const file = join(folder, '交付.mp4'),
+    source = join(folder, '原片.mp4')
+  clip(source, 'red')
+  clip(join(folder, '忽略.part.mp4'), 'white')
+  symlinkSync(source, join(folder, '外链.mp4'))
+  writeFileSync(file, 'partial')
+  await A.link({ op: 'add', kind: 'concat', path })
+  await B.link({ op: 'add', kind: 'concat', path: path2 })
+  await B.post('concat-route', { episode: other, path }, 400)
+  await A.post('concat-route', { episode: other, path }, 404)
+  await A.post('concat-route', { episode: first, path })
+  await A.post('concat-route', { episode: second, path }, 409)
+  await B.post('concat-route', { episode: other, path: path2 })
+  const broken = await until(A, (s) => s.returns.status.issues.includes(first))
+  assert.equal(broken.captionVersions.length, 0)
+  clip(file, 'blue')
+  const old = readFileSync(file)
+  copyFileSync(file, join(folder, '改名.mp4'))
+  copyFileSync(file, join(root, '剪辑 二', '交付.mp4'))
+  const s = await until(
+    A,
+    (s) => s.captionVersions.length === 1 && !s.returns.status.pending.length,
+  )
+  const v = s.captionVersions[0]
+  assert.equal(v.episodeId, first)
+  assert.equal(v.frames, 10)
+  assert.equal(v.kind, 'concat')
+  const duplicate = (await until(B, (s) => s.captionVersions.length === 1)).captionVersions[0]
+  assert.equal(duplicate.episodeId, other)
+  assert.notEqual(duplicate.key, v.key)
+  assert.equal((await fetch(app.url + v.url.replace(a.id, b.id))).status, 404)
+  const review = { type: 'review', version: v.key, episode: first, result: '通过' }
+  await A.cmd({ ...review, episode: second }, 400)
+  await A.cmd(review)
+  clip(file, 'green')
+  const updated = await until(A, (s) => s.captionVersions.length === 2)
+  assert.equal(updated.captionVersions[0].number, 2)
+  assert.equal(updated.reviews[0].version, v.key)
+  assert.deepEqual(Buffer.from(await (await fetch(app.url + v.url)).arrayBuffer()), old)
+  writeFileSync(join(folder, '交付.srt'), '1\n00:00:00,000 --> 00:00:00,900\n样片')
+  const third = await until(A, (s) => s.captionVersions.length === 3)
+  assert.match(third.captionVersions[0].cues, /样片/)
+  assert.equal(third.captionVersions[0].url, updated.captionVersions[0].url)
+  assert.equal(readdirSync(join(dir, 'returns')).filter((n) => n.endsWith('.mp4')).length, 2)
+  await A.post('concat-route', { episode: second, path, remove: true }, 409)
+  await app.close()
+  clip(join(folder, '新片.mov'), 'red')
+  clip(join(folder, '另存.webm'), 'green', 'libvpx-vp9')
+  const secondApp = await start(t, data)
+  const again = api(secondApp.url, a.id)
+  const more = await until(again, (s) => s.captionVersions.length === 5)
+  assert.equal(more.captionVersions.at(-1).key, v.key)
+  for (const f of ['mov', 'webm']) {
+    const id = more.captionVersions
+      .find((v) => v.format === f)
+      .url.split('/')
+      .pop()
+    const proxy = await fetch(again.base + 'returns/' + id + '/preview')
+    assert.equal(proxy.status, 200)
+    assert.equal(Buffer.from(await proxy.arrayBuffer()).toString('ascii', 4, 8), 'ftyp')
+  }
+  await again.post('concat-route', { episode: first, path, remove: true })
+  await again.post('concat-route', { episode: second, path })
+  await again.link({ op: 'remove', kind: 'concat', previous: path })
+  assert.deepEqual((await again.read()).returns.routes, [])
+  await again.post('concat-route', { episode: first, path }, 400)
+  assert(existsSync(file))
+  await secondApp.close()
+})
+
+test('OpenTV identifies final assets only, preserves legacy review keys, and restores without links', async (t) => {
+  const root = temp(t),
+    data = join(root, 'data'),
+    parent = join(root, '画布')
+  tree(parent)
+  const dir = join(parent, 'demo'),
+    out = join(dir, '导出'),
+    assets = join(dir, 'assets', 'videos')
+  mkdirSync(out)
+  mkdirSync(assets, { recursive: true })
+  const file = join(out, '交付.mp4')
+  clip(file, 'blue')
+  writeFileSync(join(out, '交付.srt'), '1\n00:00:00,000 --> 00:00:00,900\n字幕')
+  clip(join(assets, '交付.mp4'), 'red')
+  clip(join(assets, '源.mp4'), 'pink')
+  writeFileSync(
+    join(dir, 'assets-index.json'),
+    JSON.stringify({
+      'assets/videos/源.mp4': { category: 'video' },
+      'assets/videos/交付.mp4': { role: 'final', projectId: 'shared' },
+      'assets/videos/../../导出/交付.mp4': { role: 'final' },
+    }),
+  )
+  const app = await start(t, data)
+  const id = app.ids[0],
+    A = api(app.url, id)
+  await A.link({ kind: 'opentv', path: parent, op: 'add' })
+  const first = await project(A)
+  const legacy = (await A.read()).projects[0].exports[0]
+  await A.cmd({ type: 'bind', project: 'shared', episode: first })
+  const s = await until(A, (s) => s.projects[0]?.exports.filter((v) => v.returned).length === 2)
+  assert.equal(s.projects[0].exports.length, 2)
+  assert(
+    s.projects[0].exports.some(
+      (x) => x.key === legacy.key && x.cues === legacy.cues && x.url === legacy.url,
+    ),
+  )
+  await A.cmd({ type: 'note', episode: first, version: legacy.key, time: 0.1, text: '修改颜色' })
+  await A.cmd({ type: 'unbind', project: 'shared', episode: first })
+  const rec = await A.read()
+  assert.equal(rec.captionVersions.length, 2)
+  assert(rec.captionVersions.every((x) => x.episodeId === first))
+  const cutFile = cut(join(root, '绑定'))
+  await A.link({ op: 'add', kind: 'concat', path: cutFile })
+  await A.post('concat-route', { episode: first, path: cutFile })
+  await app.close()
+  const archive = join(root, '备份'),
+    copy = join(root, '恢复')
+  backup(data, id, archive)
+  const restored = restore(copy, archive)
+  const app2 = await start(t, copy)
+  const state = await api(app2.url, restored.id).read()
+  assert.equal(state.connections.length, 0)
+  assert.equal(state.returns.routes.length, 0)
+  assert.equal(state.captionVersions.length, 2)
+  assert.equal(state.notes[0].version, legacy.key)
+  const raw = await fetch(app2.url + state.captionVersions.find((x) => x.key === legacy.key).url)
+  assert.deepEqual(Buffer.from(await raw.arrayBuffer()), readFileSync(file))
 })

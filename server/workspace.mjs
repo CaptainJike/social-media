@@ -1,3 +1,5 @@
+import { monitor } from './returns.mjs'
+import { setDestination } from '../storage/returns.mjs'
 import { capabilities } from '../tools/runtime.mjs'
 import { install } from './runtime.mjs'
 import {
@@ -103,6 +105,7 @@ export function server(
   registry,
 ) {
   const db = store(dir)
+  const returns = account.id ? monitor(db.db, dir) : null
   let rendering = false,
     lib = loadLibrary(root, dir, db.db, account)
   const profile = () => db.db.prepare('SELECT platform,audience,style,revision FROM profile').get()
@@ -151,6 +154,9 @@ export function server(
           .all(marks[1])
         return rows.length ? json(rows) : json({ error: '时间线不存在' }, 404)
       }
+      const playback = path.match(/^\/api\/returns\/([a-f0-9-]+)\/preview$/)
+      if (playback && req.method === 'GET')
+        return await assetVideo(lib, res, { asset: playback[1] }, 'return')
       const preview = path.match(/^\/api\/assets\/([a-zA-Z0-9-]+)\/preview$/)
       if (preview && req.method === 'GET')
         return await assetVideo(lib, res, { asset: preview[1] }, true)
@@ -180,6 +186,7 @@ export function server(
           '/api/install',
           '/api/settings',
           '/api/connections',
+          '/api/concat-route',
           '/api/profile',
           '/api/action',
           '/api/render',
@@ -214,6 +221,7 @@ export function server(
         if (path === '/api/session') return json(recordSession(db.db, action))
         if (path === '/api/install') return json(await install(action.part))
         if (path === '/api/settings') return json(savePreferences(db.db, account, action))
+        if (path === '/api/concat-route' && returns) return json(setDestination(db.db, action))
         if (path === '/api/connections') {
           if (!registry) return json({ error: '请从账号入口管理集成' }, 400)
           if (rendering) return json({ error: '请等待当前合成完成' }, 409)
@@ -296,6 +304,12 @@ export function server(
           }
         }
         const state = db.run(action, lib, settings().options)
+        if (action.type === 'bind' || action.type === 'unbind') {
+          lib = loadLibrary(root, dir, db.db, account)
+          state.projects = lib.projects
+          state.captionVersions = lib.captionVersions
+          state.returns = returns?.state()
+        }
         if (action.type === 'attach') {
           lib = loadLibrary(root, dir, db.db, account)
           state.captionVersions = lib.captionVersions
@@ -303,6 +317,7 @@ export function server(
         return json(state)
       }
       if (!['GET', 'HEAD'].includes(req.method)) return json({ error: '不支持此操作' }, 405)
+      if (path === '/api/returns' && returns) return json({ token: returns.state().token })
       if (path === '/api/editors') return json(localEditors())
       const board = path.match(/^\/api\/board\/([\w-]+)$/)
       if (board) {
@@ -348,6 +363,7 @@ export function server(
           warnings,
           concat: concatProjects(db.db),
           captionVersions: lib.captionVersions,
+          returns: returns?.state(),
           options,
           settingsRevision,
           connections,
@@ -391,6 +407,7 @@ export function server(
     }
   })
   app.once('close', () => {
+    returns?.close()
     processor.close()
     db.db.close()
   })

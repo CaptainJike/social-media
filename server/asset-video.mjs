@@ -42,9 +42,19 @@ export async function assetVideo(
   preview = false,
   splice = false,
 ) {
-  const row = lib.assets.find((a) => a.id === asset && a.type === 'video')
+  const returned = preview === 'return'
+  const row = returned
+    ? [...lib.captionVersions, ...lib.projects.flatMap((p) => p.exports)].find(
+        (v) => v.returned && v.url === '/media/' + asset,
+      )
+    : lib.assets.find((a) => a.id === asset && a.type === 'video')
   const mov = row && lib.files.get(asset)
-  if (!splice) check(mov && extname(mov) === '.mov', '当前账号没有这份 MOV 素材')
+  if (returned)
+    check(
+      mov && row.duration > 0 && row.width * row.height <= 8192 * 4320,
+      '无法读取当前账号的回传版本',
+    )
+  else if (!splice) check(mov && extname(mov) === '.mov', '当前账号没有这份 MOV 素材')
   const ctrl = new AbortController()
   const signal = ctrl.signal
   const abort = () => ctrl.abort()
@@ -52,10 +62,23 @@ export async function assetVideo(
   const folder = await mkdtemp(join(tmpdir(), 'studio-overlay-'))
   const output = join(folder, 'result.mp4')
   try {
-    const overlay = splice ? null : await inspect(mov, signal)
+    const overlay = splice || returned ? null : await inspect(mov, signal)
     const args = ['-v', 'error', '-nostdin', '-n']
     if (splice) {
       args.push(...(await spliceArgs(lib, { asset, next }, signal)))
+    } else if (returned) {
+      const source =
+        row.format === 'webm'
+          ? ['-protocol_whitelist', 'file', '-f', 'matroska', '-i']
+          : [...input.slice(0, -1), '-enable_drefs', '0', '-i']
+      args.push(
+        ...source,
+        mov,
+        '-vf',
+        "scale='min(1280,iw)':-2:force_divisible_by=2,format=yuv420p",
+        '-c:a',
+        'aac',
+      )
     } else if (preview) {
       args.push(...input, mov, '-t', '12', '-vf', 'scale=480:-2,format=yuv420p', '-c:a', 'aac')
     } else {

@@ -109,7 +109,7 @@ export function AssetActions({ asset: a, close, show }) {
     ...s.captionVersions,
     ...s.projects.flatMap((p) => p.exports),
     ...s.assets.filter((x) => x.type === 'video' && x.format === 'mp4' && x.usage !== 'overlay'),
-  ]
+  ].filter((x) => !x.format || x.format === 'mp4')
   const face = a.parts || []
   async function render() {
     const ctrl = new AbortController()

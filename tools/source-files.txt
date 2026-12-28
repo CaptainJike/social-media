@@ -10,6 +10,7 @@ integrations/concat/index.mjs
 integrations/concat/timeline.mjs
 integrations/editor-mcp.mjs
 integrations/ego-lite/ego-check.mjs
+integrations/exports.mjs
 integrations/manage.mjs
 integrations/opentv/index.mjs
 integrations/opentv/storyboard.mjs
@@ -54,6 +55,7 @@ server/hailuo_jobs.py
 server/library.mjs
 server/main.mjs
 server/render.mjs
+server/returns.mjs
 server/runtime.mjs
 server/store.mjs
 server/storyboard.mjs
@@ -71,6 +73,8 @@ storage/migrations/005-research.sql
 storage/migrations/006-production.sql
 storage/migrations/007-workflow.sql
 storage/migrations/008-storyboards.sql
+storage/migrations/009-returns.sql
+storage/returns.mjs
 storage/storyboards.mjs
 tests/accounts.test.mjs
 tests/breakdowns.test.mjs

@@ -58,7 +58,7 @@ export async function render(lib, dir, payload, episodes = []) {
   const source =
     external ??
     lib.captionVersions.find(
-      (v) => v.draft && v.key === payload.source && v.episodeId === episode.id,
+      (v) => (v.draft || v.returned) && v.key === payload.source && v.episodeId === episode.id,
     )
   assert(
     source && source.duration > 0 && source.duration <= 300,

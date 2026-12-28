@@ -27,7 +27,7 @@ PRIVATE_PARSERS = {f"{site}_parser.py" for site in (
     "cctv", "jianying", "kugou_music", "kwaiying", "xianyu", "xinpianchang"
 )}
 BLOCKED_DIRS = {"node_modules", "data", "dist", "accounts", "backup", "backups", "renders",
-                "uploads", "drafts", "exports", "credentials", "secrets", "__pycache__"}
+                "uploads", "drafts", "exports", "returns", "credentials", "secrets", "__pycache__"}
 CHECKS = {
     "个人绝对路径": r"(?i)(?:/(?:Users|home|Volumes|private/var/folders|var/folders)/[^/\s]+(?:/|\b)|[a-z]:[\\/]+Users[\\/]+)",
     "私钥": r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----",

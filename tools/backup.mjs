@@ -79,6 +79,7 @@ export function backup(directory, id, output) {
           'imports',
           'OpenTV',
           'edits',
+          'returns',
         ]) {
           if (existsSync(join(root, sub)))
             cpSync(join(root, sub), join(dest, sub), {
@@ -129,7 +130,7 @@ export function restore(directory, source) {
         const restored = new DatabaseSync(join(stage, 'studio.sqlite'))
         // Links and locks belong to the original machine. Reconnect externally after restoration.
         try {
-          restored.exec('DELETE FROM connections')
+          restored.exec('PRAGMA foreign_keys=ON; DELETE FROM connections')
           // Native timelines can contain absolute paths. Keep their files in the snapshot,
           // but rebuild links from the restored account instead of opening original media.
           if (

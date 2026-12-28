@@ -2,7 +2,7 @@ import { resolve, join, sep, extname, basename } from 'node:path'
 import { readFileSync } from 'node:fs'
 export function scanOpenTV(
   folder,
-  { local, add, entries, inspect, files, projects, warnings, digest, legacyName },
+  { local, add, entries, inspect, files, projects, warnings, digest, legacyName, managed },
 ) {
   for (const dir of folder ? entries(folder) : []) {
     if (!dir.isDirectory() || dir.name.startsWith('.')) continue
@@ -35,7 +35,7 @@ export function scanOpenTV(
         }
       })
       const exports = []
-      const out = local(join(path, '导出'))
+      const out = managed?.has(p.id) ? null : local(join(path, '导出'))
       for (const f of out?.startsWith(path + sep) ? entries(out) : []) {
         if (!f.isFile() || !/\.mp4$/i.test(f.name)) continue
         const file = join(out, f.name),

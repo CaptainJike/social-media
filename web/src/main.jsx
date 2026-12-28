@@ -82,6 +82,40 @@ function App() {
     },
     [notify],
   )
+  const token = s?.returns?.token
+  const watching = s?.returns?.enabled
+  useEffect(() => {
+    if (!token) return
+    let reading = false
+    const controller = new AbortController()
+    async function check() {
+      if (reading || pending.current || document.hidden) return
+      reading = true
+      try {
+        const response = await fetch(scope + '/api/returns', { signal: controller.signal })
+        if (!response.ok || (await response.json()).token === token || pending.current) return
+        const fresh = await fetch(scope + '/api/state', { signal: controller.signal })
+        if (!fresh.ok) return
+        const data = await fresh.json()
+        // Do not interrupt a form submit or replace a newer local change.
+        if (!pending.current && !controller.signal.aborted)
+          update((old) =>
+            old.returns?.token === token && old.revision <= data.revision ? data : old,
+          )
+      } catch {
+        // An offline workbench catches up on the next poll.
+      } finally {
+        reading = false
+      }
+    }
+    const interval = setInterval(check, watching ? 2000 : 15000)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      clearInterval(interval)
+      controller.abort()
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [token, watching])
   async function run(action, message) {
     if (pending.current) return
     pending.current = true

@@ -30,11 +30,97 @@ import {
   Empty,
   day,
   versions,
+  versionLabel,
   latestExports,
   deliveryStage,
   topicVideo,
   clock,
 } from './ui'
+function Destinations({ episode }) {
+  const { s, refresh, notify } = useApp()
+  const [saving, save] = useState(false)
+  if (!s.returns) return null
+  const { routes, outputs, status } = s.returns
+  const linked = routes.filter((r) => r.episode === episode.id)
+  const available = s.connections.filter(
+    (c) => c.kind === 'concat' && c.available && !routes.some((r) => r.path === c.path),
+  )
+  const native = outputs.filter((o) => o.episode === episode.id)
+  const open = episode.project || native.some((o) => o.kind === 'opentv')
+  const cut = linked.length || native.some((o) => o.kind === 'concat')
+  if (!open && !cut && !available.length) return null
+  async function route(path, remove) {
+    if (saving) return
+    save(true)
+    try {
+      const r = await fetch(scope + '/api/concat-route', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ episode: episode.id, path, remove }),
+      })
+      if (!r.ok) throw Error((await r.json()).error)
+      await refresh()
+      notify(remove ? '已停止回传，历史版本保留' : '已关联，开始检查工程中的成片')
+    } catch (err) {
+      notify(err.message, true)
+    } finally {
+      save(false)
+    }
+  }
+  return (
+    <>
+      {!!(open || cut) && (
+        <p className="helper">
+          自动回传已开启。{open && 'OpenTV 读取标记为成片的视频和「导出」目录。'}
+          {!!cut && 'Concat 请导出至工程根目录或「导出」目录。'} 相同内容只收一次。
+        </p>
+      )}
+      {linked.map((r) => (
+        <div key={r.path} className="actions">
+          <span title={r.path}>Concat · {s.connections.find((c) => c.path === r.path)?.name}</span>
+          <button className="link" disabled={saving} onClick={() => route(r.path, true)}>
+            停止回传
+          </button>
+        </div>
+      ))}
+      {available.length > 0 && (
+        <details>
+          <summary>关联已有 Concat 工程</summary>
+          <p className="helper">
+            仅选择属于本项目的工程。将接收工程目录中已有及后续导出的 MP4、MOV 和
+            WebM，跳过素材箱引用的源片。
+          </p>
+          <form
+            className="actions"
+            onSubmit={(ev) => {
+              ev.preventDefault()
+              route(new FormData(ev.currentTarget).get('path'), false)
+            }}
+          >
+            <Field
+              name="path"
+              label="回传工程"
+              required
+              options={[
+                ['', '选择工程'],
+                ...available.map((c) => [c.path, c.name + ' · ' + c.path]),
+              ]}
+            />
+            <button disabled={saving} type="submit">
+              关联并自动回传
+            </button>
+          </form>
+        </details>
+      )}
+      {status.pending.includes(episode.id) && <p className="helper">等待导出完成并核对文件…</p>}
+      {(status.failed || status.issues.includes(episode.id)) && (
+        <p className="warn">
+          部分回传未完成，请检查工程位置、成片完整性、磁盘空间和 FFprobe。工作台会自动重试。
+        </p>
+      )}
+    </>
+  )
+}
 export function Projects({ id }) {
   const { s, run, notify } = useApp()
   const [modal, set] = useState(null)
@@ -238,19 +324,18 @@ export function Projects({ id }) {
         )}
         <div>
           <h3>导出与审核</h3>
+          <Destinations key={e.id} episode={e} />
           {list.map((v) => (
             <a key={v.key} href={'#review/' + v.key} className="assetrow">
               <Play size={17} />
               <span className="grow">
-                {v.title} · {clock(v.duration)}
+                {versionLabel(v)} · {clock(v.duration)}
               </span>
               <Badge>{v.result}</Badge>
               <ChevronRight size={16} />
             </a>
           ))}
-          {!list.length && (
-            <p className="helper">暂未导出。{p && '刷新可同步 OpenTV 的导出文件。'}</p>
-          )}
+          {!list.length && <p className="helper">暂未导出。</p>}
           {notes.map((n) => (
             <p className="info" key={n.id}>
               {n.version !== current?.key && '其他版本 · '}
