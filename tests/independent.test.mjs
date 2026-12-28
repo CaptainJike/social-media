@@ -76,6 +76,38 @@ async function pageFor(t, base) {
     page.getByText(name, { exact: true }).filter({ visible: true }).first().waitFor()
   return { page, click, shown, errors }
 }
+// A single-select must reserve room for the same inset chevron in dialogs,
+// page toolbars and the subtitle editor's shadow root.
+async function checkSelects(selectors, count) {
+  await selectors.first().waitFor()
+  const boxes = await selectors.evaluateAll((fields) =>
+    fields.map((field) => {
+      const css = getComputedStyle(field)
+      const { left, right, height, width } = field.getBoundingClientRect()
+      return {
+        left,
+        right,
+        height,
+        width,
+        viewport: innerWidth,
+        appearance: css.appearance,
+        icon: css.backgroundImage,
+        position: css.backgroundPosition,
+        padding: parseFloat(css.paddingInlineEnd),
+      }
+    }),
+  )
+  assert.equal(boxes.length, count)
+  for (const box of boxes) {
+    assert.equal(box.appearance, 'none')
+    assert.match(box.icon, /image\/svg\+xml/)
+    assert.equal(box.position, 'calc(100% - 14px) 50%')
+    assert(box.padding >= 38 && box.left >= 0 && box.right <= box.viewport)
+    assert([36, 40].includes(box.height))
+  }
+  return boxes
+}
+
 test('browser: independent library MP4 to caption draft, assign without copying, edit card, approve, back up and reopen', async (t) => {
   const root = temp(t),
     video = sample(root),
@@ -87,6 +119,18 @@ test('browser: independent library MP4 to caption draft, assign without copying,
   assert.doesNotMatch(await p.locator('body').innerText(), /OpenTV|Codex/)
   await p.goto(base + '#topics')
   await click('新建选题')
+  await checkSelects(p.locator('dialog select[name=kind]'), 1)
+  const close = p.getByRole('button', { name: '关闭', exact: true })
+  const button = await close.boundingBox()
+  const icon = await close.locator('svg').boundingBox()
+  assert.equal(button.width, button.height)
+  assert(button.width >= 36)
+  for (const [axis, length] of [
+    ['x', 'width'],
+    ['y', 'height'],
+  ]) {
+    assert.equal(icon[axis] + icon[length] / 2, button[axis] + button[length] / 2)
+  }
   await p.locator('[name=title]').fill('城市风景')
   await click('保存选题')
   await click('选这条')
@@ -102,29 +146,16 @@ test('browser: independent library MP4 to caption draft, assign without copying,
   const selectors = p.locator('.caption-import select')
   for (const width of [390, 1340]) {
     await p.setViewportSize({ width, height: 900 })
-    const boxes = await selectors.evaluateAll((fields) =>
-      fields.map((field) => {
-        const css = getComputedStyle(field)
-        const { left, right } = field.getBoundingClientRect()
-        return {
-          left,
-          right,
-          appearance: css.appearance,
-          icon: css.backgroundImage,
-          position: css.backgroundPosition,
-          padding: parseFloat(css.paddingInlineEnd),
-        }
-      }),
-    )
-    assert.equal(boxes.length, 4)
-    for (const box of boxes) {
-      assert.equal(box.appearance, 'none')
-      assert.match(box.icon, /image\/svg\+xml/)
-      assert.equal(box.position, 'calc(100% - 14px) 50%')
-      assert(box.padding >= 38 && box.left >= 0 && box.right <= width)
-      if (width === 390) assert.equal(box.right, boxes[0].right)
-    }
+    const boxes = await checkSelects(selectors, 4)
+    if (width === 390) for (const box of boxes) assert.equal(box.right, boxes[0].right)
   }
+  await p.emulateMedia({ forcedColors: 'active' })
+  const native = await selectors.first().evaluate((el) => {
+    const css = getComputedStyle(el)
+    return [css.appearance, css.backgroundImage]
+  })
+  assert.deepEqual(native, ['auto', 'none'])
+  await p.emulateMedia({ forcedColors: 'none' })
   await p.getByLabel('输出画幅').selectOption('source')
   await p.getByLabel('识别语言').selectOption('auto')
   const sent = p.waitForRequest((r) => r.url().endsWith('/api/captions/process'))
@@ -136,6 +167,15 @@ test('browser: independent library MP4 to caption draft, assign without copying,
   await shown('320 × 180')
   await shown('已保存到本机')
   assert.equal(await p.locator('#overlay').evaluate((el) => el.width), 320)
+  for (const width of [320, 390, 681, 981, 1340]) {
+    await p.setViewportSize({ width, height: 900 })
+    const [project] = await checkSelects(p.getByLabel('成片所属项目'), 1)
+    assert(project.width >= (width <= 390 ? 200 : 140))
+    const time = await p.locator('#time').boundingBox()
+    const prev = await p.locator('#prev').boundingBox()
+    assert(time.x + time.width < prev.x)
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width)
+  }
   await p.locator('#export').click()
   await p.getByText('查看导出记录', { exact: true }).click()
   await click('归入项目')
@@ -145,6 +185,7 @@ test('browser: independent library MP4 to caption draft, assign without copying,
   const before = readFileSync(src)
   await click('归入并审片')
   await p.waitForURL('**/#review/' + original.key)
+  await checkSelects(p.getByLabel('审片版本'), 1)
   assert.equal((await read()).captionVersions[0].episodeId, episodes[0].id)
   assert.deepEqual(readFileSync(src), before)
   await click('通过此版')
@@ -285,6 +326,7 @@ test('browser: choose and remove integrations, edit content rules and record a 4
   await click('创作规则')
   await p.getByLabel('栏目（逗号分隔）').fill('旅拍，风景')
   await p.getByLabel('单期默认预算').fill('0')
+  await checkSelects(p.getByLabel('默认画幅'), 1)
   await p.getByLabel('默认画幅').selectOption('square')
   await click('保存创作规则')
   await shown('已保存至当前账号')
@@ -303,6 +345,8 @@ test('browser: choose and remove integrations, edit content rules and record a 4
   await p.goto(base + '#report')
   await click('记录数据')
   const field = (k) => p.locator('[name=' + k + ']')
+  await checkSelects(p.getByLabel('筛选项目'), 1)
+  await checkSelects(p.locator('dialog select'), 2)
   await field('window').selectOption('48h')
   for (const [key, value] of Object.entries({
     url: 'https://example.org/demo',
@@ -528,6 +572,10 @@ test('browser: a script becomes ordered, editable shots and a reviewable movie w
   await script.fill('走进街道。看天空！')
   await click('拆成分镜')
   await p.getByLabel('画面说明').fill('低角度')
+  const actionHeights = await p
+    .locator('.story-head > :is(.btn,button)')
+    .evaluateAll((actions) => actions.map((el) => el.offsetHeight))
+  assert.deepEqual(actionHeights, [40, 40])
   await p.getByLabel('剪辑画幅').selectOption('source')
   await p.getByLabel('镜头时长（秒）').fill('0.5')
   await p.locator('.story-media input[type=file]').setInputFiles(video)

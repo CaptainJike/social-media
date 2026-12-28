@@ -11,13 +11,14 @@ import {
   RotateCcw,
   Pencil,
   SkipForward,
-  Plus,
   ArrowRight,
   Play,
   Layers3,
   ReceiptText,
 } from 'lucide-react'
 import {
+  NewTopicButton,
+  TabButton,
   useApp,
   money,
   clock,
@@ -176,9 +177,9 @@ export function Topics({ home = false }) {
       ) : (
         <div className="tabs">
           {['候选', '已选', '已跳过'].map((x) => (
-            <button key={x} onClick={() => tab(x)} className={status === x ? 'active' : ''}>
+            <TabButton key={x} onClick={() => tab(x)} active={status === x}>
               {x} {s.topics.filter((t) => t.status === x).length}
-            </button>
+            </TabButton>
           ))}
           <button className="feedbtn" onClick={() => showScan(true)}>
             <Rss size={16} />
@@ -224,12 +225,7 @@ export function Topics({ home = false }) {
         ))}
         {!topics.length && (
           <Empty text={'暂无' + status + '选题'}>
-            {status === '候选' && (
-              <button onClick={() => edit({})}>
-                <Plus size={16} />
-                新建选题
-              </button>
-            )}
+            {status === '候选' && <NewTopicButton primary={false} />}
           </Empty>
         )}
       </div>
@@ -375,7 +371,7 @@ export function Pipeline() {
                   : money(cost.spent, s.options.currency) + ' 已结算'}
               </span>
               <CanvasLink p={p} />
-              <a className="icon" aria-label="查看项目" href={'#projects/' + e.id}>
+              <a className="icon" title="查看项目" aria-label="查看项目" href={'#projects/' + e.id}>
                 <ChevronRight size={19} />
               </a>
             </div>
@@ -387,7 +383,7 @@ export function Pipeline() {
   )
 }
 export function Home() {
-  const { s, edit } = useApp()
+  const { s } = useApp()
   if (isFirstProject(s))
     return (
       <section className="panel first-project">
@@ -406,10 +402,7 @@ export function Home() {
           </li>
         </ol>
         <div className="actions">
-          <button className="primary" onClick={() => edit({})}>
-            <Plus size={16} />
-            新建选题
-          </button>
+          <NewTopicButton />
           <Jump to="captions">直接给 MP4 加字幕</Jump>
         </div>
       </section>

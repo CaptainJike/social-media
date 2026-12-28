@@ -1,18 +1,21 @@
 .ref-page {
   display: grid;
-  gap: 20px;
+  gap: var(--panel-gap);
   grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
 }
 .ref-page .panel {
   padding: 22px 24px;
 }
+.ref-page .recognition-info {
+  margin: 0;
+}
 .ref-page .ref-intake {
   padding: 18px 22px;
 }
 .ref-row {
   display: flex;
-  gap: 10px;
+  gap: var(--control-gap);
   align-items: center;
   flex-wrap: wrap;
 }
@@ -104,7 +107,6 @@
   padding: 12px 0 15px;
 }
 .ref-body summary {
-  cursor: pointer;
   color: #455677;
   font-size: 13px;
 }
@@ -129,6 +131,7 @@
   margin: 0 auto 0 0;
 }
 .ref-result .ref-search button {
+  min-height: var(--control-height);
   font-size: 13px;
 }
 .ref-search input {
@@ -160,12 +163,9 @@
   min-width: 65px;
   flex: none;
 }
-.ref-list .icon {
-  height: 26px;
-  width: 24px;
-  color: #8794aa;
-  padding: 3px;
-  flex: none;
+.ref-list time,
+.ref-list .ref-line {
+  padding-top: 5px;
 }
 .ref-list .icon:hover,
 .ref-line small,

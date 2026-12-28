@@ -268,20 +268,22 @@ export function Projects({ id }) {
         <CostLine e={e} />
         {p && (
           <>
-            <button
-              className="link"
-              onClick={() =>
-                run(
-                  { type: 'unbind', episode: e.id, project: e.project },
-                  '已解除画布绑定，外部工程保持不变',
-                )
-              }
-            >
-              解除画布绑定
-            </button>
-            <h3>
-              画布素材与任务 <span className="count">{p.nodes.length}</span>
-            </h3>
+            <div className="section">
+              <h3>
+                画布素材与任务 <span className="count">{p.nodes.length}</span>
+              </h3>
+              <button
+                className="link"
+                onClick={() =>
+                  run(
+                    { type: 'unbind', episode: e.id, project: e.project },
+                    '已解除画布绑定，外部工程保持不变',
+                  )
+                }
+              >
+                解除画布绑定
+              </button>
+            </div>
             {p.nodes.map((x) => (
               <div key={x.id} className="assetrow">
                 <span className="tile">

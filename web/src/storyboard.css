@@ -27,13 +27,12 @@
 .story-grid > section {
   min-width: 0;
 }
-.story .actions,
 .story-head,
 .story-history > div {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: var(--control-gap);
 }
 .story-head h2 {
   flex: 1;
@@ -96,7 +95,8 @@
   font-size: 14px;
   font-weight: 550;
 }
-.story-list .actions button {
+.story-list .actions button:not(.icon) {
+  min-height: var(--compact-height);
   padding: 6px 10px;
 }
 .story-media {
@@ -126,9 +126,6 @@
   background: #26344d;
   border: 1px solid #40516e;
   color: white;
-}
-.story .pair {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .story .story-output .actions {
   margin: 0;

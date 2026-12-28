@@ -15,6 +15,8 @@ import {
   MoveRight,
 } from 'lucide-react'
 import {
+  IconButton,
+  TabButton,
   useApp,
   versions,
   nextReview,
@@ -172,14 +174,13 @@ function Player({ v, list }) {
   const wide = v.width >= v.height && v.height > 0
   function resolveButton(n) {
     return (
-      <button
-        className="icon"
-        title={n.resolved ? '恢复意见' : '标为已处理'}
+      <IconButton
+        label={n.resolved ? '恢复意见' : '标为已处理'}
         disabled={busy}
         onClick={() => run({ type: 'resolve', id: n.id }, n.resolved ? '已恢复' : '已处理')}
       >
-        {n.resolved ? <Undo2 size={15} /> : <Check size={16} />}
-      </button>
+        {n.resolved ? <Undo2 /> : <Check />}
+      </IconButton>
     )
   }
   const cues = parseSrt(v.cues)
@@ -329,10 +330,10 @@ function Player({ v, list }) {
         </div>
         <div className="tabs">
           {['审片意见', '字幕时间轴', '来源与费用'].map((x) => (
-            <button key={x} className={section === x ? 'active' : ''} onClick={() => tab(x)}>
+            <TabButton key={x} active={section === x} onClick={() => tab(x)}>
               {x}
               {x === '审片意见' && open.length ? ' (' + open.length + ')' : ''}
-            </button>
+            </TabButton>
           ))}
         </div>
         {section === '审片意见' ? (

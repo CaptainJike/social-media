@@ -12,6 +12,8 @@
   box-sizing: border-box;
 }
 body {
+  display: block;
+  min-height: 100dvh;
   margin: 0;
   background: var(--bg);
   color: #eef3fa;
@@ -24,7 +26,6 @@ body {
 main,
 header,
 .row,
-.brand,
 button,
 .actions,
 .search,
@@ -91,6 +92,7 @@ button:disabled {
 }
 button:focus-visible,
 a:focus-visible,
+select:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
   outline: 2px solid var(--a);
@@ -115,18 +117,57 @@ header {
   padding: 0 24px 0 15px;
   border-bottom: 1px solid var(--line);
 }
-.brand {
-  font-size: 18px;
-  font-weight: 650;
-  letter-spacing: -0.5px;
-  gap: 8px;
-  margin: 0 10px 0 2px;
+header button,
+#back,
+.transport button {
+  min-width: var(--compact-height);
+  min-height: var(--compact-height);
+  flex-shrink: 0;
 }
-.brand svg {
+header button svg,
+#back svg,
+.transport svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+#back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 5px 8px;
+  font-size: 13px;
   color: var(--a);
-  width: 30px;
-  height: 30px;
-  stroke-width: 2.25;
+  white-space: nowrap;
+}
+#editor-account {
+  display: block;
+  max-width: 13vw;
+  color: var(--a);
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#project-target {
+  flex: 0 0 clamp(150px, 22vw, 340px);
+}
+#project-target span {
+  display: none;
+}
+header select {
+  width: 100%;
+  min-height: var(--compact-height);
+  font: inherit;
+  font-size: 13px;
+  color: #e3edf9;
+  border: 1px solid #455167;
+  background-color: var(--panel);
+  padding: 7px 12px;
+}
+#project-target:not(:has(select)) {
+  display: none;
 }
 .divider {
   height: 20px;
@@ -146,6 +187,7 @@ header {
   white-space: nowrap;
 }
 .primary {
+  min-height: var(--control-height);
   background: var(--a);
   color: #07202b;
   font-weight: 650;
@@ -284,6 +326,7 @@ canvas {
   cursor: pointer;
 }
 .transport {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -329,18 +372,24 @@ output {
   color: #bfcada;
 }
 .transport .row {
-  position: relative;
-  justify-content: center;
-}
-#time,
-#mute {
-  position: absolute;
+  display: grid;
+  column-gap: 4px;
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
 }
 #time {
-  left: 0;
+  justify-self: start;
 }
 #mute {
-  right: 0;
+  justify-self: end;
+}
+@container (max-width: 400px) {
+  .transport .actions {
+    gap: 4px;
+  }
+  #time {
+    font-size: 11px;
+    letter-spacing: -0.3px;
+  }
 }
 #mute.muted {
   opacity: 0.5;
@@ -575,22 +624,49 @@ progress {
     grid-row: 1;
   }
 }
+@media (max-width: 850px) {
+  #editor-account,
+  .divider {
+    display: none;
+  }
+}
 @media (max-width: 680px) {
   header {
-    padding: 0 9px;
-    gap: 1px;
-    height: 52px;
+    display: grid;
+    height: auto;
+    padding: 8px 15px 12px;
+    gap: var(--control-gap) 4px;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
   }
-  .brand,
-  .divider,
   #filename {
     display: none;
   }
+  #back {
+    font-size: 0;
+    gap: 0;
+    padding: 0;
+  }
+  #project-target {
+    display: flex;
+    align-items: center;
+    grid-column: 1/-1;
+    grid-row: 2;
+    gap: var(--field-gap);
+  }
+  #project-target span {
+    display: block;
+    flex: none;
+    font-size: 13px;
+    color: var(--muted);
+  }
   #save {
-    margin-right: 3px;
+    margin: 0;
+    font-size: 11px;
   }
   .primary {
-    padding: 8px 10px;
+    min-height: var(--compact-height);
+    padding: 7px 9px;
+    margin-left: 0;
   }
   main {
     grid-template-columns: 100%;

@@ -3,6 +3,7 @@ import React, { useEffect, useRef } from 'react'
 import { useApp } from './ui'
 import { mountEditor } from '../../modules/editor/editor.js'
 import markup from '../../modules/editor/editor.html?raw'
+import controls from './controls.css?inline'
 import css from '../../modules/editor/editor.css?inline'
 
 // Reuse the local renderer and editor. Scoped styles keep its dark video workspace
@@ -23,16 +24,7 @@ export function SubtitleEditor({ draft, episodeId, reviewId }) {
   useEffect(() => {
     const root = host.current.shadowRoot || host.current.attachShadow({ mode: 'open' })
     const style = document.createElement('style')
-    style.textContent =
-      css.replace(':root', ':host').replace(/\bbody\s*\{/g, ':host {') +
-      `
-      :host {display:block;min-height:100dvh}
-      header #back{display:inline-flex;align-items:center;gap:3px;width:auto;min-width:max-content;padding:5px 8px;font-size:13px;color:var(--a)}
-      header #editor-account {color:var(--a);font-size:13px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:13vw;display:block}
-      @media(max-width:850px){header #editor-account{display:none}}
-      header select{font:inherit;font-size:13px;max-width:22vw;min-width:90px;border:1px solid #354053;background:var(--panel);padding:7px;border-radius:8px;color:#e3edf9}
-      @media(max-width:680px){header #back{font-size:0;gap:0} header select{max-width:24vw;min-width:0} #save{font-size:11px}}
-    `
+    style.textContent = controls + css.replace(':root', ':host').replace(/\bbody\s*\{/g, ':host {')
     const contents = new DOMParser().parseFromString(markup, 'text/html')
     root.replaceChildren(style, ...contents.body.childNodes)
     const owner = root.getElementById('editor-account')
@@ -61,7 +53,7 @@ export function SubtitleEditor({ draft, episodeId, reviewId }) {
       back.setAttribute('aria-label', '返回视频增强与字幕')
       back.href = project.value ? '#captions/' + project.value : '#captions'
     }
-    root.getElementById('filename').after(project)
+    root.getElementById('project-target').append(project)
     const studio = {
       episode: () => project.value,
       notes: feedback.current,

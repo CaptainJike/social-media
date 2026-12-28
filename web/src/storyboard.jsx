@@ -17,7 +17,7 @@ import { ratios } from '../../modules/topics/preferences.mjs'
 import { preflight } from '../../modules/topics/preflight.mjs'
 import { scope } from './scope'
 import { uploadAsset } from './asset-upload'
-import { useApp, versions, versionLabel } from './ui'
+import { IconButton, useApp, versions, versionLabel } from './ui'
 import { RuntimeTools } from './runtime'
 import './storyboard.css'
 
@@ -290,7 +290,7 @@ function Board({ episode: e, initial }) {
   let at = 0
   return (
     <div className="story">
-      <div className="story-head">
+      <div className="story-head toolbar">
         <a className="btn" href={'#projects/' + own}>
           <ArrowLeft size={15} />
           返回项目
@@ -412,8 +412,8 @@ function Board({ episode: e, initial }) {
                   <ArrowDown size={14} />
                   下移
                 </button>
-                <button
-                  aria-label="移除本镜"
+                <IconButton
+                  label="移除本镜"
                   onClick={() =>
                     replace(
                       shots.filter((_, i) => i !== selected),
@@ -421,8 +421,8 @@ function Board({ episode: e, initial }) {
                     )
                   }
                 >
-                  <Trash2 size={14} />
-                </button>
+                  <Trash2 />
+                </IconButton>
               </div>
             </section>
             <section className="panel story-edit">

@@ -97,7 +97,7 @@
     display: none;
   }
 }
-.account-tabs {
+.tabs.account-tabs {
   margin: 15px 0;
   gap: clamp(13px, 4vw, 28px);
 }
@@ -155,7 +155,8 @@
 }
 .linked-row button {
   flex-shrink: 0;
-  padding: 4px;
+  min-height: var(--compact-height);
+  padding: 6px;
 }
 .linked-row small {
   display: block;
@@ -183,9 +184,6 @@
   cursor: pointer;
   font-weight: 600;
 }
-.account-rules .pair {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
 .integration details[open] summary,
 .integration[open] summary {
   margin-bottom: 12px;
@@ -203,7 +201,7 @@
   }
 }
 .recognition-info {
-  margin: 12px 0 18px;
+  margin: var(--field-gap) 0 var(--section-gap);
   color: var(--muted);
   font-size: 13px;
 }

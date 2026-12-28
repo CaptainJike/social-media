@@ -1,15 +1,14 @@
 .caption-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
+  gap: var(--panel-gap);
 }
 .caption-workspace .panel {
   min-width: 0;
   padding: 21px 26px 23px;
 }
 .caption-workspace .section {
-  margin-bottom: 18px;
-  gap: 12px;
+  gap: var(--field-gap);
   flex-wrap: wrap;
 }
 .caption-workspace .section label,
@@ -25,6 +24,7 @@
   max-width: clamp(160px, 29vw, 335px);
   width: auto;
   padding-block: 7px;
+  min-height: var(--compact-height);
   color: var(--text);
 }
 .caption-grid {

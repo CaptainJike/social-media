@@ -2,7 +2,7 @@ import { Integrations, Preferences } from './settings'
 import { createPortal } from 'react-dom'
 import React, { useState } from 'react'
 import { ChevronsUpDown, Check, Plus, UserRound } from 'lucide-react'
-import { useApp, Field, Modal } from './ui'
+import { TabButton, useApp, Field, Modal } from './ui'
 import { scope } from './scope'
 import './accounts.css'
 
@@ -108,15 +108,9 @@ export function AccountPicker() {
             {!create && (
               <div className="tabs account-tabs">
                 {['账号资料', '创作规则', '集成管理'].map((label, i) => (
-                  <button
-                    type="button"
-                    key={label}
-                    aria-pressed={tab === i}
-                    className={tab === i ? 'active' : ''}
-                    onClick={() => selectTab(i)}
-                  >
+                  <TabButton key={label} active={tab === i} onClick={() => selectTab(i)}>
                     {label}
-                  </button>
+                  </TabButton>
                 ))}
               </div>
             )}

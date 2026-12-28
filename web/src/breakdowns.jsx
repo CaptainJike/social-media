@@ -16,7 +16,7 @@ import {
   Plus,
   Search,
 } from 'lucide-react'
-import { Badge, clock, day, Empty, useApp } from './ui'
+import { IconButton, Badge, clock, day, Empty, useApp } from './ui'
 import './breakdowns.css'
 
 const api = scope + '/api/breakdowns'
@@ -170,18 +170,17 @@ function SpeechLine({ cue, index, item, marked, mark, onSave }) {
         </form>
       )}
       {draft === null && (
-        <button className="icon" onClick={() => change(cue.text)} title="校对这句话">
-          <PencilLine size={15} />
-        </button>
+        <IconButton onClick={() => change(cue.text)} label="校对这句话">
+          <PencilLine />
+        </IconButton>
       )}
-      <button
-        className="icon"
+      <IconButton
         aria-pressed={marked}
-        title={marked ? '移除标记' : '标记为拆解证据'}
+        label={marked ? '移除标记' : '标记为拆解证据'}
         onClick={() => mark(index)}
       >
-        <Bookmark size={16} fill={marked ? 'currentColor' : 'none'} />
-      </button>
+        <Bookmark fill={marked ? 'currentColor' : 'none'} />
+      </IconButton>
     </li>
   )
 }

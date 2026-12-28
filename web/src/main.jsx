@@ -13,7 +13,6 @@ import {
   ChartNoAxesCombined,
   LibraryBig,
   RefreshCw,
-  Plus,
   HardDrive,
   PanelLeftClose,
   PanelLeftOpen,
@@ -23,7 +22,14 @@ import {
   AlertCircle,
   CalendarDays,
 } from 'lucide-react'
-import { AppContext, versions, latestExports, isFirstProject } from './ui'
+import {
+  IconButton,
+  NewTopicButton,
+  AppContext,
+  versions,
+  latestExports,
+  isFirstProject,
+} from './ui'
 import { Topics, Home, Editor } from './topics'
 import { Breakdowns } from './breakdowns'
 import { Storyboard } from './storyboard'
@@ -33,6 +39,7 @@ import { CaptionStudio } from './captions'
 import { SubtitleEditor } from './subtitle-editor'
 import { Ledger } from './ledger'
 import './style.css'
+import './controls.css'
 
 const pages = [
   ['home', LayoutDashboard, '今日工作台'],
@@ -212,6 +219,7 @@ function App() {
                   <a
                     href={'#' + key}
                     title={label}
+                    aria-current={key === current[0] ? 'page' : undefined}
                     className={key === current[0] ? 'active' : ''}
                     onClick={() => toggle(false)}
                   >
@@ -228,7 +236,12 @@ function App() {
                 <span>本机存储</span>
                 <i />
               </div>
-              <button className="fold" onClick={() => shrink(!mini)} aria-label="折叠导航">
+              <button
+                className="fold"
+                onClick={() => shrink(!mini)}
+                aria-label={mini ? '展开导航' : '折叠导航'}
+                aria-expanded={!mini}
+              >
                 {mini ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
                 <span>收起导航</span>
               </button>
@@ -236,9 +249,9 @@ function App() {
           </aside>
           <main>
             <header className="top">
-              <button aria-label="打开导航" className="icon mobile" onClick={() => toggle(true)}>
-                <Menu size={21} />
-              </button>
+              <IconButton label="打开导航" className="mobile" onClick={() => toggle(true)}>
+                <Menu />
+              </IconButton>
               <h1>{current[2]}</h1>
               {scope && (
                 <span className="account-tag" title={s.account.name}>
@@ -267,20 +280,16 @@ function App() {
                       : '服务离线'}
                 </div>
               )}
-              <button
-                className="icon refresh"
-                title="同步本地项目"
-                aria-label="同步本地项目"
+              <IconButton
+                label="同步本地项目"
+                className="refresh"
                 disabled={busy}
                 onClick={() => refresh(false)}
               >
-                <RefreshCw size={17} />
-              </button>
+                <RefreshCw />
+              </IconButton>
               {(current[0] === 'topics' || (current[0] === 'home' && !isFirstProject(s))) && (
-                <button className="primary" onClick={() => edit({})}>
-                  <Plus size={17} />
-                  新建选题
-                </button>
+                <NewTopicButton />
               )}
             </header>
             {s.warnings.map((x) => (
@@ -297,9 +306,9 @@ function App() {
         <div role="status" className={'toast ' + (message.error ? 'err' : '')}>
           {message.error ? <AlertCircle size={17} /> : <CircleCheck size={17} />}
           {message.text}
-          <button className="icon" onClick={() => msg(null)}>
-            <X size={15} />
-          </button>
+          <IconButton label="关闭提示" onClick={() => msg(null)}>
+            <X />
+          </IconButton>
         </div>
       )}
     </AppContext.Provider>

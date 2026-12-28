@@ -16,7 +16,7 @@ import {
   ArrowRight,
   Film,
 } from 'lucide-react'
-import { clock, useApp, Modal, topicVideo } from './ui'
+import { IconButton, clock, useApp, Modal, topicVideo } from './ui'
 import './captions.css'
 
 const base = scope + '/api/captions'
@@ -464,9 +464,9 @@ export function CaptionStudio({ episodeId }) {
             </div>
           ) : file ? (
             <div className="caption-drop">
-              <button className="icon unstage" aria-label="移除文件" onClick={() => choose(null)}>
-                <X size={16} />
-              </button>
+              <IconButton label="移除文件" className="unstage" onClick={() => choose(null)}>
+                <X />
+              </IconButton>
               <FileVideo size={26} />
               <strong>{file.name}</strong>
               <span>

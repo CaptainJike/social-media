@@ -171,6 +171,7 @@ web/src/captions.jsx
 web/src/catalog.css
 web/src/catalog.jsx
 web/src/composer.jsx
+web/src/controls.css
 web/src/footage.jsx
 web/src/ledger.jsx
 web/src/main.jsx

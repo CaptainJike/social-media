@@ -1,24 +1,15 @@
 .catalog-bar,
 .catalog-pair {
   display: flex;
-  gap: 12px;
+  gap: var(--field-gap);
   align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
-  margin: 12px 0 18px;
+  margin: var(--field-gap) 0 var(--section-gap);
 }
 .catalog-bar input {
   flex: 1 1 220px;
   min-width: 0;
-}
-.catalog-bar input,
-.catalog-bar select {
-  border: 1px solid var(--edge);
-  background: white;
-  border-radius: 10px;
-  padding: 10px 14px;
-  font: inherit;
-  max-width: 100%;
 }
 .catalog-filter select {
   flex: 0 1 220px;

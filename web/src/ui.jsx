@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef } from 'react'
 import {
+  Plus,
   X,
   Check,
   ChevronRight,
@@ -137,6 +138,40 @@ export function CanvasLink({ p }) {
     <small>OpenTV 未启动 · 端口 {s.options.port}</small>
   )
 }
+export function IconButton({ label, className = '', children, ...props }) {
+  return (
+    <button
+      type="button"
+      className={('icon ' + className).trim()}
+      aria-label={label}
+      title={label}
+      {...props}
+    >
+      {children}
+    </button>
+  )
+}
+export function TabButton({ active, onClick, children }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      className={active ? 'active' : ''}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  )
+}
+export function NewTopicButton({ primary = true }) {
+  const { edit } = useApp()
+  return (
+    <button type="button" className={primary ? 'primary' : undefined} onClick={() => edit({})}>
+      <Plus size={16} />
+      新建选题
+    </button>
+  )
+}
 export function Modal({ title, close, children, wide }) {
   const dialog = useRef(null)
   useEffect(() => {
@@ -156,9 +191,9 @@ export function Modal({ title, close, children, wide }) {
       <div className="sheet">
         <header className="section">
           <h2>{title}</h2>
-          <button aria-label="关闭" type="button" className="icon" onClick={close}>
-            <X size={20} />
-          </button>
+          <IconButton label="关闭" onClick={close}>
+            <X />
+          </IconButton>
         </header>
         {children}
       </div>

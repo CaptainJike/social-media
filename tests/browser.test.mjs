@@ -146,11 +146,36 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   const m = (await read()).metrics[0]
   assert.equal(m.retention, null)
   assert.equal(m.followers, 0)
-  await page.setViewportSize({ width: 390, height: 844 })
-  for (const hash of ['home', 'review', 'projects', 'fees', 'report', 'assets', 'topics']) {
-    await page.goto(url + '/#' + hash)
-    await page.waitForTimeout(100)
-    assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth), hash)
+  // Exercise new navigation entries too. Wait for the active page instead of a timer.
+  const routes = await page.locator('nav a').evaluateAll((links) => links.map((a) => a.hash))
+  assert(routes.length >= 9)
+  for (const hash of routes) {
+    await page.goto(url + '/' + hash)
+    await page
+      .locator('nav a[aria-current="page"][href="' + hash + '"]')
+      .waitFor({ state: 'attached' })
+    for (const width of [320, 390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      const layout = await page.evaluate(() => {
+        const visible = (selector) =>
+          [...document.querySelectorAll(selector)].filter((el) => el.checkVisibility())
+        return {
+          fits: document.documentElement.scrollWidth <= innerWidth,
+          icons: visible('.icon').every(
+            (el) =>
+              el.clientWidth === el.clientHeight &&
+              el.clientHeight >= 36 &&
+              el.getAttribute('aria-label') &&
+              el.querySelector('svg')?.getBoundingClientRect().width === 18,
+          ),
+          selects: visible('select:not([multiple]):not([size])').every((el) => {
+            const css = getComputedStyle(el)
+            return css.appearance === 'none' && parseFloat(css.paddingInlineEnd) >= 38
+          }),
+        }
+      })
+      assert.deepEqual(layout, { fits: true, icons: true, selects: true }, hash + ' at ' + width)
+    }
   }
   assert.deepEqual(errors, [])
 })
