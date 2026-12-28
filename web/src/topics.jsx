@@ -1,4 +1,4 @@
-import { Screening, ScriptCheck } from './production'
+import { Screening, ScriptCheck, TopicScorePanel, latestScoreFor } from './production'
 import { scope } from './scope'
 import { Research } from './research'
 import React, { useState } from 'react'
@@ -39,23 +39,41 @@ import {
   isFirstProject,
 } from './ui'
 export function Editor({ topic: t = {}, close }) {
-  const { run, s, busy } = useApp()
+  const { run, s, busy, refresh, notify } = useApp()
   return (
     <Modal title={t.id ? '编辑选题' : '新建选题'} close={close}>
       <form
         onSubmit={async (ev) => {
           ev.preventDefault()
           const createProject = ev.nativeEvent.submitter?.value === 'createProject'
+          const fields = Object.fromEntries(new FormData(ev.currentTarget))
           const next = await run(
             {
               type: 'topic',
               id: t.id,
-              ...Object.fromEntries(new FormData(ev.currentTarget)),
+              ...fields,
               createProject,
             },
             createProject ? '选题已保存，已创建制作项目' : '选题已保存',
           )
           if (next) {
+            if (t.pendingScore && !t.id && next.topics[0]?.id) {
+              try {
+                const res = await fetch(scope + '/api/topic-scores', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    ...t.pendingScore,
+                    topic: next.topics[0].id,
+                    source_url: fields.source || t.pendingScore.source_url || '',
+                  }),
+                })
+                if (res.ok) await refresh(true)
+                else notify('选题已保存，但评分快照保存失败，可在详情中补存', true)
+              } catch {
+                notify('选题已保存，但评分快照保存失败，可在详情中补存', true)
+              }
+            }
             close()
             if (createProject) location.hash = 'projects/' + next.episodes[0].id
           }
@@ -196,33 +214,44 @@ export function Topics({ home = false }) {
         </>
       )}
       <div className="panel topiclist">
-        {(home ? topics.slice(0, 3) : topics).map((item) => (
-          <div className="topic" key={item.id}>
-            <button className="topicmain" onClick={() => view(item.id)}>
-              <IconTile kind={item.kind} />
-              <span className="grow">
-                <span className="topicmeta">
-                  {item.kind} <i /> {item.timing || '时效待核'} <i /> 预算{' '}
-                  {money(item.budget, s.options.currency).replace('.00', '')}
+        {(home ? topics.slice(0, 3) : topics).map((item) => {
+          const scored = latestScoreFor(s, item.id)
+          return (
+            <div className="topic" key={item.id}>
+              <button className="topicmain" onClick={() => view(item.id)}>
+                <IconTile kind={item.kind} />
+                <span className="grow">
+                  <span className="topicmeta">
+                    {item.kind} <i /> {item.timing || '时效待核'} <i /> 预算{' '}
+                    {money(item.budget, s.options.currency).replace('.00', '')}
+                    {scored && (
+                      <>
+                        {' '}
+                        <Badge tone={scored.eligible ? 'green' : 'amber'}>
+                          {scored.grade} · {scored.total}
+                        </Badge>
+                      </>
+                    )}
+                  </span>
+                  <strong>{item.title}</strong>
+                  <span className="hook">{item.hook || item.source || '待调研'}</span>
                 </span>
-                <strong>{item.title}</strong>
-                <span className="hook">{item.hook || item.source || '待调研'}</span>
-              </span>
-            </button>
-            {status === '候选' ? (
-              <div className="choice">
-                <button className="soft" onClick={() => view(item.id)}>
-                  选这条 <ChevronRight size={14} />
-                </button>
-                <button className="link" disabled={busy} onClick={() => act('skip', item.id)}>
-                  跳过
-                </button>
-              </div>
-            ) : (
-              <button onClick={() => view(item.id)}>查看</button>
-            )}
-          </div>
-        ))}
+              </button>
+              {status === '候选' ? (
+                <div className="choice">
+                  <button className="soft" onClick={() => view(item.id)}>
+                    选这条 <ChevronRight size={14} />
+                  </button>
+                  <button className="link" disabled={busy} onClick={() => act('skip', item.id)}>
+                    跳过
+                  </button>
+                </div>
+              ) : (
+                <button onClick={() => view(item.id)}>查看</button>
+              )}
+            </div>
+          )
+        })}
         {!topics.length && (
           <Empty text={'暂无' + status + '选题'}>
             {status === '候选' && <NewTopicButton primary={false} />}
@@ -243,6 +272,7 @@ export function Topics({ home = false }) {
           <Brief t={t} />
           {t.status === '候选' ? (
             <>
+              <TopicScorePanel key={t.id} topic={t} />
               <div className="info">
                 确认后在本机创建制作项目，即可添加视频与字幕。
                 {s.options.codex && '也可复制项目说明交给 Codex 接续。'}

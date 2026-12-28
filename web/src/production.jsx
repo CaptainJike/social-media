@@ -1,16 +1,53 @@
 import React, { useEffect, useState } from 'react'
 import { scope } from './scope'
-import { useApp } from './ui'
-import { scores } from './research'
-import { evaluateCandidate, preflight, rankedCandidates } from '../../modules/topics/preflight.mjs'
+import { useApp, Badge } from './ui'
+import {
+  evaluateCandidate,
+  evaluateDelivery,
+  evaluateScript,
+  preflight,
+  rankedCandidates,
+  topicDimensions,
+} from '../../modules/topics/preflight.mjs'
+import { buildCalibration } from '../../modules/analytics/calibration.mjs'
 import './production.css'
+
+export function latestScoreFor(s, topicId) {
+  return (s.topicScores || []).find((x) => x.topic === topicId) || null
+}
+
+function formatScoreSummary(result, row) {
+  return [
+    'V2 评分 ' + result.score + '（' + result.grade + ' 级 · ' + result.action + '）',
+    row.grade ? '证据等级 ' + row.grade : '',
+    ...topicDimensions.map((d) => d.label + ' ' + row[d.key]),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+function buildInitialValues(row) {
+  if (!row) return {}
+  const next = {
+    title: (row.title || '').slice(0, 90),
+    source_url: row.source_url || '',
+    grade: row.grade || '',
+    quota: row.needs_quota == null ? '' : String(Number(Boolean(row.needs_quota))),
+    collected: row.collected || '',
+  }
+  for (const d of topicDimensions) {
+    if (row[d.key] != null) next[d.key] = String(row[d.key])
+  }
+  return next
+}
 
 export function ScriptCheck({ initial = '', name = '', asset = '' }) {
   const { s, edit } = useApp()
   const [title, setTitle] = useState((name || '').slice(0, 90)),
     [text, setText] = useState(initial),
     [tags, setTags] = useState('')
-  const result = preflight({ title, text, tags, options: s.options })
+  const evaluation = evaluateScript({ title, text, tags, options: s.options })
+  const result = evaluation.preflight
   return (
     <details className="production-tools">
       <summary>口播预检与开头备选</summary>
@@ -44,10 +81,29 @@ export function ScriptCheck({ initial = '', name = '', asset = '' }) {
           />
         </label>
       </div>
+      <div className="score-summary">
+        <strong>
+          脚本规则初评 {evaluation.score ?? '—'}
+          {evaluation.grade ? ' · ' + evaluation.grade + ' 级' : ''}
+        </strong>
+        <div className="score-dims">
+          {evaluation.dims.map((d) => (
+            <span key={d.key}>
+              {d.label}（{d.weight}%）<b>{d.score}</b>
+            </span>
+          ))}
+        </div>
+        <small>
+          标题评价已归入脚本阶段。规则初评仅检查结构、数字/提问线索与账号规范，不替代人工判断。
+        </small>
+      </div>
       <small>
-        {result.chars} 字 · {result.lines} 行。 按本账号创作规则预检，发布前需复核。此处为临时草稿。
+        {result.chars} 字 · {result.lines} 行。按本账号创作规则预检，发布前需复核。此处为临时草稿。
       </small>
-      <div className="tool-result">{result.issues.join('\n') || '未发现已知的文案问题。'}</div>
+      <div className="tool-result">
+        {[...evaluation.notes, ...result.issues].filter(Boolean).join('\n') ||
+          '未发现已知的文案问题。'}
+      </div>
       {result.hooks.length > 0 && (
         <>
           <strong>用原稿中的一句开头</strong>
@@ -79,20 +135,103 @@ export function ScriptCheck({ initial = '', name = '', asset = '' }) {
     </details>
   )
 }
-function ScoreCard() {
-  const { edit } = useApp()
+
+function RubricGuide() {
+  return (
+    <details className="rubric-guide">
+      <summary>查看各维度评分标准（V2 试行）</summary>
+      <div className="rubric-list">
+        {topicDimensions.map((d) => (
+          <div key={d.key}>
+            <strong>
+              {d.label} · {d.weight}%{d.min != null ? ' · 门槛 ≥' + d.min : ''}
+            </strong>
+            <small>{d.question}</small>
+            <ul>
+              {d.rubric.map(([range, desc]) => (
+                <li key={range}>
+                  <b>{range}</b>：{desc}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </details>
+  )
+}
+
+function ScoreCard({ seed, clearSeed, open, onToggle }) {
+  const { s, edit, refresh, notify } = useApp()
   const [values, set] = useState({})
+  const [targetTopic, pickTopic] = useState('')
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    if (!seed) return
+    set(buildInitialValues(seed))
+    pickTopic('')
+  }, [seed])
+
   const field = (name) => ({
     value: values[name] ?? '',
     onChange: (e) => set({ ...values, [name]: e.target.value }),
   })
-  const row = { ...values, needs_quota: values.quota ? Number(values.quota) : null }
-  for (const key of Object.keys(scores)) row[key] = values[key] ? Number(values[key]) : null
+  const row = {
+    title: values.title || '',
+    source_url: values.source_url || '',
+    grade: values.grade || '',
+    collected: values.collected || null,
+    needs_quota: values.quota === '' || values.quota == null ? null : Number(values.quota),
+    score_version: 2,
+  }
+  for (const d of topicDimensions) {
+    row[d.key] =
+      values[d.key] === '' || values[d.key] == null ? null : Number(values[d.key])
+  }
   const result = evaluateCandidate(row)
+  const candidates = (s.topics || []).filter((t) => t.status === '候选')
+  const scorePayload = {
+    ...Object.fromEntries(topicDimensions.map((d) => [d.key, row[d.key]])),
+    evidence_grade: row.grade || null,
+    needs_quota: row.needs_quota,
+    source_url: row.source_url,
+    collected: row.collected || null,
+    note: values.note || '',
+  }
+
+  async function saveExisting() {
+    if (!targetTopic || result.score == null) return
+    setSaving(true)
+    try {
+      const res = await fetch(scope + '/api/topic-scores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...scorePayload, topic: targetTopic }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw Error(data.error)
+      await refresh(true)
+      notify('已保存 V2 评分快照（' + data.grade + ' 级 · ' + data.total + '）')
+    } catch (e) {
+      notify(e.message, true)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
-    <details className="scorecard">
-      <summary>试评新选题</summary>
+    <details
+      className="scorecard"
+      open={open}
+      onToggle={(e) => onToggle?.(e.currentTarget.open)}
+    >
+      <summary>试评新选题（V2）</summary>
       <div className="tool-fields">
+        {seed && (
+          <p className="helper">
+            已带入「{seed.title}」的共有字段。请补充「账号匹配」和「涨粉潜力」，并核对时效与来源。
+          </p>
+        )}
         <label>
           选题名称
           <input {...field('title')} maxLength={90} />
@@ -118,37 +257,89 @@ function ScoreCard() {
             <option value="1">需要额度</option>
           </select>
         </div>
+        <RubricGuide />
         <small>
-          请按 0 至 100 分逐项填写。只允许来源有效、证据自评 A 或 B、无需额度且总分达到 65
-          的草稿从此处带入。评分不会核实链接内容。
+          按 0–100 填写 8 项 V2 维度。核心门槛：需求 ≥60、账号匹配 ≥60、内容价值 ≥50、原创差异化
+          ≥50；且需来源有效、证据 A/B、无需额度、综合分 ≥60（C 级储备以上）。
         </small>
         <div className="dimensions">
-          {Object.entries(scores).map(([key, name]) => (
-            <label key={key}>
-              {name}
-              <input type="number" min="0" max="100" {...field(key)} />
+          {topicDimensions.map((d) => (
+            <label key={d.key} title={d.question}>
+              <span>
+                {d.label}
+                <small className="dim-meta">
+                  {d.weight}%{d.min != null ? ' · ≥' + d.min : ''}
+                </small>
+              </span>
+              <input type="number" min="0" max="100" {...field(d.key)} />
             </label>
           ))}
         </div>
-        <strong>
-          加权分 {result.score ?? '—'} · {result.label}
-        </strong>
+        <label>
+          评分依据 / 备注
+          <input
+            {...field('note')}
+            maxLength={500}
+            placeholder="可选，记录打分理由以便复盘校准"
+          />
+        </label>
+        <div className="score-result">
+          <strong>
+            V2 加权分 {result.score ?? '—'}
+            {result.grade ? ' · ' + result.grade + ' 级' : ''} · {result.label}
+          </strong>
+          {result.gateFailures.length > 0 && (
+            <small className="warn-text">
+              未过核心门槛：{result.gateFailures.join('、')}（即使总分高也需先处理）
+            </small>
+          )}
+        </div>
+        {open && candidates.length > 0 && (
+          <div className="catalog-bar">
+            <select
+              aria-label="关联已有候选选题"
+              value={targetTopic}
+              onChange={(e) => pickTopic(e.target.value)}
+            >
+              <option value="">选择已有候选选题保存评分…</option>
+              {candidates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="soft"
+              disabled={saving || !targetTopic || result.score == null}
+              onClick={saveExisting}
+            >
+              {saving ? '保存中…' : '保存评分快照'}
+            </button>
+          </div>
+        )}
         <div className="actions">
-          <button className="soft" onClick={() => set({})}>
+          <button
+            type="button"
+            className="soft"
+            onClick={() => {
+              set({})
+              pickTopic('')
+              clearSeed?.()
+            }}
+          >
             清空试评
           </button>
           <button
-            disabled={!row.title?.trim() || !result.eligible}
+            type="button"
+            disabled={!row.title.trim() || !result.eligible}
             onClick={() =>
               edit({
                 title: row.title,
                 budget: 0,
                 source: row.source_url,
-                evidence: [
-                  '手工试评 ' + result.score + ' 分',
-                  '证据等级 ' + row.grade,
-                  ...Object.entries(scores).map(([key, name]) => name + ' ' + row[key]),
-                ].join(' · '),
+                evidence: formatScoreSummary(result, row),
+                pendingScore: scorePayload,
               })
             }
           >
@@ -160,9 +351,124 @@ function ScoreCard() {
   )
 }
 
+export function TopicScorePanel({ topic }) {
+  const { s, refresh, notify } = useApp()
+  const latest = latestScoreFor(s, topic.id)
+  const [values, set] = useState(() =>
+    latest
+      ? {
+          ...Object.fromEntries(topicDimensions.map((d) => [d.key, String(latest[d.key])])),
+          grade: latest.evidence_grade || '',
+          quota: latest.needs_quota == null ? '' : String(Number(latest.needs_quota)),
+          note: latest.note || '',
+        }
+      : {},
+  )
+  const [saving, setSaving] = useState(false)
+  const field = (name) => ({
+    value: values[name] ?? '',
+    onChange: (e) => set({ ...values, [name]: e.target.value }),
+  })
+  const row = {
+    source_url: topic.source || '',
+    grade: values.grade || '',
+    needs_quota: values.quota === '' || values.quota == null ? null : Number(values.quota),
+    score_version: 2,
+  }
+  for (const d of topicDimensions) {
+    row[d.key] =
+      values[d.key] === '' || values[d.key] == null ? null : Number(values[d.key])
+  }
+  const result = evaluateCandidate(row)
+
+  async function save() {
+    if (result.score == null) return
+    setSaving(true)
+    try {
+      const res = await fetch(scope + '/api/topic-scores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic: topic.id,
+          ...Object.fromEntries(topicDimensions.map((d) => [d.key, row[d.key]])),
+          evidence_grade: row.grade || null,
+          needs_quota: row.needs_quota,
+          source_url: topic.source || '',
+          note: values.note || '',
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw Error(data.error)
+      await refresh(true)
+      notify('已保存选题评分快照（' + data.grade + ' 级 · ' + data.total + '）')
+    } catch (e) {
+      notify(e.message, true)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <details className="production-tools">
+      <summary>
+        V2 选题评分
+        {latest ? ' · ' + latest.grade + ' 级 ' + latest.total + ' 分' : ' · 未评分'}
+      </summary>
+      <div className="tool-fields">
+        <div className="catalog-bar">
+          <select {...field('grade')} aria-label="证据等级">
+            <option value="">证据等级</option>
+            {['A', 'B', 'C'].map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+          <select {...field('quota')} aria-label="消耗额度">
+            <option value="">消耗额度</option>
+            <option value="0">无需额度</option>
+            <option value="1">需要额度</option>
+          </select>
+        </div>
+        <div className="dimensions">
+          {topicDimensions.map((d) => (
+            <label key={d.key} title={d.question}>
+              <span>
+                {d.label}
+                <small className="dim-meta">
+                  {d.weight}%{d.min != null ? ' · ≥' + d.min : ''}
+                </small>
+              </span>
+              <input type="number" min="0" max="100" {...field(d.key)} />
+            </label>
+          ))}
+        </div>
+        <label>
+          评分备注
+          <input {...field('note')} maxLength={500} placeholder="可选，记录打分依据" />
+        </label>
+        <strong>
+          {result.score ?? '—'}
+          {result.grade ? ' · ' + result.grade + ' 级' : ''} · {result.label}
+        </strong>
+        <div className="actions">
+          <button
+            type="button"
+            className="soft"
+            disabled={saving || result.score == null}
+            onClick={save}
+          >
+            {saving ? '保存中…' : latest ? '更新评分快照' : '保存评分快照'}
+          </button>
+        </div>
+      </div>
+    </details>
+  )
+}
+
 export function Screening() {
   const { s, edit } = useApp()
   const [sample, select] = useState(false)
+  const [seed, setSeed] = useState(null)
+  const [cardOpen, setCardOpen] = useState(false)
   const examples = s.production?.examples || []
   const rows = rankedCandidates(
     sample ? examples.map((x) => ({ ...x, batch: '候选' })) : s.research || [],
@@ -170,12 +476,18 @@ export function Screening() {
 
   return (
     <details className="production-tools">
-      <summary>候选评分与证据核对</summary>
+      <summary>候选评分与证据核对（V2）</summary>
       <p className="helper">
-        八维分数按需求 20%、情绪、标题和价值各 15%、时效、覆盖和互动各 10%、差异化 5%
-        计算。优先复核条件为 80 分，储备为 65 分。没有重新采集热度，分数不代表涨粉概率。
+        V2 试行权重：需求 20%，账号匹配、情绪传播、内容价值、原创差异化各 15%，涨粉潜力
+        10%，时效趋势和互动潜力各 5%。核心门槛：需求 ≥60、账号匹配 ≥60、价值 ≥50、差异化
+        ≥50。分级：S（90+）优先制作，A（80+）进入候选，B（70+）优化复评，C（60+）选题储备，D（&lt;60）暂不投入。历史数据保留旧口径并提示补评。
       </p>
-      <ScoreCard />
+      <ScoreCard
+        seed={seed}
+        clearSeed={() => setSeed(null)}
+        open={cardOpen}
+        onToggle={setCardOpen}
+      />
       {!!examples.length && (
         <div className="catalog-bar">
           <select
@@ -189,36 +501,151 @@ export function Screening() {
         </div>
       )}
       {sample && !rows.length && <p>没有样例</p>}
-      {!sample && rows.length > 0 && <h4>历史候选 · 需重新核实</h4>}
+      {!sample && rows.length > 0 && <h4>历史候选 · 需按 V2 补评并核实</h4>}
       <div className="history-items">
-        {rows.map(({ row, score, flags, label, manual }, i) => (
+        {rows.map(({ row, score, grade, label, manual, legacy, eligible, flags }, i) => (
           <article className="screening" key={row.asset + '-' + row.position}>
-            <strong>{row.title}</strong>
+            <div className="screening-head">
+              <strong>{row.title}</strong>
+              <Badge tone={eligible ? 'green' : 'amber'}>
+                {manual ? '预置分' : legacy ? '旧口径' : 'V2'}
+                {grade ? ' · ' + grade : ''}
+              </Badge>
+            </div>
             <p>
-              {manual ? '原表预置分' : '加权分'} {score ?? '—'} · {label}
+              {manual ? '原表预置分' : legacy ? '历史加权分' : 'V2 加权分'} {score ?? '—'} ·{' '}
+              {label}
             </p>
             <small>
               {row.collected || '演示'} · 证据 {row.grade || '未知'}
             </small>
-            {!sample && flags.length === 0 && score >= 65 && i < 3 && (
+            <div className="actions">
               <button
+                type="button"
                 className="soft"
-                onClick={() =>
-                  edit({
-                    title: (row.title || '').slice(0, 90),
-                    budget: 0,
-                    source: row.source_url,
-                    asset: row.asset,
-                    evidence: row.collected + ' 历史评分 ' + score + '，使用前需重新核实热度和来源',
-                  })
-                }
+                onClick={() => {
+                  setSeed(row)
+                  setCardOpen(true)
+                }}
               >
-                引用待复核选题
+                按 V2 补评
               </button>
-            )}
+              {!sample && eligible && flags.length === 0 && i < 3 && (
+                <button
+                  type="button"
+                  className="soft"
+                  onClick={() =>
+                    edit({
+                      title: (row.title || '').slice(0, 90),
+                      budget: 0,
+                      source: row.source_url,
+                      asset: row.asset,
+                      evidence:
+                        (row.collected || '') +
+                        ' 评分 ' +
+                        score +
+                        '（' +
+                        grade +
+                        ' 级），使用前需重新核实热度和来源',
+                    })
+                  }
+                >
+                  引用待复核选题
+                </button>
+              )}
+            </div>
           </article>
         ))}
       </div>
+    </details>
+  )
+}
+
+export function DeliveryCheck({ version, openCount = 0 }) {
+  const { s } = useApp()
+  const result = evaluateDelivery({ version, openCount, options: s.options })
+  return (
+    <details className="production-tools">
+      <summary>
+        成片交付评分 · {result.score} 分（{result.grade} 级 · {result.action}）
+      </summary>
+      <div className="score-dims">
+        {result.dims.map((d) => (
+          <span key={d.key}>
+            {d.label}（{d.weight}%）<b>{d.score}</b>
+          </span>
+        ))}
+      </div>
+      {result.blockers.length > 0 && (
+        <p className="helper">待处理：{result.blockers.join(' · ')}</p>
+      )}
+      <small>基于分辨率、帧率、音轨、字幕及审片意见数的客观检查，不替代人工审片与发布授权。</small>
+    </details>
+  )
+}
+
+export function CalibrationPanel() {
+  const { s } = useApp()
+  const report = buildCalibration({
+    topics: s.topics,
+    episodes: s.episodes,
+    topicScores: s.topicScores || [],
+    metrics: s.metrics,
+  })
+  return (
+    <details className="production-tools">
+      <summary>
+        评分校准回测 · 已评 {report.scoredTopics} 个选题 · 同窗匹配 {report.matchedWorks} 条作品
+      </summary>
+      <p className="helper">
+        仅统计当前账号已保存 V2 评分快照且已记录复盘数据的作品。各观察窗口独立对比，样本不足时保留试行权重。
+      </p>
+      {!report.windows.length ? (
+        <small>
+          暂无可回测数据。先为候选选题保存 V2 评分，并在作品发布后按相同观察窗口记录播放与新增关注。
+        </small>
+      ) : (
+        <div className="calibration-list">
+          {report.windows.map((w) => (
+            <div className="calibration-window" key={w.window}>
+              <div className="screening-head">
+                <strong>窗口 {w.window}</strong>
+                <Badge tone={w.sufficient ? 'green' : 'amber'}>
+                  {w.sufficient ? '可参考' : '样本不足'} · {w.sampleCount}/{w.minSamples}
+                </Badge>
+              </div>
+              <div className="score-dims">
+                <span>
+                  S/A 高分（{w.highTier.count} 条）均播{' '}
+                  <b>{w.highTier.avgPlays ?? '—'}</b> · 完播{' '}
+                  <b>{w.highTier.avgFinish != null ? w.highTier.avgFinish + '%' : '—'}</b> · 千播涨粉{' '}
+                  <b>{w.highTier.avgPer1k ?? '—'}</b>
+                </span>
+                <span>
+                  B/C/D（{w.restTier.count} 条）均播 <b>{w.restTier.avgPlays ?? '—'}</b> · 完播{' '}
+                  <b>{w.restTier.avgFinish != null ? w.restTier.avgFinish + '%' : '—'}</b> · 千播涨粉{' '}
+                  <b>{w.restTier.avgPer1k ?? '—'}</b>
+                </span>
+              </div>
+              {w.highPlayLowFollow.length > 0 && (
+                <small>
+                  高播放低涨粉：{w.highPlayLowFollow.map((x) => x.title).join('、')}
+                </small>
+              )}
+              {w.sufficient && w.correlations.length > 0 && (
+                <div className="corr-grid">
+                  {w.correlations.map((c) => (
+                    <span key={c.key}>
+                      {c.label}：播放 {c.plays ?? '—'} / 完播 {c.finish ?? '—'} / 涨粉{' '}
+                      {c.per1k ?? '—'}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </details>
   )
 }

@@ -1,24 +1,19 @@
 import React, { useState } from 'react'
 import { useApp } from './ui'
+import { legacyLabels, v2Labels } from '../../modules/topics/preflight.mjs'
 import './catalog.css'
 
-export const scores = {
-  demand: '需求',
-  emotion: '情绪',
-  headline: '标题',
-  value: '价值',
-  timeliness: '时效',
-  coverage: '覆盖',
-  interaction: '互动',
-  differentiation: '差异化',
-}
+export const scores = v2Labels
+export const legacyScores = legacyLabels
 function evidence(r) {
   if (r.batch === '候选')
     return [
       r.grade && '证据等级 ' + r.grade,
       r.format && '形式 ' + r.format,
       r.needs_quota == null ? '' : r.needs_quota ? '需要额度' : '无需额度',
-      ...Object.entries(scores).map(([key, name]) => (r[key] == null ? '' : name + ' ' + r[key])),
+      ...Object.entries(legacyScores).map(([key, name]) =>
+        r[key] == null ? '' : name + ' ' + r[key],
+      ),
     ]
       .filter(Boolean)
       .join(' · ')

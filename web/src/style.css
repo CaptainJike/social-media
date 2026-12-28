@@ -486,6 +486,7 @@ main {
   color: #68758b;
   line-height: 1.6;
   gap: 9px;
+  flex-wrap: wrap;
 }
 .topicmeta i,
 .herodesc i {

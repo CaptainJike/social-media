@@ -1,5 +1,5 @@
 import { Douyin } from './douyin'
-import { ScriptCheck } from './production'
+import { ScriptCheck, DeliveryCheck } from './production'
 import { Footage } from './footage'
 import { Composer } from './composer'
 import { scope } from './scope'
@@ -281,6 +281,7 @@ function Player({ v, list }) {
               { vertical: 9 / 16, horizontal: 16 / 9, square: 1 }[s.options.ratio],
           ) > 0.01 && <p className="warn">此工程的画幅与账号默认设置不同，请核对交付要求。</p>}
         {format === 'mp4' && <Footage key={v.url} source={v} player={video} />}
+        <DeliveryCheck key={'delivery-' + v.key} version={v} openCount={open.length} />
         {!!cues.length && (
           <ScriptCheck key={v.key} initial={cues.map((x) => x.text).join('\n')} name={v.title} />
         )}

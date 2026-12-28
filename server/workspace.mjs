@@ -10,6 +10,7 @@ import {
   updateConnection,
 } from '../integrations/manage.mjs'
 import { production, recordSession } from '../modules/analytics/sessions.mjs'
+import { listTopicScores, saveTopicScore } from '../storage/scores.mjs'
 import { analyze } from '../modules/editor/inspection.mjs'
 import { assetVideo } from './asset-video.mjs'
 import { upload } from '../storage/assets.mjs'
@@ -198,6 +199,7 @@ export function server(
           '/api/overlay',
           '/api/inspect',
           '/api/session',
+          '/api/topic-scores',
           '/api/splice',
           '/api/board',
           '/api/assemble',
@@ -228,6 +230,7 @@ export function server(
         }
         if (path === '/api/reveal-edit') return json(await revealEdit(db.db, dir, action))
         if (path === '/api/session') return json(recordSession(db.db, action))
+        if (path === '/api/topic-scores') return json(saveTopicScore(db.db, action), 201)
         if (path === '/api/install') return json(await install(action.part))
         if (path === '/api/settings') return json(savePreferences(db.db, account, action))
         if (path === '/api/concat-route' && returns) return json(setDestination(db.db, action))
@@ -354,6 +357,7 @@ export function server(
           account,
           profile: profile(),
           production: production(db.db),
+          topicScores: listTopicScores(db.db),
           research: db.db
             .prepare(
               "SELECT * FROM research_items ORDER BY collected DESC, (batch='候选') DESC, batch, position",

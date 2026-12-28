@@ -179,3 +179,72 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   }
   assert.deepEqual(errors, [])
 })
+
+test('browser: V2 scoring gates, rubric, snapshot persistence and calibration panels fit narrow screens', async (t) => {
+  const { url, read } = await fixture(t)
+  const browser = await chromium.launch({ channel: 'chrome', headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 1280, height: 844 } })
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.setDefaultTimeout(8000)
+
+  const checkWidth = async (label) => {
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      const ok = await page.evaluate(() => {
+        const d = document.querySelector('dialog[open]')
+        const pageFits = document.documentElement.scrollWidth <= innerWidth
+        const dialogFits = !d || d.scrollWidth <= d.clientWidth + 1
+        return { pageFits, dialogFits }
+      })
+      assert.deepEqual(ok, { pageFits: true, dialogFits: true }, label + ' at ' + width)
+    }
+  }
+
+  await page.goto(url + '/#topics')
+  await page.getByText('候选评分与证据核对（V2）', { exact: true }).click()
+  await page.getByText('试评新选题（V2）', { exact: true }).click()
+  await page.getByText('查看各维度评分标准（V2 试行）', { exact: true }).click()
+
+  const card = page.locator('.scorecard')
+  await card.getByLabel('选题名称').fill('门槛拦截测试')
+  await card.getByLabel('原始链接或台账编号').fill('https://example.org/v2')
+  await card.getByLabel('证据等级').selectOption('A')
+  await card.getByLabel('消耗额度').selectOption('0')
+  const dims = ['用户需求', '账号匹配', '情绪传播', '内容价值', '原创差异化', '涨粉潜力', '时效趋势', '互动潜力']
+  for (const name of dims) {
+    await card.locator('label').filter({ hasText: name }).locator('input').fill(name === '用户需求' ? '0' : '100')
+  }
+  await page.getByText(/未过核心门槛：需求不足/).waitFor()
+  assert(await card.getByRole('button', { name: '用试评结果新建选题' }).isDisabled())
+  await checkWidth('topics scorecard')
+
+  await card.locator('label').filter({ hasText: '用户需求' }).locator('input').fill('88')
+  await card.getByText(/S 级 · 优先制作/).waitFor()
+  await card.getByRole('button', { name: '用试评结果新建选题' }).click()
+  await page.locator('dialog').getByRole('button', { name: '保存选题' }).click()
+  await page.getByText('S · 97.6', { exact: true }).first().waitFor()
+  assert.equal((await read()).topicScores.length, 1)
+  assert.equal((await read()).topicScores[0].total, 97.6)
+
+  // Reload and verify snapshot persists and topic modal score panel fits narrow screens
+  await page.reload()
+  await page.getByText('S · 97.6', { exact: true }).first().waitFor()
+  await page.getByRole('button', { name: '选这条' }).first().click()
+  await page.locator('dialog').getByText(/V2 选题评分 · S 级 97.6 分/).click()
+  await checkWidth('topic score modal')
+  await page.locator('dialog').getByRole('button', { name: '关闭' }).click()
+
+  // Review delivery score check
+  await page.goto(url + '/#review')
+  await page.getByText(/成片交付评分/).first().click()
+  await checkWidth('review delivery check')
+
+  // Report calibration panel
+  await page.goto(url + '/#report')
+  await page.getByText(/评分校准回测/).first().click()
+  await checkWidth('report calibration panel')
+
+  assert.deepEqual(errors, [])
+})

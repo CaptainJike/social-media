@@ -32,6 +32,7 @@ export function openDatabase(dir) {
       '008-storyboards.sql',
       '009-returns.sql',
       '010-douyin.sql',
+      '011-scoring.sql',
     ]
     transaction(db, () => {
       const current = db.prepare('PRAGMA user_version').get().user_version

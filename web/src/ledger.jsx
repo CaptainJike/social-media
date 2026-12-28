@@ -1,4 +1,4 @@
-import { ImportedTiming } from './production'
+import { ImportedTiming, CalibrationPanel } from './production'
 import { ImportedRecords } from './catalog'
 import React, { useState } from 'react'
 import { Plus, ArrowUpRight, ReceiptText, Wallet, Clock3 } from 'lucide-react'
@@ -68,6 +68,7 @@ export function Ledger({ id, report = false }) {
         </div>
       )}
       {!e && !report && <ImportedTiming />}
+      {!e && report && <CalibrationPanel />}
       {!e && <ImportedRecords report={report} />}
       <div className="panel table">
         {rows.length ? (
