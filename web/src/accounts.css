@@ -57,8 +57,8 @@
 }
 .account-tag {
   max-width: 130px;
-  color: #2658c2;
-  background: #e6eeff;
+  color: var(--blue);
+  background: var(--soft);
   font-size: 13px;
   padding: 4px 9px;
   border-radius: 7px;
@@ -129,7 +129,7 @@
 .integration .enabled,
 .integration [role='status'],
 .account-rules [role='status'] {
-  color: #097356;
+  color: var(--mint);
 }
 .integration [role='alert'],
 .integration [role='status'] {

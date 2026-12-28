@@ -69,6 +69,7 @@ storage/assets.mjs
 storage/database.mjs
 storage/drafts.py
 storage/import-draft.mjs
+storage/knowledge.mjs
 storage/migrations/001-studio.sql
 storage/migrations/002-profile.sql
 storage/migrations/003-library.sql
@@ -81,6 +82,7 @@ storage/migrations/009-returns.sql
 storage/migrations/010-douyin.sql
 storage/migrations/011-scoring.sql
 storage/migrations/012-score-evidence.sql
+storage/migrations/013-knowledge.sql
 storage/returns.mjs
 storage/scores.mjs
 storage/storyboards.mjs
@@ -97,6 +99,7 @@ tests/hailuo.test.mjs
 tests/independent.test.mjs
 tests/intake.test.mjs
 tests/intake_fixture.py
+tests/knowledge.test.mjs
 tests/media-parser.test.mjs
 tests/media_worker_test.py
 tests/migration.test.mjs
@@ -186,8 +189,12 @@ web/src/controls.css
 web/src/douyin.css
 web/src/douyin.jsx
 web/src/footage.jsx
+web/src/galaxy.jsx
+web/src/knowledge.css
+web/src/knowledge.jsx
 web/src/ledger.jsx
 web/src/main.jsx
+web/src/overview.jsx
 web/src/production.css
 web/src/production.jsx
 web/src/projects.jsx
@@ -200,6 +207,7 @@ web/src/storyboard.css
 web/src/storyboard.jsx
 web/src/style.css
 web/src/subtitle-editor.jsx
+web/src/theme.css
 web/src/topics.jsx
 web/src/ui.jsx
 启动工作台.command

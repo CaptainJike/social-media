@@ -611,6 +611,18 @@ test('browser: a script becomes ordered, editable shots and a reviewable movie w
   assert.equal(state.captionVersions[0].episodeId, state.episodes[0].id)
   assert.equal(state.captionVersions[0].frames, 30)
   assert.equal(state.reviews[0].result, '通过')
+  const { nodes, edges } = await get(base + 'api/knowledge')
+  const episode = state.episodes[0].id
+  const board = 'board:' + episode
+  assert(edges.some(([a, b]) => a === 'project:' + episode && b === board))
+  assert.deepEqual(
+    edges.filter(([a]) => a === board).map(([, b, label]) => [b, label]),
+    [
+      ['asset:' + state.assets[0].id, '第 1 镜'],
+      ['asset:' + state.assets[0].id, '第 2 镜'],
+    ],
+  )
+  assert.match(nodes.find((n) => n.key === 'version:' + state.captionVersions[0].key).body, /通过/)
   assert.deepEqual(external, [])
   assert.deepEqual(errors, [])
 })

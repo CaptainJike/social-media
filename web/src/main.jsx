@@ -21,6 +21,11 @@ import {
   CircleCheck,
   AlertCircle,
   CalendarDays,
+  Orbit,
+  BookOpen,
+  Moon,
+  Sun,
+  Monitor,
 } from 'lucide-react'
 import {
   IconButton,
@@ -38,13 +43,17 @@ import { Review } from './review'
 import { CaptionStudio } from './captions'
 import { SubtitleEditor } from './subtitle-editor'
 import { Ledger } from './ledger'
+import { Knowledge } from './knowledge'
 import './style.css'
 import './controls.css'
+import './theme.css'
 
 const pages = [
   ['home', LayoutDashboard, '今日工作台'],
   ['topics', Lightbulb, '选题池'],
   ['breakdowns', AudioLines, '爆款拆解'],
+  ['knowledge', BookOpen, '知识库'],
+  ['atlas', Orbit, '创作星图'],
   ['projects', Clapperboard, '制作项目'],
   ['captions', Captions, '视频增强与字幕'],
   ['review', MonitorPlay, '审片室'],
@@ -53,6 +62,39 @@ const pages = [
   ['report', ChartNoAxesCombined, '发布复盘'],
 ]
 const route = () => location.hash.slice(1).split('/')
+const themeKey = 'studio:theme:' + scope
+const themes = { dark: [Moon, '夜间'], light: [Sun, '日间'], auto: [Monitor, '跟随系统'] }
+function Theme() {
+  const { notify } = React.useContext(AppContext)
+  const [theme, set] = useState(() => {
+    try {
+      const value = localStorage.getItem(themeKey)
+      if (Object.hasOwn(themes, value)) return value
+    } catch {}
+    return 'dark'
+  })
+  React.useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme
+  }, [theme])
+  const [Icon, label] = themes[theme]
+  const next = { dark: 'light', light: 'auto', auto: 'dark' }[theme]
+  return (
+    <IconButton
+      className="refresh"
+      label={label + ' · 切换至' + themes[next][1]}
+      onClick={() => {
+        set(next)
+        try {
+          localStorage.setItem(themeKey, next)
+        } catch {
+          notify('浏览器未允许保存主题，本页仍可切换', true)
+        }
+      }}
+    >
+      <Icon />
+    </IconButton>
+  )
+}
 function App() {
   const [[page, id, draft, reviewId], navigate] = useState(route)
   const [s, update] = useState(null),
@@ -181,7 +223,9 @@ function App() {
   })
   const views = {
     home: <Home />,
-    topics: <Topics />,
+    topics: <Topics key={id} id={id} />,
+    knowledge: <Knowledge id={id} action={draft} />,
+    atlas: <Knowledge atlas id={id} action={draft} />,
     breakdowns: <Breakdowns id={id} />,
     projects: draft === 'board' ? <Storyboard key={id} id={id} /> : <Projects id={id} />,
     captions: <CaptionStudio episodeId={id} />,
@@ -280,6 +324,7 @@ function App() {
                       : '服务离线'}
                 </div>
               )}
+              <Theme />
               <IconButton
                 label="同步本地项目"
                 className="refresh"

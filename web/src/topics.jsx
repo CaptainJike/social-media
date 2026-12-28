@@ -2,6 +2,7 @@ import { Screening, ScriptCheck, TopicScorePanel, latestScoreFor } from './produ
 import { scope } from './scope'
 import { collectionIssue } from '../../modules/topics/preflight.mjs'
 import { Research } from './research'
+import { Overview } from './overview'
 import React, { useState } from 'react'
 import {
   ArrowUpRight,
@@ -56,6 +57,7 @@ export function Editor({ topic: t = {}, close }) {
               createProject,
               pendingScore: t.pendingScore,
               research: t.research,
+              knowledge: t.knowledge,
             },
             createProject ? '选题已保存，已创建制作项目' : '选题已保存',
           )
@@ -150,11 +152,11 @@ export function Editor({ topic: t = {}, close }) {
     </Modal>
   )
 }
-export function Topics({ home = false }) {
+export function Topics({ home = false, id }) {
   const { s, run, edit, busy } = useApp()
   const [scan, showScan] = useState(false)
-  const [status, tab] = useState('候选'),
-    [chosen, view] = useState(null)
+  const [status, tab] = useState(s.topics.find((x) => x.id === id)?.status || '候选'),
+    [chosen, view] = useState(id || null)
   const topics = s.topics.filter((t) => t.status === status)
   const t = s.topics.find((t) => t.id === chosen)
   async function act(type, id) {
@@ -214,7 +216,13 @@ export function Topics({ home = false }) {
                     {scored && (
                       <>
                         {' '}
-                        <Badge tone={scored.eligible && !collectionIssue(scored.collected) ? 'green' : 'amber'}>
+                        <Badge
+                          tone={
+                            scored.eligible && !collectionIssue(scored.collected)
+                              ? 'green'
+                              : 'amber'
+                          }
+                        >
                           {scored.grade} · {scored.total}
                           {collectionIssue(scored.collected) && ' · 时效待核'}
                         </Badge>
@@ -255,7 +263,13 @@ export function Topics({ home = false }) {
         </p>
       )}
       {t && (
-        <Modal title="选题详情" close={() => view(null)}>
+        <Modal
+          title="选题详情"
+          close={() => {
+            view(null)
+            if (id) location.hash = 'topics'
+          }}
+        >
           <h3>{t.title}</h3>
           <Brief t={t} />
           {t.status === '候选' ? (
@@ -401,6 +415,14 @@ export function Pipeline() {
   )
 }
 export function Home() {
+  return (
+    <>
+      <Overview />
+      <Dashboard />
+    </>
+  )
+}
+function Dashboard() {
   const { s } = useApp()
   if (isFirstProject(s))
     return (

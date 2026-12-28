@@ -35,9 +35,9 @@
 .caption-drop {
   width: 100%;
   min-height: 196px;
-  border: 1.5px dashed #abbeed;
+  border: 1.5px dashed var(--frame);
   border-radius: 14px;
-  background: #f6f9ff;
+  background: var(--subtle);
   color: var(--blue);
   display: flex;
   flex-direction: column;
@@ -61,7 +61,7 @@
 }
 button.caption-drop:hover,
 .caption-drop.hover {
-  background: #edf4ff;
+  background: var(--soft);
   border-color: #5385f5;
 }
 .caption-drop progress {
@@ -212,7 +212,7 @@ button.caption-drop:hover,
 .caption-import .studio-presets {
   display: inline-flex;
   gap: 3px;
-  background: #eef2f8;
+  background: var(--subtle);
   border-radius: 11px;
   padding: 4px;
   flex-wrap: wrap;
@@ -228,7 +228,7 @@ button.caption-drop:hover,
   border-radius: 8px;
 }
 .studio-presets button[aria-pressed='true'] {
-  background: white;
+  background: var(--surface);
   box-shadow: 0 1px 4px #1c336d20;
   color: var(--blue);
   font-weight: 650;
@@ -246,7 +246,7 @@ button.caption-drop:hover,
   font-size: 13px;
 }
 .source-format span {
-  color: #905508;
+  color: var(--gold);
 }
 .source-format .link {
   padding: 3px 0;

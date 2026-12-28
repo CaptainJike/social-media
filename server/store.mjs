@@ -6,6 +6,7 @@ import {
   saveTopicScore,
 } from '../storage/scores.mjs'
 import { change } from '../modules/topics/commands.mjs'
+import { graph } from '../storage/knowledge.mjs'
 
 export function store(dir) {
   const db = openDatabase(dir)
@@ -38,6 +39,14 @@ export function store(dir) {
         }
         next.revision++
         persistState(db, next, previous)
+        if (action.type === 'topic' && !action.id && action.knowledge != null) {
+          if (!graph(db, library, previous).nodes.some((n) => n.key === action.knowledge))
+            throw Object.assign(Error('知识来源不存在，请重新选择'), { status: 400 })
+          db.prepare('INSERT INTO topic_origins VALUES (?,?)').run(
+            next.topics[0].id,
+            action.knowledge,
+          )
+        }
         // Save the trial and bind the production decision in the same transaction.
         if (action.type === 'topic' && !action.id && action.pendingScore) {
           const topic = next.topics[0]

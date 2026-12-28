@@ -200,8 +200,16 @@ export function Modal({ title, close, children, wide }) {
     </dialog>
   )
 }
-export function Field({ label, name, value, options, multi = false, ...props }) {
-  const opts = { name, defaultValue: value ?? '', ...props }
+export function Field({
+  label,
+  name,
+  value,
+  options,
+  multi = false,
+  controlled = false,
+  ...props
+}) {
+  const opts = { name, [controlled ? 'value' : 'defaultValue']: value ?? '', ...props }
   return (
     <label className="field">
       <span>{label}</span>

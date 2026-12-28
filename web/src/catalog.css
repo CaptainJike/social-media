@@ -27,8 +27,8 @@
   height: 38px;
   display: grid;
   place-items: center;
-  color: #4564be;
-  background: #edf2ff;
+  color: var(--blue);
+  background: var(--soft);
   border-radius: 11px;
 }
 @media (max-width: 1040px) {
@@ -101,7 +101,7 @@
   margin: 16px 0;
 }
 .catalog-numbers div {
-  background: #f4f7fe;
+  background: var(--subtle);
   padding: 12px 14px;
   border-radius: 10px;
 }

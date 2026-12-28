@@ -25,6 +25,7 @@ import { render } from './render.mjs'
 import { saveBoard } from '../storage/storyboards.mjs'
 import { boardView, buildEdit, localEditors, revealEdit } from './storyboard.mjs'
 import { store } from './store.mjs'
+import { graph, saveKnowledge } from '../storage/knowledge.mjs'
 import { captions } from './captions.mjs'
 import { mediaParser, savedMedia } from '../modules/extraction/media-parser.mjs'
 import { breakdowns } from '../modules/extraction/breakdowns.mjs'
@@ -150,6 +151,10 @@ export function server(
       )
         return json({ error: '仅允许本机同源访问' }, 403)
       const path = req.url.split('?')[0]
+      if (path === '/api/knowledge' && req.method === 'GET') {
+        lib = loadLibrary(root, dir, db.db, account)
+        return json(graph(db.db, lib, db.read(), settings().options.currency))
+      }
       const marks = path.match(/^\/api\/assets\/([\w-]+)\/markers$/)
       if (marks && req.method === 'GET') {
         const rows = db.db
@@ -195,6 +200,7 @@ export function server(
           '/api/concat-route',
           '/api/profile',
           '/api/action',
+          '/api/knowledge',
           '/api/render',
           '/api/overlay',
           '/api/inspect',
@@ -263,6 +269,7 @@ export function server(
           return json(result, result.duplicate ? 200 : 201)
         }
         lib = loadLibrary(root, dir, db.db, account)
+        if (path === '/api/knowledge') return json(saveKnowledge(db.db, lib, action))
         if (path === '/api/board') return json(saveBoard(db.db, lib, action))
         if (
           ['/api/render', '/api/overlay', '/api/inspect', '/api/splice', '/api/assemble'].includes(

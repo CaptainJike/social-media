@@ -2,15 +2,15 @@
   min-width: 0;
   margin: 14px 0;
   padding: 12px 15px;
-  background: #f5f8ff;
-  border: 1px solid #dfe7f7;
+  background: var(--subtle);
+  border: 1px solid var(--edge);
   border-radius: 12px;
   overflow-wrap: anywhere;
 }
 .production-tools summary {
   cursor: pointer;
   font-weight: 600;
-  color: #28478d;
+  color: var(--blue);
   line-height: 1.6;
 }
 .production-tools .actions {
@@ -50,7 +50,7 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
 }
 .production-tools .scorecard {
-  background: white;
+  background: var(--surface);
   border: 1px solid var(--edge);
   padding: 12px;
   border-radius: 10px;
@@ -97,7 +97,7 @@
   margin-left: 3px;
 }
 .production-tools .rubric-guide {
-  background: #f5f8ff;
+  background: var(--subtle);
   border: 1px solid var(--edge);
   border-radius: var(--control-radius);
   padding: 8px 10px;
@@ -116,7 +116,7 @@
   line-height: 1.55;
 }
 .production-tools .warn-text {
-  color: #a64b00;
+  color: var(--gold);
 }
 .production-tools .calibration-list {
   display: grid;

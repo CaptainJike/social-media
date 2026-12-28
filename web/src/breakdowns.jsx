@@ -269,6 +269,14 @@ function Result({ item, onSave }) {
           )}
         </div>
         <h2>{title}</h2>
+        <div className="ref-row">
+          <a className="btn soft" href={'#knowledge/ref:' + id + '/video'}>
+            爆款视频蒸馏
+          </a>
+          <a className="btn soft" href={'#knowledge/ref:' + id + '/author'}>
+            博主蒸馏
+          </a>
+        </div>
         {body_text && (
           <details className="ref-body">
             <summary>

@@ -147,9 +147,19 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   const m = (await read()).metrics[0]
   assert.equal(m.retention, null)
   assert.equal(m.followers, 0)
+  const graph = await read('/api/knowledge')
+  assert(graph.nodes.some((n) => n.kind === '费用台账' && n.body.includes('2.50 CNY')))
+  assert(graph.edges.some(([a, b]) => a === 'project:' + m.episode && b === 'metric:' + m.id))
+  const note = (await read()).notes[0]
+  assert(graph.edges.some(([a, b]) => a === 'version:' + note.version && b === 'note:' + note.id))
+  assert.match(
+    graph.nodes.find((n) => n.key === 'metric:' + m.id).body,
+    /完播率 — · 作品新增关注 0/,
+  )
   // Exercise new navigation entries too. Wait for the active page instead of a timer.
   const routes = await page.locator('nav a').evaluateAll((links) => links.map((a) => a.hash))
-  assert(routes.length >= 9)
+  assert(routes.includes('#atlas') && routes.includes('#knowledge'))
+  assert(routes.length >= 11)
   for (const hash of routes) {
     await page.goto(url + '/' + hash)
     await page
