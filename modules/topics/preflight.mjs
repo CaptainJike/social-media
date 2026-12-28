@@ -163,13 +163,21 @@ export function isValidSource(url) {
   return false
 }
 
-function isStaleDate(collected, now, maxAgeDays) {
-  if (!collected || !isValidCalendarDate(collected) || !maxAgeDays) return false
-  const [y, mo, d] = collected.split('-').map(Number)
-  const then = Date.UTC(y, mo - 1, d)
-  const ref = now instanceof Date ? now.getTime() : Date.parse(now)
-  if (!Number.isFinite(ref)) return false
-  return (ref - then) / 86400000 > maxAgeDays
+// Collection dates are local calendar days, independent of clock time and DST.
+export function localDay(now = new Date()) {
+  const date = new Date(now)
+  if (!Number.isFinite(date.getTime())) return ''
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+
+export function collectionIssue(collected, now = new Date(), maxAgeDays = 14) {
+  if (!collected) return '需补采集日期'
+  if (typeof collected !== 'string' || !isValidCalendarDate(collected)) return '采集日期无效'
+  const today = localDay(now)
+  if (!today || collected > today) return '采集日期不能晚于今天'
+  if ((Date.parse(today) - Date.parse(collected)) / 86400000 > maxAgeDays)
+    return '时效已过期，需重新采集'
+  return null
 }
 
 export function evaluateCandidate(row, { now = new Date(), maxAgeDays = 14 } = {}) {
@@ -197,7 +205,8 @@ export function evaluateCandidate(row, { now = new Date(), maxAgeDays = 14 } = {
   if (row.needs_quota == null) flags.push('额度未知')
   else if (row.needs_quota && !row.quota_approved) flags.push('需确认额度')
   if (row.format === 'A' && !row.material_ready) flags.push('素材待核实')
-  if (isStaleDate(row.collected, now, maxAgeDays)) flags.push('时效已过期，需重新采集')
+  const issue = collectionIssue(row.collected, now, maxAgeDays)
+  if (issue) flags.push(issue)
   if (manual) flags.push('原表预置分，需按 V2 重评')
   else if (isLegacy) flags.push('旧口径，缺账号匹配与涨粉分')
   if (score == null) flags.push('评分不完整')
@@ -412,6 +421,7 @@ export function evaluateScript({
 // Objective final-cut readiness check. Separate from human approval & publishing authorization.
 export function evaluateDelivery({ version, openCount = 0, motion = null, options = defaults() }) {
   const blockers = []
+  const warnings = []
   const expectedRatio =
     options.ratio && options.ratio !== 'source'
       ? { vertical: 9 / 16, horizontal: 16 / 9, square: 1 }[options.ratio]
@@ -433,7 +443,7 @@ export function evaluateDelivery({ version, openCount = 0, motion = null, option
       Math.abs(version.width / version.height - expectedRatio) > 0.01
     ) {
       video -= 15
-      blockers.push('画幅与账号默认设置不一致')
+      warnings.push('画幅与账号默认设置不一致')
     } else if (version.fps > 0) {
       video += 10
     }
@@ -448,7 +458,10 @@ export function evaluateDelivery({ version, openCount = 0, motion = null, option
   else blockers.push('时长异常')
   if (version?.audio === true) audio += 50
   else if (version?.audio === false) blockers.push('成片无音轨')
-  else audio += 20 // unknown
+  else {
+    audio += 20
+    blockers.push('音轨待核实')
+  }
 
   // 3. Captions (25%)
   const hasCues = Boolean(version?.cues && version.cues.trim())
@@ -461,22 +474,23 @@ export function evaluateDelivery({ version, openCount = 0, motion = null, option
   if (motion && motion.stillPercent != null) {
     if (options.stillHigh && motion.stillPercent >= options.stillHigh) {
       review -= 30
-      blockers.push('静止画面占比偏高（' + motion.stillPercent + '%）')
+      warnings.push('静止画面占比偏高（' + motion.stillPercent + '%）')
     } else if (options.stillWarn && motion.stillPercent >= options.stillWarn) {
       review -= 12
+      warnings.push('请复核静止画面占比（' + motion.stillPercent + '%）')
     }
   }
   review = Math.max(0, Math.min(100, review))
 
   const score = Math.round((video * 30 + audio * 20 + captions * 25 + review * 25) / 10) / 10
-  const { grade, action } = gradeFor(score)
-  const ready = openCount === 0 && version?.duration > 0 && version?.audio !== false
+  const ready = blockers.length === 0
   return {
     score,
-    grade,
-    action: ready ? action : '待处理问题',
+    grade: gradeFor(score).grade,
+    action: !ready ? '待处理问题' : warnings.length ? '建议复核' : '可提交审片',
     ready,
     blockers,
+    warnings,
     dims: [
       { key: 'video', label: '画面规格', weight: 30, score: video },
       { key: 'audio', label: '音轨时长', weight: 20, score: audio },

@@ -5,6 +5,7 @@ import {
   evaluateCandidate,
   evaluateDelivery,
   evaluateScript,
+  localDay,
   preflight,
   rankedCandidates,
   topicDimensions,
@@ -14,6 +15,13 @@ import './production.css'
 
 export function latestScoreFor(s, topicId) {
   return (s.topicScores || []).find((x) => x.topic === topicId) || null
+}
+
+function topicResearch(s, topic) {
+  if (!topic?.researchAsset) return null
+  return s.research.find(
+    (r) => r.asset === topic.researchAsset && r.position === topic.researchPosition,
+  )
 }
 
 function formatScoreSummary(result, row) {
@@ -31,7 +39,12 @@ function buildInitialValues(row) {
   const next = {
     title: (row.title || '').slice(0, 90),
     source_url: row.source_url || '',
-    grade: row.grade || '',
+    grade: (row.version === 'v2' ? row.evidence_grade : row.grade) || '',
+    format: row.format || '',
+    material_ready: row.material_ready ? '1' : '0',
+    quota_approved: row.quota_approved ? '1' : '0',
+    banned: Boolean(row.banned),
+    note: row.note || '',
     quota: row.needs_quota == null ? '' : String(Number(Boolean(row.needs_quota))),
     collected: row.collected || '',
   }
@@ -39,6 +52,95 @@ function buildInitialValues(row) {
     if (row[d.key] != null) next[d.key] = String(row[d.key])
   }
   return next
+}
+
+function scoreForm(values, set, previous) {
+  const field = (name) => ({
+    value: values[name] ?? '',
+    onChange: (e) => {
+      const reset = ['source_url', 'collected'].includes(name)
+        ? { material_ready: '0', quota_approved: '0' }
+        : {}
+      set({ ...values, ...reset, [name]: e.target.value })
+    },
+  })
+  const row = {
+    title: values.title || '',
+    source_url: values.source_url?.trim() || '',
+    grade: values.grade || '',
+    collected: values.collected || null,
+    format: previous?.format === 'A' ? 'A' : values.format || null,
+    material_ready: values.material_ready === '1',
+    banned: Boolean(values.banned || previous?.banned),
+    needs_quota: previous?.needs_quota ? 1 : values.quota ? Number(values.quota) : null,
+    quota_approved: values.quota_approved === '1',
+    score_version: 2,
+  }
+  for (const d of topicDimensions) {
+    row[d.key] = values[d.key] ? Number(values[d.key]) : null
+  }
+  const { title, grade, ...inputs } = row
+  return {
+    field,
+    row,
+    result: evaluateCandidate(row),
+    scorePayload: { ...inputs, evidence_grade: grade || null, note: values.note || '' },
+  }
+}
+
+function EvidenceFields({ field, row, quotaRequired }) {
+  return (
+    <>
+      <label>
+        原始链接或台账编号
+        <input
+          {...field('source_url')}
+          placeholder="https://… 或 ledger:YYYY-MM-DD"
+          maxLength={900}
+        />
+      </label>
+      <label>
+        采集日期（14 天内有效）
+        <input type="date" {...field('collected')} max={localDay()} />
+      </label>
+      <div className="catalog-bar">
+        <select {...field('grade')} aria-label="证据等级">
+          <option value="">证据等级</option>
+          {['A', 'B', 'C'].map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+        <select
+          {...field('quota')}
+          value={row.needs_quota ?? ''}
+          disabled={quotaRequired}
+          aria-label="消耗额度"
+        >
+          <option value="">消耗额度</option>
+          <option value="0">无需额度</option>
+          <option value="1">需要额度</option>
+        </select>
+      </div>
+      {row.format === 'A' && (
+        <label>
+          A 类素材核实
+          <select {...field('material_ready')}>
+            <option value="0">待核实</option>
+            <option value="1">已核实素材可用</option>
+          </select>
+        </label>
+      )}
+      {row.needs_quota === 1 && (
+        <label>
+          额度核实（仅记录已有审批，不产生费用）
+          <select {...field('quota_approved')}>
+            <option value="0">待确认</option>
+            <option value="1">已核实额度获批</option>
+          </select>
+        </label>
+      )}
+    </>
+  )
 }
 
 export function ScriptCheck({ initial = '', name = '', asset = '' }) {
@@ -163,41 +265,24 @@ function RubricGuide() {
 
 function ScoreCard({ seed, clearSeed, open, onToggle }) {
   const { s, edit, refresh, notify } = useApp()
-  const [values, set] = useState({})
+  const [values, set] = useState(() => buildInitialValues(seed))
   const [targetTopic, pickTopic] = useState('')
   const [saving, setSaving] = useState(false)
-  useEffect(() => {
-    if (!seed) return
-    set(buildInitialValues(seed))
-    pickTopic('')
-  }, [seed])
 
-  const field = (name) => ({
-    value: values[name] ?? '',
-    onChange: (e) => set({ ...values, [name]: e.target.value }),
-  })
-  const row = {
-    title: values.title || '',
-    source_url: values.source_url || '',
-    grade: values.grade || '',
-    collected: values.collected || null,
-    needs_quota: values.quota === '' || values.quota == null ? null : Number(values.quota),
-    score_version: 2,
-  }
-  for (const d of topicDimensions) {
-    row[d.key] =
-      values[d.key] === '' || values[d.key] == null ? null : Number(values[d.key])
-  }
-  const result = evaluateCandidate(row)
   const candidates = (s.topics || []).filter((t) => t.status === '候选')
-  const scorePayload = {
-    ...Object.fromEntries(topicDimensions.map((d) => [d.key, row[d.key]])),
-    evidence_grade: row.grade || null,
-    needs_quota: row.needs_quota,
-    source_url: row.source_url,
-    collected: row.collected || null,
-    note: values.note || '',
+  const previous =
+    latestScoreFor(s, targetTopic) ??
+    topicResearch(
+      s,
+      candidates.find((t) => t.id === targetTopic),
+    )
+  const research = seed && !seed.demo ? { asset: seed.asset, position: seed.position } : undefined
+  const requirements = {
+    format: seed?.format === 'A' ? 'A' : previous?.format,
+    needs_quota: Boolean(seed?.needs_quota || previous?.needs_quota),
+    banned: seed?.banned || previous?.banned,
   }
+  const { field, row, result, scorePayload } = scoreForm(values, set, requirements)
 
   async function saveExisting() {
     if (!targetTopic || result.score == null) return
@@ -206,7 +291,7 @@ function ScoreCard({ seed, clearSeed, open, onToggle }) {
       const res = await fetch(scope + '/api/topic-scores', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...scorePayload, topic: targetTopic }),
+        body: JSON.stringify({ ...scorePayload, research, topic: targetTopic }),
       })
       const data = await res.json()
       if (!res.ok) throw Error(data.error)
@@ -220,47 +305,24 @@ function ScoreCard({ seed, clearSeed, open, onToggle }) {
   }
 
   return (
-    <details
-      className="scorecard"
-      open={open}
-      onToggle={(e) => onToggle?.(e.currentTarget.open)}
-    >
+    <details className="scorecard" open={open} onToggle={(e) => onToggle?.(e.currentTarget.open)}>
       <summary>试评新选题（V2）</summary>
       <div className="tool-fields">
         {seed && (
           <p className="helper">
-            已带入「{seed.title}」的共有字段。请补充「账号匹配」和「涨粉潜力」，并核对时效与来源。
+            {seed.demo && '演示样例仅供试评。'}已带入「{seed.title}
+            」的共有字段。请补充「账号匹配」和「涨粉潜力」，并核对时效与来源。
           </p>
         )}
         <label>
           选题名称
           <input {...field('title')} maxLength={90} />
         </label>
-        <label>
-          原始链接或台账编号
-          <input
-            {...field('source_url')}
-            placeholder="https://… 或 ledger:YYYY-MM-DD"
-            maxLength={900}
-          />
-        </label>
-        <div className="catalog-bar">
-          <select {...field('grade')} aria-label="证据等级">
-            <option value="">证据等级</option>
-            {['A', 'B', 'C'].map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-          <select {...field('quota')} aria-label="消耗额度">
-            <option value="">消耗额度</option>
-            <option value="0">无需额度</option>
-            <option value="1">需要额度</option>
-          </select>
-        </div>
+        <EvidenceFields field={field} row={row} quotaRequired={requirements.needs_quota} />
         <RubricGuide />
         <small>
           按 0–100 填写 8 项 V2 维度。核心门槛：需求 ≥60、账号匹配 ≥60、内容价值 ≥50、原创差异化
-          ≥50；且需来源有效、证据 A/B、无需额度、综合分 ≥60（C 级储备以上）。
+          ≥50；且需来源有效、证据 A/B、素材和额度要求已核实、综合分 ≥60（C 级储备以上）。
         </small>
         <div className="dimensions">
           {topicDimensions.map((d) => (
@@ -277,16 +339,13 @@ function ScoreCard({ seed, clearSeed, open, onToggle }) {
         </div>
         <label>
           评分依据 / 备注
-          <input
-            {...field('note')}
-            maxLength={500}
-            placeholder="可选，记录打分理由以便复盘校准"
-          />
+          <input {...field('note')} maxLength={500} placeholder="可选，记录打分理由以便复盘校准" />
         </label>
         <div className="score-result">
           <strong>
             V2 加权分 {result.score ?? '—'}
-            {result.grade ? ' · ' + result.grade + ' 级' : ''} · {result.label}
+            {result.flags.length > 0 && result.grade ? ' · ' + result.grade + ' 级' : ''} ·{' '}
+            {result.label}
           </strong>
           {result.gateFailures.length > 0 && (
             <small className="warn-text">
@@ -294,12 +353,15 @@ function ScoreCard({ seed, clearSeed, open, onToggle }) {
             </small>
           )}
         </div>
-        {open && candidates.length > 0 && (
+        {open && !seed?.demo && candidates.length > 0 && (
           <div className="catalog-bar">
             <select
               aria-label="关联已有候选选题"
               value={targetTopic}
-              onChange={(e) => pickTopic(e.target.value)}
+              onChange={(e) => {
+                pickTopic(e.target.value)
+                set({ ...values, material_ready: '0', quota_approved: '0' })
+              }}
             >
               <option value="">选择已有候选选题保存评分…</option>
               {candidates.map((t) => (
@@ -332,7 +394,7 @@ function ScoreCard({ seed, clearSeed, open, onToggle }) {
           </button>
           <button
             type="button"
-            disabled={!row.title.trim() || !result.eligible}
+            disabled={seed?.demo || !row.title.trim() || !result.eligible}
             onClick={() =>
               edit({
                 title: row.title,
@@ -340,6 +402,7 @@ function ScoreCard({ seed, clearSeed, open, onToggle }) {
                 source: row.source_url,
                 evidence: formatScoreSummary(result, row),
                 pendingScore: scorePayload,
+                research,
               })
             }
           >
@@ -354,32 +417,15 @@ function ScoreCard({ seed, clearSeed, open, onToggle }) {
 export function TopicScorePanel({ topic }) {
   const { s, refresh, notify } = useApp()
   const latest = latestScoreFor(s, topic.id)
+  const initial = latest ?? topicResearch(s, topic)
   const [values, set] = useState(() =>
-    latest
-      ? {
-          ...Object.fromEntries(topicDimensions.map((d) => [d.key, String(latest[d.key])])),
-          grade: latest.evidence_grade || '',
-          quota: latest.needs_quota == null ? '' : String(Number(latest.needs_quota)),
-          note: latest.note || '',
-        }
-      : {},
+    buildInitialValues({
+      ...initial,
+      source_url: initial?.source_url ?? topic.source,
+    }),
   )
   const [saving, setSaving] = useState(false)
-  const field = (name) => ({
-    value: values[name] ?? '',
-    onChange: (e) => set({ ...values, [name]: e.target.value }),
-  })
-  const row = {
-    source_url: topic.source || '',
-    grade: values.grade || '',
-    needs_quota: values.quota === '' || values.quota == null ? null : Number(values.quota),
-    score_version: 2,
-  }
-  for (const d of topicDimensions) {
-    row[d.key] =
-      values[d.key] === '' || values[d.key] == null ? null : Number(values[d.key])
-  }
-  const result = evaluateCandidate(row)
+  const { field, row, result, scorePayload } = scoreForm(values, set, initial)
 
   async function save() {
     if (result.score == null) return
@@ -388,14 +434,7 @@ export function TopicScorePanel({ topic }) {
       const res = await fetch(scope + '/api/topic-scores', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          topic: topic.id,
-          ...Object.fromEntries(topicDimensions.map((d) => [d.key, row[d.key]])),
-          evidence_grade: row.grade || null,
-          needs_quota: row.needs_quota,
-          source_url: topic.source || '',
-          note: values.note || '',
-        }),
+        body: JSON.stringify({ ...scorePayload, topic: topic.id }),
       })
       const data = await res.json()
       if (!res.ok) throw Error(data.error)
@@ -415,19 +454,7 @@ export function TopicScorePanel({ topic }) {
         {latest ? ' · ' + latest.grade + ' 级 ' + latest.total + ' 分' : ' · 未评分'}
       </summary>
       <div className="tool-fields">
-        <div className="catalog-bar">
-          <select {...field('grade')} aria-label="证据等级">
-            <option value="">证据等级</option>
-            {['A', 'B', 'C'].map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-          <select {...field('quota')} aria-label="消耗额度">
-            <option value="">消耗额度</option>
-            <option value="0">无需额度</option>
-            <option value="1">需要额度</option>
-          </select>
-        </div>
+        <EvidenceFields field={field} row={row} quotaRequired={Boolean(initial?.needs_quota)} />
         <div className="dimensions">
           {topicDimensions.map((d) => (
             <label key={d.key} title={d.question}>
@@ -447,7 +474,8 @@ export function TopicScorePanel({ topic }) {
         </label>
         <strong>
           {result.score ?? '—'}
-          {result.grade ? ' · ' + result.grade + ' 级' : ''} · {result.label}
+          {result.flags.length > 0 && result.grade ? ' · ' + result.grade + ' 级' : ''} ·{' '}
+          {result.label}
         </strong>
         <div className="actions">
           <button
@@ -483,6 +511,7 @@ export function Screening() {
         ≥50。分级：S（90+）优先制作，A（80+）进入候选，B（70+）优化复评，C（60+）选题储备，D（&lt;60）暂不投入。历史数据保留旧口径并提示补评。
       </p>
       <ScoreCard
+        key={seed ? [seed.demo, seed.asset, seed.position].join('-') : 'new'}
         seed={seed}
         clearSeed={() => setSeed(null)}
         open={cardOpen}
@@ -493,7 +522,10 @@ export function Screening() {
           <select
             aria-label="评分数据来源"
             value={sample ? 'sample' : 'history'}
-            onChange={(e) => select(e.target.value === 'sample')}
+            onChange={(e) => {
+              setSeed(null)
+              select(e.target.value === 'sample')
+            }}
           >
             <option value="history">历史候选</option>
             <option value="sample">工具样例 · 仅供演示</option>
@@ -513,8 +545,7 @@ export function Screening() {
               </Badge>
             </div>
             <p>
-              {manual ? '原表预置分' : legacy ? '历史加权分' : 'V2 加权分'} {score ?? '—'} ·{' '}
-              {label}
+              {manual ? '原表预置分' : legacy ? '历史加权分' : 'V2 加权分'} {score ?? '—'} · {label}
             </p>
             <small>
               {row.collected || '演示'} · 证据 {row.grade || '未知'}
@@ -524,7 +555,7 @@ export function Screening() {
                 type="button"
                 className="soft"
                 onClick={() => {
-                  setSeed(row)
+                  setSeed({ ...row, demo: sample })
                   setCardOpen(true)
                 }}
               >
@@ -540,6 +571,7 @@ export function Screening() {
                       budget: 0,
                       source: row.source_url,
                       asset: row.asset,
+                      research: { asset: row.asset, position: row.position },
                       evidence:
                         (row.collected || '') +
                         ' 评分 ' +
@@ -579,6 +611,7 @@ export function DeliveryCheck({ version, openCount = 0 }) {
       {result.blockers.length > 0 && (
         <p className="helper">待处理：{result.blockers.join(' · ')}</p>
       )}
+      {result.warnings.length > 0 && <p className="helper">提醒：{result.warnings.join(' · ')}</p>}
       <small>基于分辨率、帧率、音轨、字幕及审片意见数的客观检查，不替代人工审片与发布授权。</small>
     </details>
   )
@@ -595,10 +628,12 @@ export function CalibrationPanel() {
   return (
     <details className="production-tools">
       <summary>
-        评分校准回测 · 已评 {report.scoredTopics} 个选题 · 同窗匹配 {report.matchedWorks} 条作品
+        评分校准回测 · 已评 {report.scoredTopics} 个选题 · 匹配 {report.matchedWorks} 条作品 ·{' '}
+        {report.observationCount} 条观察记录
       </summary>
       <p className="helper">
-        仅统计当前账号已保存 V2 评分快照且已记录复盘数据的作品。各观察窗口独立对比，样本不足时保留试行权重。
+        仅用创建项目时锁定的 V2 评分。每个项目在同一窗口取最近更新的一条记录。各指标至少需要 5
+        个有效样本才能计算相关性。
       </p>
       {!report.windows.length ? (
         <small>
@@ -611,26 +646,27 @@ export function CalibrationPanel() {
               <div className="screening-head">
                 <strong>窗口 {w.window}</strong>
                 <Badge tone={w.sufficient ? 'green' : 'amber'}>
-                  {w.sufficient ? '可参考' : '样本不足'} · {w.sampleCount}/{w.minSamples}
+                  {w.sampleCount} 条作品 · {w.sufficient ? '有指标达标' : '样本不足'}
                 </Badge>
               </div>
+              <small>
+                有效样本 · 播放 {w.validCounts.plays} · 完播 {w.validCounts.finish} · 千播涨粉{' '}
+                {w.validCounts.per1k}
+              </small>
               <div className="score-dims">
                 <span>
-                  S/A 高分（{w.highTier.count} 条）均播{' '}
-                  <b>{w.highTier.avgPlays ?? '—'}</b> · 完播{' '}
-                  <b>{w.highTier.avgFinish != null ? w.highTier.avgFinish + '%' : '—'}</b> · 千播涨粉{' '}
-                  <b>{w.highTier.avgPer1k ?? '—'}</b>
+                  S/A 高分（{w.highTier.count} 条）均播 <b>{w.highTier.avgPlays ?? '—'}</b> · 完播{' '}
+                  <b>{w.highTier.avgFinish != null ? w.highTier.avgFinish + '%' : '—'}</b> ·
+                  千播涨粉 <b>{w.highTier.avgPer1k ?? '—'}</b>
                 </span>
                 <span>
                   B/C/D（{w.restTier.count} 条）均播 <b>{w.restTier.avgPlays ?? '—'}</b> · 完播{' '}
-                  <b>{w.restTier.avgFinish != null ? w.restTier.avgFinish + '%' : '—'}</b> · 千播涨粉{' '}
-                  <b>{w.restTier.avgPer1k ?? '—'}</b>
+                  <b>{w.restTier.avgFinish != null ? w.restTier.avgFinish + '%' : '—'}</b> ·
+                  千播涨粉 <b>{w.restTier.avgPer1k ?? '—'}</b>
                 </span>
               </div>
               {w.highPlayLowFollow.length > 0 && (
-                <small>
-                  高播放低涨粉：{w.highPlayLowFollow.map((x) => x.title).join('、')}
-                </small>
+                <small>高播放低涨粉：{w.highPlayLowFollow.map((x) => x.title).join('、')}</small>
               )}
               {w.sufficient && w.correlations.length > 0 && (
                 <div className="corr-grid">

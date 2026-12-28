@@ -79,6 +79,7 @@ storage/migrations/008-storyboards.sql
 storage/migrations/009-returns.sql
 storage/migrations/010-douyin.sql
 storage/migrations/011-scoring.sql
+storage/migrations/012-score-evidence.sql
 storage/returns.mjs
 storage/scores.mjs
 storage/storyboards.mjs

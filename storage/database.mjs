@@ -33,6 +33,7 @@ export function openDatabase(dir) {
       '009-returns.sql',
       '010-douyin.sql',
       '011-scoring.sql',
+      '012-score-evidence.sql',
     ]
     transaction(db, () => {
       const current = db.prepare('PRAGMA user_version').get().user_version
@@ -52,6 +53,9 @@ export function openDatabase(dir) {
 const tables = ['topics', 'episodes', 'fees', 'notes', 'reviews', 'metrics']
 const money = new Set(['estimate', 'actual', 'budget'])
 const optional = new Set([
+  'scoreId',
+  'researchAsset',
+  'researchPosition',
   'reference',
   'asset',
   'topic',

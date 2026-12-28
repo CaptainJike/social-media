@@ -1,5 +1,6 @@
 import { Screening, ScriptCheck, TopicScorePanel, latestScoreFor } from './production'
 import { scope } from './scope'
+import { collectionIssue } from '../../modules/topics/preflight.mjs'
 import { Research } from './research'
 import React, { useState } from 'react'
 import {
@@ -39,7 +40,7 @@ import {
   isFirstProject,
 } from './ui'
 export function Editor({ topic: t = {}, close }) {
-  const { run, s, busy, refresh, notify } = useApp()
+  const { run, s, busy } = useApp()
   return (
     <Modal title={t.id ? '编辑选题' : '新建选题'} close={close}>
       <form
@@ -53,27 +54,12 @@ export function Editor({ topic: t = {}, close }) {
               id: t.id,
               ...fields,
               createProject,
+              pendingScore: t.pendingScore,
+              research: t.research,
             },
             createProject ? '选题已保存，已创建制作项目' : '选题已保存',
           )
           if (next) {
-            if (t.pendingScore && !t.id && next.topics[0]?.id) {
-              try {
-                const res = await fetch(scope + '/api/topic-scores', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    ...t.pendingScore,
-                    topic: next.topics[0].id,
-                    source_url: fields.source || t.pendingScore.source_url || '',
-                  }),
-                })
-                if (res.ok) await refresh(true)
-                else notify('选题已保存，但评分快照保存失败，可在详情中补存', true)
-              } catch {
-                notify('选题已保存，但评分快照保存失败，可在详情中补存', true)
-              }
-            }
             close()
             if (createProject) location.hash = 'projects/' + next.episodes[0].id
           }
@@ -136,6 +122,7 @@ export function Editor({ topic: t = {}, close }) {
         <Field
           name="source"
           label="原始出处"
+          readOnly={Boolean(t.pendingScore)}
           placeholder="官方链接、第三方实测或本地资料名称"
           value={t.source}
           maxLength={900}
@@ -227,8 +214,9 @@ export function Topics({ home = false }) {
                     {scored && (
                       <>
                         {' '}
-                        <Badge tone={scored.eligible ? 'green' : 'amber'}>
+                        <Badge tone={scored.eligible && !collectionIssue(scored.collected) ? 'green' : 'amber'}>
                           {scored.grade} · {scored.total}
+                          {collectionIssue(scored.collected) && ' · 时效待核'}
                         </Badge>
                       </>
                     )}

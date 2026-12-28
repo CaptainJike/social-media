@@ -82,6 +82,7 @@ export function Research() {
                   onClick={() =>
                     edit({
                       asset: r.asset,
+                      research: { asset: r.asset, position: r.position },
                       source: url || meta,
                       title: (r.title || '').slice(0, 90),
                       timing: r.collected + ' 历史采样，需重新核实',

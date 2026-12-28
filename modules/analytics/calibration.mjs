@@ -12,12 +12,12 @@ function median(values) {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
 }
 
-function pearson(xs, ys) {
+function pearson(xs, ys, minSamples) {
   const pairs = []
   for (let i = 0; i < xs.length; i++) {
     if (Number.isFinite(xs[i]) && Number.isFinite(ys[i])) pairs.push([xs[i], ys[i]])
   }
-  if (pairs.length < 3) return null
+  if (pairs.length < Math.max(3, minSamples)) return null
   const mx = pairs.reduce((s, [x]) => s + x, 0) / pairs.length
   const my = pairs.reduce((s, [, y]) => s + y, 0) / pairs.length
   let num = 0,
@@ -41,7 +41,7 @@ function followersPer1k(metric) {
   return null
 }
 
-// Keep latest V2 score snapshot per topic and join with post-publish metrics per observation window.
+// Compare only the assessment locked at project creation. Later edits are never predictions.
 export function buildCalibration({
   topics = [],
   episodes = [],
@@ -49,23 +49,26 @@ export function buildCalibration({
   metrics = [],
   minSamples = 5,
 } = {}) {
-  const latestByTopic = new Map()
-  for (const row of topicScores) {
-    if (row.version !== 'v2') continue
-    const prev = latestByTopic.get(row.topic)
-    if (!prev || row.created > prev.created) latestByTopic.set(row.topic, row)
-  }
+  const scores = topicScores.filter((s) => s.version === 'v2')
+  const scoreById = new Map(scores.map((s) => [s.id, s]))
+  const matched = new Set()
+  let observationCount = 0
   const episodeById = new Map(episodes.map((e) => [e.id, e]))
   const topicById = new Map(topics.map((t) => [t.id, t]))
 
   const byWindow = new Map()
   for (const m of metrics) {
     const ep = episodeById.get(m.episode)
-    if (!ep?.topic) continue
-    const score = latestByTopic.get(ep.topic)
-    if (!score) continue
-    const list = byWindow.get(m.window) || []
-    list.push({
+    if (!ep?.topic || !ep.scoreId) continue
+    const score = scoreById.get(ep.scoreId)
+    if (score?.topic !== ep.topic) continue
+    matched.add(ep.id)
+    observationCount++
+    // Multiple URLs for a project must not give it extra weight in a window.
+    const list = byWindow.get(m.window) || new Map()
+    const prior = list.get(ep.id)
+    if (prior && (prior.metric.updated || '') >= (m.updated || '')) continue
+    list.set(ep.id, {
       episodeId: ep.id,
       title: ep.title || topicById.get(ep.topic)?.title || '',
       score,
@@ -77,7 +80,8 @@ export function buildCalibration({
 
   const windows = [...byWindow.entries()]
     .sort(([a], [b]) => parseInt(a, 10) - parseInt(b, 10) || a.localeCompare(b))
-    .map(([window, rows]) => {
+    .map(([window, works]) => {
+      const rows = [...works.values()]
       const high = rows.filter((r) => r.score.grade === 'S' || r.score.grade === 'A')
       const rest = rows.filter((r) => r.score.grade !== 'S' && r.score.grade !== 'A')
       const tierStats = (list) => ({
@@ -110,7 +114,18 @@ export function buildCalibration({
         }
       }
 
-      const sufficient = rows.length >= minSamples
+      const observations = {
+        plays: rows.map((r) => r.metric.plays),
+        finish: rows.map((r) => r.metric.finish),
+        per1k: rows.map((r) => r.per1k),
+      }
+      const validCounts = Object.fromEntries(
+        Object.entries(observations).map(([k, values]) => [
+          k,
+          values.filter(Number.isFinite).length,
+        ]),
+      )
+      const sufficient = Object.values(validCounts).some((n) => n >= Math.max(3, minSamples))
       const correlations = sufficient
         ? [
             { key: 'total', label: 'V2 总分' },
@@ -120,18 +135,9 @@ export function buildCalibration({
             return {
               key,
               label,
-              plays: pearson(
-                xs,
-                rows.map((r) => r.metric.plays),
-              ),
-              finish: pearson(
-                xs,
-                rows.map((r) => r.metric.finish),
-              ),
-              per1k: pearson(
-                xs,
-                rows.map((r) => r.per1k),
-              ),
+              plays: pearson(xs, observations.plays, minSamples),
+              finish: pearson(xs, observations.finish, minSamples),
+              per1k: pearson(xs, observations.per1k, minSamples),
             }
           })
         : []
@@ -139,6 +145,7 @@ export function buildCalibration({
       return {
         window,
         sampleCount: rows.length,
+        validCounts,
         minSamples,
         sufficient,
         highTier: tierStats(high),
@@ -149,8 +156,9 @@ export function buildCalibration({
     })
 
   return {
-    scoredTopics: latestByTopic.size,
-    matchedWorks: windows.reduce((sum, w) => sum + w.sampleCount, 0),
+    scoredTopics: new Set(scores.map((s) => s.topic)).size,
+    matchedWorks: matched.size,
+    observationCount,
     windows,
   }
 }

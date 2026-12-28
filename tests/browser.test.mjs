@@ -4,6 +4,7 @@ import { chromium } from 'playwright-core'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { openDatabase } from '../storage/database.mjs'
 import { fixture } from './fixture.mjs'
 test('browser: topic, review, two local composes, fees, reporting and narrow screen', async (t) => {
   const { url, read, dir, prefix } = await fixture(t)
@@ -181,7 +182,16 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
 })
 
 test('browser: V2 scoring gates, rubric, snapshot persistence and calibration panels fit narrow screens', async (t) => {
-  const { url, read } = await fixture(t)
+  const { url, read, dir } = await fixture(t)
+  const db = openDatabase(dir)
+  db.exec(`
+    INSERT INTO assets VALUES ('history', '合成记录', '', 'text', 'history.txt', 'synthetic', 0);
+    INSERT INTO research_items(asset, position, collected, batch, title, source_url, grade, format,
+      needs_quota, demand, emotion, headline, value, timeliness, coverage, interaction, differentiation)
+    VALUES ('history', 1, '2020-01-01', '候选', '历史核实测试', 'https://example.org/history',
+      'A', 'A', 1, 90, 90, 90, 90, 90, 90, 90, 90);
+  `)
+  db.close()
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 1280, height: 844 } })
@@ -212,15 +222,32 @@ test('browser: V2 scoring gates, rubric, snapshot persistence and calibration pa
   await card.getByLabel('原始链接或台账编号').fill('https://example.org/v2')
   await card.getByLabel('证据等级').selectOption('A')
   await card.getByLabel('消耗额度').selectOption('0')
-  const dims = ['用户需求', '账号匹配', '情绪传播', '内容价值', '原创差异化', '涨粉潜力', '时效趋势', '互动潜力']
+  const dims = [
+    '用户需求',
+    '账号匹配',
+    '情绪传播',
+    '内容价值',
+    '原创差异化',
+    '涨粉潜力',
+    '时效趋势',
+    '互动潜力',
+  ]
   for (const name of dims) {
-    await card.locator('label').filter({ hasText: name }).locator('input').fill(name === '用户需求' ? '0' : '100')
+    await card
+      .locator('label')
+      .filter({ hasText: name })
+      .locator('input')
+      .fill(name === '用户需求' ? '0' : '100')
   }
   await page.getByText(/未过核心门槛：需求不足/).waitFor()
   assert(await card.getByRole('button', { name: '用试评结果新建选题' }).isDisabled())
   await checkWidth('topics scorecard')
 
   await card.locator('label').filter({ hasText: '用户需求' }).locator('input').fill('88')
+  await card.getByText(/需补采集日期/).waitFor()
+  const date = card.getByLabel('采集日期', { exact: false })
+  const today = await date.getAttribute('max')
+  await date.fill(today)
   await card.getByText(/S 级 · 优先制作/).waitFor()
   await card.getByRole('button', { name: '用试评结果新建选题' }).click()
   await page.locator('dialog').getByRole('button', { name: '保存选题' }).click()
@@ -232,18 +259,68 @@ test('browser: V2 scoring gates, rubric, snapshot persistence and calibration pa
   await page.reload()
   await page.getByText('S · 97.6', { exact: true }).first().waitFor()
   await page.getByRole('button', { name: '选这条' }).first().click()
-  await page.locator('dialog').getByText(/V2 选题评分 · S 级 97.6 分/).click()
+  await page
+    .locator('dialog')
+    .getByText(/V2 选题评分 · S 级 97.6 分/)
+    .click()
+  assert.equal(await page.locator('dialog input[type=date]').inputValue(), today)
   await checkWidth('topic score modal')
   await page.locator('dialog').getByRole('button', { name: '关闭' }).click()
 
+  await page.getByText('候选评分与证据核对（V2）', { exact: true }).click()
+  await page.getByRole('button', { name: '按 V2 补评' }).click()
+  for (const name of ['账号匹配', '涨粉潜力']) {
+    await card.locator('label').filter({ hasText: name }).locator('input').fill('90')
+  }
+  assert.equal(await date.inputValue(), '2020-01-01')
+  await card.getByText(/时效已过期/).waitFor()
+  await date.fill(today)
+  await card.getByText(/素材待核实/).waitFor()
+  assert(await card.getByLabel('消耗额度').isDisabled())
+  await checkWidth('historical gates')
+  await card.getByLabel('A 类素材核实').selectOption('1')
+  await card.getByLabel('额度核实').selectOption('1')
+  await card.getByRole('button', { name: '用试评结果新建选题' }).click()
+  await page.locator('dialog').getByRole('button', { name: '保存选题' }).click()
+  await page.getByText('S · 90', { exact: true }).first().waitFor()
+  await page.reload()
+  await page.getByRole('button', { name: '选这条' }).first().click()
+  const modal = page.locator('dialog')
+  await modal.getByText(/V2 选题评分 · S 级 90 分/).click()
+  assert.equal(await modal.getByLabel('A 类素材核实').inputValue(), '1')
+  assert.equal(await modal.getByLabel('额度核实').inputValue(), '1')
+  assert.equal(
+    await modal.getByLabel('原始链接或台账编号').inputValue(),
+    'https://example.org/history',
+  )
+  await modal.getByLabel('采集日期').fill('2020-01-01')
+  await modal.getByText(/时效已过期/).waitFor()
+  assert.equal(await modal.getByLabel('A 类素材核实').inputValue(), '0')
+  await modal.getByRole('button', { name: '更新评分快照' }).click()
+  await page
+    .getByText(/S · 90 · 时效待核/)
+    .first()
+    .waitFor({ state: 'attached' })
+  const saved = (await read()).topicScores[0]
+  assert.equal(saved.eligible, false)
+  assert.equal(saved.collected, '2020-01-01')
+  assert.equal(saved.format, 'A')
+  await modal.getByRole('button', { name: '关闭' }).click()
+
   // Review delivery score check
   await page.goto(url + '/#review')
-  await page.getByText(/成片交付评分/).first().click()
+  await page
+    .getByText(/成片交付评分/)
+    .first()
+    .click()
   await checkWidth('review delivery check')
 
   // Report calibration panel
   await page.goto(url + '/#report')
-  await page.getByText(/评分校准回测/).first().click()
+  await page
+    .getByText(/评分校准回测/)
+    .first()
+    .click()
   await checkWidth('report calibration panel')
 
   assert.deepEqual(errors, [])

@@ -1,4 +1,10 @@
 import { openDatabase, readState, persistState, transaction } from '../storage/database.mjs'
+import {
+  latestTopicScore,
+  listTopicScores,
+  readResearch,
+  saveTopicScore,
+} from '../storage/scores.mjs'
 import { change } from '../modules/topics/commands.mjs'
 
 export function store(dir) {
@@ -25,8 +31,41 @@ export function store(dir) {
             throw Object.assign(Error('请选择当前账号的项目和未归属成片'), { status: 400 })
           db.prepare('INSERT INTO version_owners VALUES (?,?)').run(source.key, action.episode)
         } else change(next, action, library, options)
+        if (action.type === 'topic' && !action.id && action.research) {
+          const history = readResearch(db, action.research)
+          next.topics[0].researchAsset = history.asset
+          next.topics[0].researchPosition = history.position
+        }
         next.revision++
         persistState(db, next, previous)
+        // Save the trial and bind the production decision in the same transaction.
+        if (action.type === 'topic' && !action.id && action.pendingScore) {
+          const topic = next.topics[0]
+          if (action.pendingScore.source_url && topic.source !== action.pendingScore.source_url)
+            throw Object.assign(Error('来源已更改，请返回试评重新核实'), { status: 400 })
+          const saved = saveTopicScore(
+            db,
+            {
+              ...action.pendingScore,
+              topic: topic.id,
+              source_url: topic.source,
+            },
+            topic.created,
+          )
+          if (!saved.eligible)
+            throw Object.assign(Error('请重新核实试评：' + saved.flags.join(' · ')), {
+              status: 400,
+            })
+          next.topicScores = listTopicScores(db)
+        }
+        if (next.episodes.length > previous.episodes.length) {
+          const episode = next.episodes[0]
+          const score = latestTopicScore(db, episode.topic)
+          if (score && Date.parse(score.created) <= Date.parse(episode.created)) {
+            episode.scoreId = score.id
+            db.prepare('UPDATE episodes SET scoreId=? WHERE id=?').run(score.id, episode.id)
+          }
+        }
         return next
       })
     },
