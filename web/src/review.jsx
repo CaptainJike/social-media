@@ -1,3 +1,4 @@
+import { Douyin } from './douyin'
 import { ScriptCheck } from './production'
 import { Footage } from './footage'
 import { Composer } from './composer'
@@ -5,6 +6,7 @@ import { scope } from './scope'
 import React, { useState, useRef, useEffect } from 'react'
 import {
   Download,
+  Upload,
   Check,
   MessageSquarePlus,
   CornerDownLeft,
@@ -122,6 +124,7 @@ export function Review({ id }) {
 }
 function Player({ v, list }) {
   const { s, run, busy } = useApp()
+  const [publishing, publish] = useState(false)
   const [compose, openEditor] = useState(false)
   const video = useRef(),
     input = useRef()
@@ -422,14 +425,27 @@ function Player({ v, list }) {
           <button disabled={busy || v.result === '需修改'} onClick={() => review('需修改')}>
             需修改
           </button>
-          <button
-            disabled={busy || !!open.length || v.result === '通过'}
-            className="primary"
-            onClick={() => review('通过')}
-          >
-            <Check size={16} />
-            通过此版
-          </button>
+          {v.result === '通过' && format === 'mp4' && s.account.id ? (
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => {
+                video.current.pause()
+                publish(true)
+              }}
+            >
+              <Upload size={16} /> 发布到抖音
+            </button>
+          ) : (
+            <button
+              disabled={busy || !!open.length || v.result === '通过'}
+              className="primary"
+              onClick={() => review('通过')}
+            >
+              <Check size={16} />
+              通过此版
+            </button>
+          )}
         </footer>
         {open.length > 0 && (
           <small>
@@ -437,8 +453,13 @@ function Player({ v, list }) {
           </small>
         )}
         {v.result === '通过' && (
-          <p className="helper">此版已验收，未发布。可下载 MP4 或返回项目。</p>
+          <p className="helper">
+            {format === 'mp4'
+              ? '此版已验收。上传需单独确认，最终在抖音发布。'
+              : '此版已验收。抖音上传助手仅支持 MP4，请先导出 MP4 版本。'}
+          </p>
         )}
+        {publishing && v.result === '通过' && <Douyin v={v} close={() => publish(false)} />}
         {compose && <Composer v={v} time={time} close={() => openEditor(false)} />}
         {cover && (
           <Modal title="封面全图与 3∶4 居中裁切" close={() => preview(false)}>

@@ -51,6 +51,7 @@ export function capabilities(dir) {
     captions: has('cv2', 'numpy', 'flask', 'PIL'),
     recognition: has('faster_whisper', 'opencc', 'jieba', 'ctranslate2'),
     enhancement: has('torch'),
+    douyin: has('playwright', 'greenlet'),
     model: ['model.bin', 'config.json', 'tokenizer.json', 'vocabulary.txt'].every((f) =>
       existsSync(join(speechDir, f)),
     ),

@@ -35,6 +35,7 @@ modules/enhancement/upscaler.py
 modules/extraction/breakdowns.mjs
 modules/extraction/media-parser.mjs
 modules/extraction/media_worker.py
+modules/publishing/douyin_upload.py
 modules/topics/commands.mjs
 modules/topics/feed.mjs
 modules/topics/preferences.mjs
@@ -51,6 +52,7 @@ requirements.lock
 server/asset-video.mjs
 server/caption_worker.py
 server/captions.mjs
+server/douyin.mjs
 server/hailuo_jobs.py
 server/library.mjs
 server/main.mjs
@@ -74,12 +76,16 @@ storage/migrations/006-production.sql
 storage/migrations/007-workflow.sql
 storage/migrations/008-storyboards.sql
 storage/migrations/009-returns.sql
+storage/migrations/010-douyin.sql
 storage/returns.mjs
 storage/storyboards.mjs
 tests/accounts.test.mjs
 tests/breakdowns.test.mjs
 tests/browser.test.mjs
 tests/captions.test.mjs
+tests/douyin-fixture.mjs
+tests/douyin.test.mjs
+tests/douyin_fixture.py
 tests/ego-check.test.mjs
 tests/fixture.mjs
 tests/hailuo.test.mjs
@@ -172,6 +178,8 @@ web/src/catalog.css
 web/src/catalog.jsx
 web/src/composer.jsx
 web/src/controls.css
+web/src/douyin.css
+web/src/douyin.jsx
 web/src/footage.jsx
 web/src/ledger.jsx
 web/src/main.jsx

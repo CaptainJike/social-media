@@ -79,6 +79,7 @@
 | Codex | 接续队列按账号启停，内容由用户手动复制。未启用时不开放队列接口。不得自动发送素材、调用模型或产生付费任务 |
 | Pixverse Cleaner | 已提炼独立模块。保留 MIT 许可、已有草稿和回退能力，禁止恢复对原项目的运行依赖 |
 | media-parser | 当前链接解析依赖 `vendor/media-parser/` 的精简源码与 Python 依赖。保留 [NOTICE](vendor/media-parser/NOTICE.md)、版本及许可证。验证替代前不得删除在用模块 |
+| [抖音上传助手](modules/publishing/douyin_upload.py) | 复用 MIT 单视频脚本。账号和选片确认由工作台管理，禁止用审片通过替代上传授权。不得自动点击发布、暂存或定时。通过 `npm run setup:douyin` 安装可选组件，`node --test tests/douyin.test.mjs` 用模拟网页回归，禁止接入真实账号。 |
 | SocialScript | 已借鉴发布文案与口播分离的做法。工作台独立实现，不新增对原仓库或其云端语音服务的运行依赖 |
 | Ego Lite | 可选浏览器辅助。用于创作者中心、检索、界面核实与已授权操作。优先通过已接通的解析和转写能力取得口播 |
 

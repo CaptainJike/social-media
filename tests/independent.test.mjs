@@ -606,7 +606,7 @@ test('browser: a script becomes ordered, editable shots and a reviewable movie w
   await click('确认导出')
   await p.getByRole('link', { name: '进入审片室' }).click()
   await click('通过此版')
-  await shown('此版已验收，未发布。可下载 MP4 或返回项目。')
+  await shown('此版已验收。上传需单独确认，最终在抖音发布。')
   const state = await read()
   assert.equal(state.captionVersions[0].episodeId, state.episodes[0].id)
   assert.equal(state.captionVersions[0].frames, 30)

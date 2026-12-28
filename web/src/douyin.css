@@ -1,0 +1,39 @@
+.douyin {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--field-gap);
+}
+.douyin fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.douyin p,
+.douyin footer {
+  margin: 0;
+}
+.douyin form .helper,
+.douyin-summary p,
+.douyin-receipt p {
+  margin: var(--field-gap) 0;
+}
+.douyin-cover {
+  display: block;
+  max-height: 120px;
+  max-width: 100%;
+  border-radius: var(--control-radius);
+}
+.douyin-summary {
+  white-space: pre-wrap;
+  max-height: 30vh;
+  overflow: auto;
+}
+@media (max-width: 480px) {
+  .douyin .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .douyin footer button {
+    width: 100%;
+  }
+}

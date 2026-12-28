@@ -17,6 +17,12 @@ function amount(value, optional = false) {
   check(/^\d{1,7}(\.\d{1,2})?$/.test(String(value)), '请填写非负金额，最多两位小数')
   return Number(value)
 }
+export function episodeVersion(lib, e, version) {
+  return (
+    lib.projects.find((p) => p.id === e.project)?.exports.find((x) => x.key === version) ??
+    lib.captionVersions.find((x) => x.key === version && x.episodeId === e.id)
+  )
+}
 export function change(s, a, lib, options = defaults()) {
   const getEpisode = () => {
     const e = s.episodes.find((x) => x.id === a.episode)
@@ -24,9 +30,7 @@ export function change(s, a, lib, options = defaults()) {
     return e
   }
   const getVersion = (e) => {
-    const v =
-      lib.projects.find((p) => p.id === e.project)?.exports.find((x) => x.key === a.version) ??
-      lib.captionVersions.find((x) => x.key === a.version && x.episodeId === e.id)
+    const v = episodeVersion(lib, e, a.version)
     check(v, '文件已变动，请刷新后再审片')
     return v
   }

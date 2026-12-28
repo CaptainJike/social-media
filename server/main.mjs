@@ -100,6 +100,7 @@ export function server(directory = defaultData, overrides = {}) {
             overrides.recognize,
             profile,
             accounts,
+            overrides.douyinWorker,
           ),
         )
       }

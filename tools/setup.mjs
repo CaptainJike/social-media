@@ -10,6 +10,7 @@ const packages = {
   captions: ['flask', 'numpy', 'opencv-python-headless', 'pillow'],
   recognition: ['jieba', 'opencc-python-reimplemented', 'faster-whisper', 'numpy'],
   enhancement: ['torch'],
+  douyin: ['playwright'],
 }
 function installParts(parts) {
   const requested = new Set(parts.flatMap((k) => packages[k]))
@@ -150,8 +151,14 @@ function ready() {
     captions: 'import cv2, flask, numpy, PIL',
     recognition: 'import jieba, opencc, faster_whisper',
     enhancement: 'import torch',
+    douyin: 'import playwright.sync_api',
   }
-  const labels = { captions: '视频与字幕', recognition: '语音识别', enhancement: '固定机位增强' }
+  const labels = {
+    captions: '视频与字幕',
+    recognition: '语音识别',
+    enhancement: '固定机位增强',
+    douyin: '抖音上传助手',
+  }
   for (const key of Object.keys(packages)) {
     const command = key === 'recognition' ? 'speech' : key
     if (!tools[key]) {

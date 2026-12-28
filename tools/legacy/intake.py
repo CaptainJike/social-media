@@ -237,7 +237,8 @@ def intake(source, data, account, apply=False, selection=None, production=None):
             db.execute("PRAGMA foreign_keys=ON")
             version = db.execute("PRAGMA user_version").fetchone()[0]
             steps = [(4, "004-catalog.sql"), (5, "005-research.sql"), (6, "006-production.sql"),
-                     (7, "007-workflow.sql"), (8, "008-storyboards.sql"), (9, "009-returns.sql")]
+                     (7, "007-workflow.sql"), (8, "008-storyboards.sql"), (9, "009-returns.sql"),
+                     (10, "010-douyin.sql")]
             latest = steps[-1][0]
             if not 3 <= version <= latest:
                 raise ValueError("请先使用新版运行工作台，检查数据库版本")

@@ -23,6 +23,7 @@
     "setup:captions": "node tools/setup.mjs captions",
     "setup:speech": "node tools/setup.mjs recognition",
     "setup:enhancement": "node tools/setup.mjs enhancement",
+    "setup:douyin": "node tools/setup.mjs douyin",
     "setup:full": "node tools/setup.mjs full"
   },
   "dependencies": {

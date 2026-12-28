@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | [pixverse-cleaner](https://github.com/erikirby/pixverse-cleaner/tree/d627157) | 沿用本地定制的字幕编辑器、渲染、视频探测、母图修复、语音分句和增强网络加载代码。按职责拆分到 modules/editor、modules/transcription、modules/enhancement 和独立工作进程 | 保留 [MIT 声明](../modules/enhancement/LICENSE.pixverse-cleaner)。不依赖原仓库、原 Web 服务或其虚拟环境 |
 | [media-parser](../vendor/media-parser/NOTICE.md) | 精简解析器，适配层位于 modules/extraction | 以 REVISION 和许可证为准。升级需重测静态页面、拒绝非公开目标和文件大小限制 |
+| [抖音上传助手](https://github.com/CaptainJike/social-media-upload-douyin/tree/517a728ec6cfbb388800543e4929b2bbffdd40e1) | 复用 [Python 核心及 MIT 声明](../modules/publishing/douyin_upload.py) 和模拟页面。移除 CLI 与命令生成页，改用本机管道、工作台确认、账号浏览器目录、SQLite 选片防重和封面复核。可选 Python Playwright 与 greenlet 使用项目虚拟环境，浏览器另装，成本为本机存储、算力和上传流量 | 查重时标题送往抖音，用户另行确认选片后才提交视频及所选文案与封面。升级时核对页面控件与回读逻辑，运行离线回归。停用后仍可下载原件手动发布 |
 | [SocialScript](https://github.com/Fuqianjiao/SocialScript/tree/c5d0493) | 借鉴发布文案和口播分开处理的思路 | 独立实现，无原项目运行依赖 |
 | [OpenTV](https://github.com/nexu-io/opentv) | 可选。按账号读已有工程，自动接收正式导出，另通过本地 MCP 创建独立画布和素材节点。跳转已关联画布需要本机服务 | [读取](../integrations/opentv/index.mjs)与[建画布](../integrations/opentv/storyboard.mjs)分开。以实际工具列表和节点回读为准 |
 | [Concat](https://github.com/jub0t/Concat) | 可选。只读汇总旧工程，[自动回传](../integrations/exports.mjs)已绑定工程的成片。通过官方 MCP 独立进程生成新时间线、导入素材、写字幕和回读核对 | [读取](../integrations/concat/index.mjs)与[建工程](../integrations/concat/timeline.mjs)分开。使用 0.2.15 测试，未复制或打包上游代码 |
@@ -14,4 +15,4 @@
 
 两个外部程序按各自项目许可独立安装和升级。仅用 [本地标准输入输出](../integrations/editor-mcp.mjs) 连接，不转发工作台中的密钥或账号凭据。生成操作不调用模型，新增开销来自本机算力和工程存储。卸载外部程序后可用本地 FFmpeg 和字幕编辑器继续。升级后可设置两个程序入口，运行 `STORYBOARD_TEST_EDITORS=1 node --test tests/storyboard.test.mjs`，使用临时账号和合成素材核对两条联动链路。
 
-前端使用 package-lock.json，Python 使用 requirements.in 与 requirements.lock。基础环境只安装解析器依赖，按需安装的字幕、语音与增强组件共用锁定版本。安装入口见 [README](../README.md#本地工具按需安装)。模型选择与来源见 models/manifest.json，分发权重前必须另行核对相关授权。核心目录不得直接导入个人工作区或上游仓库。
+前端使用 package-lock.json，Python 使用 requirements.in 与 requirements.lock。基础环境只安装解析器依赖，按需安装的字幕、语音、增强与上传组件共用锁定版本。安装入口见 [README](../README.md#本地工具按需安装)。模型选择与来源见 models/manifest.json，分发权重前必须另行核对相关授权。核心目录不得直接导入个人工作区或上游仓库。

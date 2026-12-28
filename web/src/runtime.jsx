@@ -7,6 +7,7 @@ const labels = {
   captions: ['视频与字幕', '本地缩放、字幕编辑与导出 · 约 124 MB'],
   recognition: ['语音识别', '本地识别和校词 · 约 202 MB，需另备模型'],
   enhancement: ['固定机位增强', 'Torch 约 585 MB，另需字幕工具、自备权重和母图'],
+  douyin: ['抖音上传助手', '用独立浏览器核对账号并填写作品，需本机 Chrome 或 Edge'],
   speech: ['Whisper small', '联网下载约 460 MB，同时准备语音识别组件'],
 }
 export function RuntimeTools({ parts = Object.keys(labels), compact = false }) {

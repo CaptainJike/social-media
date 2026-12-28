@@ -1,3 +1,4 @@
+import { douyin } from './douyin.mjs'
 import { monitor } from './returns.mjs'
 import { setDestination } from '../storage/returns.mjs'
 import { capabilities } from '../tools/runtime.mjs'
@@ -103,6 +104,7 @@ export function server(
   recognize,
   account = { name: '本地工作台', preset: 'standard' },
   registry,
+  douyinWorker,
 ) {
   const db = store(dir)
   const returns = account.id ? monitor(db.db, dir) : null
@@ -111,6 +113,8 @@ export function server(
   const profile = () => db.db.prepare('SELECT platform,audience,style,revision FROM profile').get()
   const settings = () => preferences(db.db, account)
   const processor = captions(dir, account.preset)
+  const publisher =
+    account.id && douyin(db.db, dir, () => loadLibrary(root, dir, db.db, account), douyinWorker)
   const parser = mediaParser(dir, mediaWorker)
   const references = breakdowns(db.db, mediaWorker, recognize, () => settings().options)
   const app = http.createServer(async (req, res) => {
@@ -184,6 +188,7 @@ export function server(
       if (
         [
           '/api/install',
+          '/api/douyin',
           '/api/settings',
           '/api/connections',
           '/api/concat-route',
@@ -217,6 +222,10 @@ export function server(
         const action = JSON.parse(body)
         if (!action || typeof action !== 'object' || Array.isArray(action))
           return json({ error: '请求数据格式无效' }, 400)
+        if (path === '/api/douyin') {
+          if (!publisher) return json({ error: '请从账号工作台进入' }, 403)
+          return json(publisher.handle(action))
+        }
         if (path === '/api/reveal-edit') return json(await revealEdit(db.db, dir, action))
         if (path === '/api/session') return json(recordSession(db.db, action))
         if (path === '/api/install') return json(await install(action.part))
@@ -407,6 +416,7 @@ export function server(
     }
   })
   app.once('close', () => {
+    publisher?.close()
     returns?.close()
     processor.close()
     db.db.close()
