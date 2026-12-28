@@ -99,6 +99,32 @@ test('browser: independent library MP4 to caption draft, assign without copying,
   await p.getByText('city.mp4', { exact: true }).first().click()
   await p.getByRole('link', { name: '带入视频增强与字幕' }).click()
   await p.locator('.caption-drop strong').filter({ hasText: 'city.mp4' }).waitFor()
+  const selectors = p.locator('.caption-import select')
+  for (const width of [390, 1340]) {
+    await p.setViewportSize({ width, height: 900 })
+    const boxes = await selectors.evaluateAll((fields) =>
+      fields.map((field) => {
+        const css = getComputedStyle(field)
+        const { left, right } = field.getBoundingClientRect()
+        return {
+          left,
+          right,
+          appearance: css.appearance,
+          icon: css.backgroundImage,
+          position: css.backgroundPosition,
+          padding: parseFloat(css.paddingInlineEnd),
+        }
+      }),
+    )
+    assert.equal(boxes.length, 4)
+    for (const box of boxes) {
+      assert.equal(box.appearance, 'none')
+      assert.match(box.icon, /image\/svg\+xml/)
+      assert.equal(box.position, 'calc(100% - 14px) 50%')
+      assert(box.padding >= 38 && box.left >= 0 && box.right <= width)
+      if (width === 390) assert.equal(box.right, boxes[0].right)
+    }
+  }
   await p.getByLabel('输出画幅').selectOption('source')
   await p.getByLabel('识别语言').selectOption('auto')
   const sent = p.waitForRequest((r) => r.url().endsWith('/api/captions/process'))
