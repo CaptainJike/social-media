@@ -1,3 +1,4 @@
+import { TemplatePicker } from './distill'
 import { Screening, ScriptCheck, TopicScorePanel, latestScoreFor } from './production'
 import { scope } from './scope'
 import { collectionIssue } from '../../modules/topics/preflight.mjs'
@@ -42,6 +43,20 @@ import {
 } from './ui'
 export function Editor({ topic: t = {}, close }) {
   const { run, s, busy } = useApp()
+  const [draft, setDraft] = useState({ ...t, audience: t.audience ?? s.profile.audience })
+  const bind = (name) => ({
+    controlled: true,
+    value: draft[name] ?? '',
+    onChange: (e) => setDraft({ ...draft, [name]: e.target.value }),
+  })
+  function apply(values) {
+    if (
+      ['title', 'hook', 'source', 'evidence'].some((k) => draft[k]) &&
+      !window.confirm('替换标题、开场、受众、出处与证据栏，并关联所选知识卡？')
+    )
+      return
+    setDraft({ ...draft, ...values })
+  }
   return (
     <Modal title={t.id ? '编辑选题' : '新建选题'} close={close}>
       <form
@@ -57,7 +72,7 @@ export function Editor({ topic: t = {}, close }) {
               createProject,
               pendingScore: t.pendingScore,
               research: t.research,
-              knowledge: t.knowledge,
+              knowledge: draft.knowledge,
             },
             createProject ? '选题已保存，已创建制作项目' : '选题已保存',
           )
@@ -67,6 +82,7 @@ export function Editor({ topic: t = {}, close }) {
           }
         }}
       >
+        {!t.id && !t.pendingScore && !t.research && <TemplatePicker apply={apply} />}
         {s.assets.length > 0 && (
           <Field
             label="引用账号素材"
@@ -82,7 +98,7 @@ export function Editor({ topic: t = {}, close }) {
           required
           maxLength={90}
           placeholder="这期帮观众做什么决定？"
-          value={t.title}
+          {...bind('title')}
         />
         <div className="pair">
           <Field
@@ -113,12 +129,12 @@ export function Editor({ topic: t = {}, close }) {
         <Field
           name="hook"
           label="开场一句话"
-          value={t.hook}
+          {...bind('hook')}
           placeholder="先说结果、反差或实际影响"
           maxLength={240}
         />
         <div className="pair">
-          <Field name="audience" label="受影响的人" value={t.audience ?? s.profile.audience} />
+          <Field name="audience" label="受影响的人" {...bind('audience')} />
           <Field name="timing" label="时效与截止日期" value={t.timing} maxLength={80} />
         </div>
         <Field
@@ -126,14 +142,14 @@ export function Editor({ topic: t = {}, close }) {
           label="原始出处"
           readOnly={Boolean(t.pendingScore)}
           placeholder="官方链接、第三方实测或本地资料名称"
-          value={t.source}
+          {...bind('source')}
           maxLength={900}
         />
         <Field
           name="evidence"
           label="可以展示的证据"
           multi
-          value={t.evidence}
+          {...bind('evidence')}
           placeholder="录屏、截图、图表或待核实的事实"
           maxLength={1500}
         />

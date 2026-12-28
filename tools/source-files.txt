@@ -39,6 +39,7 @@ modules/extraction/media-parser.mjs
 modules/extraction/media_worker.py
 modules/publishing/douyin_upload.py
 modules/topics/commands.mjs
+modules/topics/distill.mjs
 modules/topics/feed.mjs
 modules/topics/preferences.mjs
 modules/topics/preflight.mjs
@@ -69,6 +70,7 @@ storage/assets.mjs
 storage/database.mjs
 storage/drafts.py
 storage/import-draft.mjs
+storage/distillation.mjs
 storage/knowledge.mjs
 storage/migrations/001-studio.sql
 storage/migrations/002-profile.sql
@@ -83,6 +85,7 @@ storage/migrations/010-douyin.sql
 storage/migrations/011-scoring.sql
 storage/migrations/012-score-evidence.sql
 storage/migrations/013-knowledge.sql
+storage/migrations/014-distillation.sql
 storage/returns.mjs
 storage/scores.mjs
 storage/storyboards.mjs
@@ -111,6 +114,7 @@ tests/storyboard.test.mjs
 tests/workbench.test.mjs
 tools/backup.mjs
 tools/connect.mjs
+tools/distill-model.mjs
 tools/legacy/checkout.py
 tools/legacy/intake.py
 tools/legacy/intake_history.py
@@ -186,6 +190,7 @@ web/src/catalog.css
 web/src/catalog.jsx
 web/src/composer.jsx
 web/src/controls.css
+web/src/distill.jsx
 web/src/douyin.css
 web/src/douyin.jsx
 web/src/footage.jsx

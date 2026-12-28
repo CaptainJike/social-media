@@ -1,3 +1,4 @@
+import { analyses } from './distillation.mjs'
 import { randomUUID } from 'node:crypto'
 import { readState, transaction } from './database.mjs'
 import { check } from './storyboards.mjs'
@@ -171,6 +172,7 @@ export function graph(db, lib, state = readState(db), currency) {
     )
     for (const id of a.related || []) link(key, 'asset:' + id, '文档引用')
   }
+  const reports = analyses(db)
   const sources = new Map()
   for (const { card, source } of all('SELECT * FROM knowledge_sources ORDER BY rowid')) {
     if (!sources.has(card)) sources.set(card, [])
@@ -180,7 +182,11 @@ export function graph(db, lib, state = readState(db), currency) {
   for (const { id, kind, title, body, ...fields } of all(
     'SELECT * FROM knowledge_cards ORDER BY updated DESC,rowid DESC',
   )) {
-    add('card:' + id, kind, title, body, null, { ...fields, sources: sources.get(id) || [] })
+    add('card:' + id, kind, title, body, null, {
+      ...fields,
+      analysis: reports.get(id),
+      sources: sources.get(id) || [],
+    })
   }
   for (const { topic, source } of all('SELECT * FROM topic_origins'))
     link('topic:' + topic, source, '灵感来源')
@@ -238,6 +244,12 @@ export function saveKnowledge(db, lib, action) {
         'INSERT INTO knowledge_cards(kind,title,body,tags,updated,id) VALUES(?,?,?,?,?,?)',
       ).run(...args)
     else {
+      const previous = index.get(key)
+      check(
+        !previous?.analysis ||
+          (previous.kind === kind && JSON.stringify(previous.sources) === JSON.stringify(sources)),
+        '分析卡的类型和样本固定，请另建蒸馏',
+      )
       check(index.get(key)?.sources && Number.isSafeInteger(revision), '卡片不存在')
       check(
         db

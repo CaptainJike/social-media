@@ -13,6 +13,7 @@
     "setup": "node tools/setup.mjs",
     "source:zip": "node tools/python.mjs tools/package_source.py",
     "doctor": "node tools/setup.mjs doctor",
+    "model:distill": "node tools/distill-model.mjs",
     "model:speech": "node tools/setup.mjs speech",
     "test:parser": "node tools/python.mjs tests/media_worker_test.py",
     "project:checkout": "node tools/python.mjs tools/legacy/checkout.py",

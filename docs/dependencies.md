@@ -8,6 +8,8 @@
 | [SocialScript](https://github.com/Fuqianjiao/SocialScript/tree/c5d0493) | 借鉴发布文案和口播分开处理的思路 | 独立实现，无原项目运行依赖 |
 | [OpenTV](https://github.com/nexu-io/opentv) | 可选。按账号读已有工程，自动接收正式导出，另通过本地 MCP 创建独立画布和素材节点。跳转已关联画布需要本机服务 | [读取](../integrations/opentv/index.mjs)与[建画布](../integrations/opentv/storyboard.mjs)分开。以实际工具列表和节点回读为准 |
 | [Concat](https://github.com/jub0t/Concat) | 可选。只读汇总旧工程，[自动回传](../integrations/exports.mjs)已绑定工程的成片。通过官方 MCP 独立进程生成新时间线、导入素材、写字幕和回读核对 | [读取](../integrations/concat/index.mjs)与[建工程](../integrations/concat/timeline.mjs)分开。使用 0.2.15 测试，未复制或打包上游代码 |
+| [OpenAI Responses API](https://developers.openai.com/api/docs/guides/structured-outputs) | 可选付费分析。使用 Node 原生请求，按账号配置模型与推理强度，逐次确认发送范围。密钥只在服务内存中 | 更换模型先核对结构化输出与推理参数，停用时清除密钥。可改为本地推理或手写 |
+| [llama.cpp b13368](https://github.com/ggml-org/llama.cpp/releases/tag/b13368) 与 [Qwen3 4B Instruct](https://ollama.com/library/qwen3:4b-instruct) | 可选本机分析。按需下载 macOS arm64 运行包与 GGUF 权重，分别遵循 MIT、Apache 2.0。约 2.52 GB 下载，运行时占用本机内存与算力。临时输入放在账号目录，任务结束清理，无常驻服务 | 版本与摘要见模型清单。升级时核对许可证、输出标记、指令格式和结构约束，用合成样本复验。退出时停止推理，可单独移走对应 .tools 版本目录和 models 权重，已有分析卡仍可用 |
 | Codex | 可选。启用账号内任务队列，由用户复制接续说明到本机会话 | 无 SDK、账号凭据或自动调用，关闭后本地制作与审片照常可用 |
 | 制作工具 | 独立实现八维试评、口播检查、计时、亮度差采样与接缝检查，复用本机 FFmpeg。工具样例和已采集榜单分开展示 | 无需原工具目录或云端服务，不调用声音克隆、外部生成或付费接口 |
 | Ego Lite | 本地合成上传测试辅助 | 可选，不传递账户凭证 |

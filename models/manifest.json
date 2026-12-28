@@ -9,5 +9,14 @@
     "filename": "realesr-animevideov3.pth",
     "sha256": "b8a8376811077954d82ca3fcf476f1ac3da3e8a68a4f4d71363008000a18b75d",
     "purpose": "MoliCat 480P 固定机位增强"
+  },
+  "distill": {
+    "name": "Qwen3-4B-Instruct-2507",
+    "filename": "qwen3-4b-instruct.gguf",
+    "size": 2497280480,
+    "sha256": "85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9",
+    "purpose": "本地口播蒸馏",
+    "runtime": "b13368",
+    "runtimeSha256": "615d610946ca893197d29d6fe4fced29db4a65aafc06c6883617902cdf8b066c"
   }
 }

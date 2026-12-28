@@ -101,6 +101,7 @@ export function server(directory = defaultData, overrides = {}) {
             profile,
             accounts,
             overrides.douyinWorker,
+            overrides.analysisTransport,
           ),
         )
       }

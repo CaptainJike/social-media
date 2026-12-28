@@ -25,6 +25,7 @@ import { render } from './render.mjs'
 import { saveBoard } from '../storage/storyboards.mjs'
 import { boardView, buildEdit, localEditors, revealEdit } from './storyboard.mjs'
 import { store } from './store.mjs'
+import { distillation, templates } from '../storage/distillation.mjs'
 import { graph, saveKnowledge } from '../storage/knowledge.mjs'
 import { captions } from './captions.mjs'
 import { mediaParser, savedMedia } from '../modules/extraction/media-parser.mjs'
@@ -107,8 +108,10 @@ export function server(
   account = { name: '本地工作台', preset: 'standard' },
   registry,
   douyinWorker,
+  analysisTransport,
 ) {
   const db = store(dir)
+  const ai = distillation(db.db, dir, analysisTransport)
   const returns = account.id ? monitor(db.db, dir) : null
   let rendering = false,
     lib = loadLibrary(root, dir, db.db, account)
@@ -151,9 +154,13 @@ export function server(
       )
         return json({ error: '仅允许本机同源访问' }, 403)
       const path = req.url.split('?')[0]
+      if (path === '/api/knowledge/templates' && req.method === 'GET') return json(templates(db.db))
       if (path === '/api/knowledge' && req.method === 'GET') {
         lib = loadLibrary(root, dir, db.db, account)
-        return json(graph(db.db, lib, db.read(), settings().options.currency))
+        return json({
+          ...graph(db.db, lib, db.read(), settings().options.currency),
+          ai: ai.config(),
+        })
       }
       const marks = path.match(/^\/api\/assets\/([\w-]+)\/markers$/)
       if (marks && req.method === 'GET') {
@@ -230,6 +237,13 @@ export function server(
         const action = JSON.parse(body)
         if (!action || typeof action !== 'object' || Array.isArray(action))
           return json({ error: '请求数据格式无效' }, 400)
+        if (path === '/api/knowledge' && action.type === 'configure')
+          return json(ai.configure(action))
+        if (path === '/api/knowledge' && action.type === 'distill') {
+          const ctrl = new AbortController()
+          res.once('close', () => ctrl.abort())
+          return json(await ai.run(action, ctrl.signal))
+        }
         if (path === '/api/douyin') {
           if (!publisher) return json({ error: '请从账号工作台进入' }, 403)
           return json(publisher.handle(action))

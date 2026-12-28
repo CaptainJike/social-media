@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import { scope } from './scope'
 import { useApp, Field, Modal, IconButton, TabButton, Empty, clock } from './ui'
+import { Analyze, ModelSettings, Report, topicFrom, request } from './distill'
 import { Galaxy } from './galaxy'
 import './knowledge.css'
 
@@ -94,7 +95,8 @@ function sampleText(rows, kind) {
     ),
   ].join('\n\n')
 }
-function CardForm({ initial, index, kinds, save, busy, close }) {
+function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }) {
+  const [analyzing, lock] = useState(false)
   const { notify } = useApp()
   const draftKey =
     'studio:knowledge:' +
@@ -169,7 +171,7 @@ function CardForm({ initial, index, kinds, save, busy, close }) {
         className="knowledge-form"
         onSubmit={async (ev) => {
           ev.preventDefault()
-          if (!busy && valid) {
+          if (!busy && !analyzing && valid) {
             const saved = await save({
               type: 'save',
               kind,
@@ -186,6 +188,7 @@ function CardForm({ initial, index, kinds, save, busy, close }) {
       >
         <Field
           name="kind"
+          disabled={analyzing || !!initial.analysis}
           label="知识类型"
           options={kinds}
           value={kind}
@@ -209,7 +212,7 @@ function CardForm({ initial, index, kinds, save, busy, close }) {
           value={tags}
           onChange={(e) => setTags(e.target.value)}
         />
-        <section className="source-box">
+        <fieldset className="source-box" disabled={analyzing || !!initial.analysis}>
           <strong>来源 · {sources.length}</strong>
           <p className="helper">{help}</p>
           {sources.map((k) => (
@@ -261,12 +264,15 @@ function CardForm({ initial, index, kinds, save, busy, close }) {
               <p>{summary}</p>
             </details>
           )}
-        </section>
+        </fieldset>
+        {distill && !initial.key && (
+          <Analyze {...{ ai, change, selected, kind, valid, lock, done }} busy={analyzing} />
+        )}
         <Field
           controlled
           multi
           name="body"
-          label={distill ? '蒸馏结论' : '正文'}
+          label={initial.analysis ? '补充笔记' : distill ? '蒸馏结论' : '正文'}
           required
           rows={5}
           maxLength={6000}
@@ -300,7 +306,7 @@ function CardForm({ initial, index, kinds, save, busy, close }) {
               插入样本摘要
             </button>
           )}
-          <button className="primary" disabled={busy || !valid}>
+          <button className="primary" disabled={busy || analyzing || !valid}>
             {busy ? '保存中…' : '保存知识卡'}
           </button>
         </footer>
@@ -429,6 +435,7 @@ function Inspector({ node, links, open, save, busy, form, index }) {
   const { edit } = useApp()
   const s = node.sample
   const draft = () => {
+    if (node.analysis) return edit(topicFrom(node))
     const title = excerpt(node.title, 90)
     edit({
       title,
@@ -459,6 +466,7 @@ function Inspector({ node, links, open, save, busy, form, index }) {
       <h2 aria-live="polite">{node.title}</h2>
       {node.tags && <small>{node.tags}</small>}
       <p className="inspector-copy">{node.body}</p>
+      {node.analysis && <Report analysis={node.analysis} />}
       {node.sources?.some((k) => !index.has(k)) && (
         <p className="warn">部分来源已移走，保留原笔记。</p>
       )}
@@ -466,7 +474,9 @@ function Inspector({ node, links, open, save, busy, form, index }) {
         <div className="relation-list">
           {links.map(({ node: n, label }) => (
             <button key={n.key} onClick={() => open(n)}>
-              <small>{label}</small>
+              <small>
+                {node.analysis && n.sample ? '样本 ' + (node.sources.indexOf(n.key) + 1) : label}
+              </small>
               <span>{n.title}</span>
               <ChevronRight />
             </button>
@@ -519,22 +529,6 @@ function connections(data, index, key) {
   }
   return [...found.values()]
 }
-const endpoint = scope + '/api/knowledge'
-async function request(body, signal) {
-  const r = await fetch(
-    endpoint,
-    body
-      ? {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        }
-      : { signal },
-  )
-  const value = await r.json()
-  if (!r.ok) throw Error(value.error || '知识库读取失败')
-  return value
-}
 export function Knowledge({ atlas = false, id, action }) {
   const { s, notify } = useApp()
   const [data, set] = useState(null),
@@ -578,7 +572,13 @@ export function Knowledge({ atlas = false, id, action }) {
         (n) =>
           (tab === '全部' || (tab === '我的卡片' ? n.sources : n.pinned)) &&
           (!kind || n.kind === kind) &&
-          [n.kind, n.title, n.body, n.tags]
+          [
+            n.kind,
+            n.title,
+            n.body,
+            n.tags,
+            ...Object.values(n.analysis || {}).filter((v) => typeof v === 'string'),
+          ]
             .join(' ')
             .toLowerCase()
             .includes(query.trim().toLowerCase()),
@@ -641,6 +641,13 @@ export function Knowledge({ atlas = false, id, action }) {
       ? { kind: distills[action], sources: [key], title: excerpt(routeNode.title, 120) }
       : null
   const initial = form || preset
+  const change = (ai) => set((prev) => ({ ...prev, ai }))
+  function done(result) {
+    edit(null)
+    location.hash = '#knowledge/' + result.key
+    notify(result.cached ? '已打开相同版本的分析，无需重复调用模型' : 'AI 分析已存入当前账号知识库')
+    reload((x) => x + 1)
+  }
   return (
     <div className="knowledge">
       <div className="section toolbar">
@@ -654,6 +661,7 @@ export function Knowledge({ atlas = false, id, action }) {
             {atlas ? <BookOpen /> : <Orbit />}
             {atlas ? '浏览知识库' : '探索星图'}
           </a>
+          <ModelSettings ai={data.ai} change={change} />
           <button disabled={!pool.length} onClick={draw}>
             <Shuffle />
             抽灵感
@@ -771,6 +779,9 @@ export function Knowledge({ atlas = false, id, action }) {
         <CardForm
           key={initial.key || action + ':' + key}
           initial={initial}
+          ai={data.ai}
+          change={change}
+          done={done}
           index={index}
           kinds={data.kinds}
           save={save}

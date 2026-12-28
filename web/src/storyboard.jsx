@@ -1,3 +1,4 @@
+import { TemplatePicker } from './distill'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
@@ -317,6 +318,11 @@ function Board({ episode: e, initial }) {
             <h3>脚本</h3>
             <small>{check.chars} 字 · 每镜最多 24 字</small>
           </div>
+          <TemplatePicker
+            topic={e.topic}
+            script={script}
+            apply={(value) => update({ script: value })}
+          />
           <textarea
             aria-label="脚本正文"
             rows={shots.length ? 2 : 5}

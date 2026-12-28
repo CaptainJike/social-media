@@ -35,6 +35,7 @@ export function openDatabase(dir) {
       '011-scoring.sql',
       '012-score-evidence.sql',
       '013-knowledge.sql',
+      '014-distillation.sql',
     ]
     transaction(db, () => {
       const current = db.prepare('PRAGMA user_version').get().user_version
