@@ -176,5 +176,6 @@ export function teamServer(root, { origin, provider, bootstrap, clock = Date.now
     flows.clear()
     auth.close()
   })
+  app.simulation = workspace.simulation
   return app
 }

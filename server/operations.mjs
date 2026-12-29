@@ -1,3 +1,6 @@
+import { jobRoutes } from './jobs.mjs'
+import { deliveryRoutes } from './delivery.mjs'
+import { simulation } from './simulation.mjs'
 import { boardRoutes, projectDefaults } from './versions.mjs'
 import { artifactRoutes } from './artifacts.mjs'
 import { randomUUID } from 'node:crypto'
@@ -8,6 +11,8 @@ import { allows, authorize, permissions } from './policy.mjs'
 import { prepareAsset, register, stream } from './team-media.mjs'
 
 const routes = [
+  ...jobRoutes,
+  ...deliveryRoutes,
   ...boardRoutes,
   ...artifactRoutes,
   [
@@ -215,6 +220,11 @@ export function operations(auth, clock) {
   }
   return {
     handle,
+    simulation(space) {
+      const root = auth.accounts.root(space)
+      if (!opened.has(space)) opened.set(space, scopeStore(root, space))
+      return simulation({ ...opened.get(space), auth, clock })
+    },
     close() {
       for (const { db } of opened.values()) db.close()
     },

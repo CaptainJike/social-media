@@ -115,6 +115,7 @@ export async function team(t, options = {}) {
     login,
     call,
     provider,
+    simulation: (space) => app.simulation(space),
     advance: (ms) => (now += ms),
     restart: async () => {
       await stop()

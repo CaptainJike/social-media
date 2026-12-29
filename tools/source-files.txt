@@ -56,8 +56,10 @@ server/artifacts.mjs
 server/asset-video.mjs
 server/caption_worker.py
 server/captions.mjs
+server/delivery.mjs
 server/douyin.mjs
 server/hailuo_jobs.py
+server/jobs.mjs
 server/library.mjs
 server/main.mjs
 server/operations.mjs
@@ -65,6 +67,7 @@ server/policy.mjs
 server/render.mjs
 server/returns.mjs
 server/runtime.mjs
+server/simulation.mjs
 server/store.mjs
 server/storyboard.mjs
 server/team-media.mjs
@@ -95,6 +98,7 @@ storage/migrations/013-knowledge.sql
 storage/migrations/014-distillation.sql
 storage/migrations/015-spaces.sql
 storage/migrations/016-versions.sql
+storage/migrations/017-jobs.sql
 storage/platform.mjs
 storage/returns.mjs
 storage/scores.mjs
@@ -125,6 +129,7 @@ tests/storyboard.test.mjs
 tests/team-access.test.mjs
 tests/team-fixture.mjs
 tests/team-identity.test.mjs
+tests/team-jobs.test.mjs
 tests/team-versions.test.mjs
 tests/workbench.test.mjs
 tools/backup.mjs
