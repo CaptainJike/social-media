@@ -64,7 +64,7 @@ export function registry(directory, { team = false } = {}) {
       else {
         const workspace = openDatabase(stage)
         try {
-          prepare(stage, workspace)
+          prepare(stage, workspace, id)
         } finally {
           workspace.close()
         }

@@ -56,6 +56,7 @@ export async function team(t, options = {}) {
             host: new URL(origin).host,
             origin,
             'x-studio-action': '1',
+            'idempotency-key': randomUUID(),
             cookie,
             'content-type': 'application/json',
             ...(rev != null ? { 'if-match': '"' + rev + '"' } : {}),
@@ -107,6 +108,9 @@ export async function team(t, options = {}) {
     return Object.assign(req, me, { subject, cookie })
   }
   return {
+    get url() {
+      return base
+    },
     root,
     login,
     call,

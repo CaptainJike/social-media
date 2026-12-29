@@ -59,11 +59,14 @@ server/douyin.mjs
 server/hailuo_jobs.py
 server/library.mjs
 server/main.mjs
+server/operations.mjs
+server/policy.mjs
 server/render.mjs
 server/returns.mjs
 server/runtime.mjs
 server/store.mjs
 server/storyboard.mjs
+server/team-media.mjs
 server/team.mjs
 server/workspace.mjs
 storage/accounts.mjs
@@ -88,6 +91,8 @@ storage/migrations/011-scoring.sql
 storage/migrations/012-score-evidence.sql
 storage/migrations/013-knowledge.sql
 storage/migrations/014-distillation.sql
+storage/migrations/015-spaces.sql
+storage/platform.mjs
 storage/returns.mjs
 storage/scores.mjs
 storage/storyboards.mjs
@@ -114,6 +119,7 @@ tests/release.test.mjs
 tests/seed.mjs
 tests/settings.test.mjs
 tests/storyboard.test.mjs
+tests/team-access.test.mjs
 tests/team-fixture.mjs
 tests/team-identity.test.mjs
 tests/workbench.test.mjs

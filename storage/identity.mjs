@@ -1,3 +1,4 @@
+import { initialize } from './platform.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID, randomBytes, createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
@@ -253,7 +254,7 @@ export function identity(root, { bootstrap, issuer, clock = Date.now }) {
       }
       if (kind === 'spaces' && method === 'POST' && !id) {
         const label = cleanText(b.label, 40)
-        const space = accounts.create(randomUUID())
+        const space = accounts.create(randomUUID(), (_, db, id) => initialize(db, id))
         run('INSERT INTO spaces(id,org,label) VALUES(?,?,?)', space.id, org, label)
         event(u, 'create', space.id)
         return { id: space.id, label }

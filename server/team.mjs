@@ -1,3 +1,4 @@
+import { operations } from './operations.mjs'
 import { createServer } from 'node:http'
 import * as oidc from 'openid-client'
 import { identity, requireThat as check, token } from '../storage/identity.mjs'
@@ -42,6 +43,7 @@ export function teamServer(root, { origin, provider, bootstrap, clock = Date.now
     'HTTPS_REQUIRED',
   )
   const auth = identity(root, { issuer: provider.issuer, bootstrap, clock })
+  const workspace = operations(auth, clock)
   const flows = new Map()
   const app = createServer(async (req, res) => {
     const requestId = token()
@@ -125,6 +127,8 @@ export function teamServer(root, { origin, provider, bootstrap, clock = Date.now
       }
       const version = req.headers['if-match']?.replace(/^"(\d+)"$/, '$1')
       const rev = version === undefined ? null : Number(version)
+      if (parts[0] === 'spaces' && parts.length >= 3)
+        return await workspace.handle({ key, parts, req, res, reply, requestId, rev, payload })
       const body = await payload(req)
       user = auth.session(key, parts[0] === 'orgs' && method !== 'GET')
       if (method === 'GET' && route === 'me') return reply(200, auth.who(user))
@@ -160,6 +164,7 @@ export function teamServer(root, { origin, provider, bootstrap, clock = Date.now
     }
   })
   app.once('close', () => {
+    workspace.close()
     flows.clear()
     auth.close()
   })
