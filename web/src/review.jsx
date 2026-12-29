@@ -283,6 +283,11 @@ function Player({ v, list }) {
               { vertical: 9 / 16, horizontal: 16 / 9, square: 1 }[s.options.ratio],
           ) > 0.01 && <p className="warn">此工程的画幅与账号默认设置不同，请核对画幅设置。</p>}
         {format === 'mp4' && <Footage key={v.url} source={v} player={video} />}
+        {open.length > 0 && (
+          <small>
+            定稿前请先处理当前版本的笔记。{v.draft && '点击「编辑字幕」可定位到首条未处理笔记。'}
+          </small>
+        )}
         <DeliveryCheck key={'delivery-' + v.key} version={v} openCount={open.length} />
         {!!cues.length && (
           <ScriptCheck key={v.key} initial={cues.map((x) => x.text).join('\n')} name={v.title} />
@@ -450,11 +455,6 @@ function Player({ v, list }) {
             </button>
           )}
         </footer>
-        {open.length > 0 && (
-          <small>
-            定稿前请先处理当前版本的笔记。{v.draft && '点击「编辑字幕」可定位到首条未处理笔记。'}
-          </small>
-        )}
         {v.result === '通过' && (
           <p className="helper">
             {format === 'mp4'

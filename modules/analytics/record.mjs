@@ -1,15 +1,53 @@
-export function recordMetrics(s, a, { getEpisode, amount, str, check, created, id, windows }) {
+export function recordMetrics(s, a, { getEpisode, str, check, created, id, windows }) {
   const e = getEpisode(),
     url = str(a.url, 500, true)
   check(/^https?:\/\/[^\s]+$/i.test(url), '请输入作品链接')
-  const old = s.metrics.find((x) => x.episode === e.id && x.window === a.window && x.url === url)
-  check(old || windows.includes(a.window), '观察窗口无效')
+  const old = a.id == null ? null : s.metrics.find((x) => x.id === a.id)
+  check(a.id == null || old?.episode === e.id, '复盘记录不属于该项目，请核对账号和项目')
+  if (old && a.expectedUpdated !== undefined && a.expectedUpdated !== old.updated)
+    throw Object.assign(Error('复盘记录已更新，请先复制输入再刷新'), { status: 409 })
+  const other = s.metrics.find(
+    (x) => x.episode === e.id && x.window === a.window && x.url === url && x.id !== old?.id,
+  )
+  if (other)
+    throw Object.assign(
+      Error(
+        '该链接和窗口已有记录（' +
+          (other.platform || '平台未填') +
+          ' · ' +
+          (other.plays ?? '—') +
+          ' 播放）。请核对后更新原记录。',
+      ),
+      { status: 409 },
+    )
+  check((old && old.window === a.window) || windows.includes(a.window), '观察窗口无效')
   const row = { episode: e.id, window: a.window, url, updated: created }
-  for (const k of ['plays', 'followers', 'retention', 'finish', 'hours']) {
-    const n = amount(a[k], true)
-    if (['plays', 'followers'].includes(k))
-      check(n === null || Number.isInteger(n), '播放和新增关注应是整数')
-    if (['retention', 'finish'].includes(k)) check(n === null || n <= 100, '百分比不能超过 100')
+  for (const [k, label] of Object.entries({
+    plays: '播放量',
+    followers: '新增关注',
+    retention: '5 秒留存率',
+    finish: '完播率',
+    hours: '制作耗时',
+  })) {
+    const value = a[k] === undefined ? old?.[k] : a[k]
+    if (value == null || value === '') {
+      row[k] = null
+      continue
+    }
+    const n = Number(value)
+    const numeric = typeof value === 'number' || typeof value === 'string'
+    if (k === 'plays' || k === 'followers')
+      check(
+        numeric && /^\d+$/.test(String(value)) && Number.isSafeInteger(n),
+        label + '应为非负安全整数',
+      )
+    else {
+      check(
+        numeric && /^\d+(?:\.\d{1,2})?$/.test(String(value)) && n <= Number.MAX_SAFE_INTEGER,
+        label + '应为非负数，最多两位小数',
+      )
+      if (k !== 'hours') check(n <= 100, label + '应在 0 到 100 之间')
+    }
     row[k] = n
   }
   row.platform = str(a.platform ?? old?.platform, 60)

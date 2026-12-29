@@ -20,6 +20,12 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   const click = (name) => button(name).click()
   const shown = (text) => page.getByText(text, { exact: true }).first().waitFor()
   await page.goto(url)
+  await button('新建选题').focus()
+  await page.keyboard.press('Enter')
+  await field('title').waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('dialog').waitFor({ state: 'detached' })
+  assert(await button('新建选题').evaluate((b) => b === document.activeElement))
   await click('新建选题')
   await field('title').fill('测试选题：空值与来源')
   await field('source').fill('https://example.org')
@@ -59,7 +65,27 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   await shown('卡片往左')
   assert.equal((await read()).notes[0].time, 0.5)
   assert(await button('确认定稿').isDisabled())
-  await page.getByTitle('标为已处理').click()
+  const resolve = page.getByTitle('标为已处理')
+  for (const [width, height] of [
+    [1280, 800],
+    [1458, 800],
+    [1440, 900],
+    [390, 844],
+    [320, 840],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await resolve.scrollIntoViewIfNeeded()
+    await resolve.click({ trial: true, timeout: 2000 })
+    await resolve.focus()
+    assert(
+      await resolve.evaluate((b) => {
+        const { x, y, width, height } = b.getBoundingClientRect()
+        return b.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+      }),
+    )
+  }
+  await page.keyboard.press('Enter')
+  await page.setViewportSize({ width: 1280, height: 810 })
   await click('确认定稿')
   await shown('已定稿')
   await click('编辑信息卡')
@@ -147,6 +173,16 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   const m = (await read()).metrics[0]
   assert.equal(m.retention, null)
   assert.equal(m.followers, 0)
+  await click('更新')
+  await field('url').fill('https://example.org/edited')
+  await field('plays').fill('10000000')
+  await click('保存')
+  await shown('10000000')
+  const corrected = (await read()).metrics
+  assert.deepEqual(
+    corrected.map((x) => [x.id, x.url]),
+    [[m.id, 'https://example.org/edited']],
+  )
   const graph = await read('/api/knowledge')
   assert(graph.nodes.some((n) => n.kind === '费用台账' && n.body.includes('2.50 CNY')))
   assert(graph.edges.some(([a, b]) => a === 'project:' + m.episode && b === 'metric:' + m.id))

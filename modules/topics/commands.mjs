@@ -200,7 +200,6 @@ export function change(s, a, lib, options = defaults()) {
     case 'metrics':
       return recordMetrics(s, a, {
         getEpisode,
-        amount,
         str,
         check,
         created,

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { scope } from './scope'
-import { useApp, Badge } from './ui'
+import { useApp, Badge, Field, Modal } from './ui'
 import {
   evaluateCandidate,
   evaluateDelivery,
@@ -692,9 +692,26 @@ function time(ms) {
     .map((v) => String(v).padStart(2, '0'))
     .join(':')
 }
+export function duration(rows, now = Date.now()) {
+  let last = 0,
+    total = 0,
+    overlap = false
+  for (const x of [...rows].sort((a, b) => a.started - b.started)) {
+    const end = x.ended ?? now
+    if (x.started < last && end > x.started) overlap = true
+    total += Math.max(0, end - Math.max(x.started, last))
+    last = Math.max(last, end)
+  }
+  return { total, overlap }
+}
+function localClock(ms) {
+  const d = new Date(ms)
+  return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, -1)
+}
 export function WorkClock({ episode }) {
   const { s, refresh, notify } = useApp()
   const { sessions, stages } = s.production
+  const [fix, editTime] = useState(null)
   const mine = sessions.filter((r) => r.episode === episode.id)
   const active = mine.find((r) => r.ended == null)
   const [stage, pick] = useState(stages[0]),
@@ -706,17 +723,32 @@ export function WorkClock({ episode }) {
     const t = setInterval(() => tick(Date.now()), 1000)
     return () => clearInterval(t)
   }, [active?.id])
-  async function update() {
+  async function update(event) {
+    event.preventDefault()
+    if (busy) return
+    const request = fix
+      ? {
+          episode: episode.id,
+          ...(fix.ended == null ? { stop: fix.id } : { correct: fix.id, prior: fix.ended }),
+          ended: Date.parse(new FormData(event.currentTarget).get('ended')),
+        }
+      : { episode: episode.id, stage, stop: active?.id }
     setBusy(true)
     try {
-      const res = await fetch(scope + '/api/session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ episode: episode.id, stage, stop: active?.id }),
-      })
-      const value = await res.json()
-      if (!res.ok) throw Error(value.error)
-      notify(active ? '已记录本次用时' : '已开始计时')
+      for (;;) {
+        const res = await fetch(scope + '/api/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(request),
+        })
+        const data = await res.json()
+        if (res.ok) break
+        if (res.status !== 409 || !data.code || request.replace) throw Error(data.error)
+        if (!window.confirm(data.error)) return
+        request.replace = data.code
+      }
+      notify(fix || active ? '已记录本次用时' : '已开始计时')
+      editTime(null)
     } catch (e) {
       notify(e.message, true)
     } finally {
@@ -724,7 +756,7 @@ export function WorkClock({ episode }) {
       setBusy(false)
     }
   }
-  const total = mine.reduce((v, x) => v + Math.max(0, (x.ended ?? now) - x.started), 0)
+  const { total, overlap } = duration(mine, now)
   return (
     <details className="production-tools" open={!!active}>
       <summary>
@@ -747,10 +779,37 @@ export function WorkClock({ episode }) {
         </button>
       </div>
       <small>累计计时 {time(total)} · 切换账号或关闭窗口后继续计时。</small>
-      {mine.slice(0, 6).map((x) => (
+      {overlap && <p className="helper">历史时段有重叠，请核对。累计用时已去重。</p>}
+      {fix && (
+        <Modal title="核对结束时间" close={() => editTime(null)}>
+          <form onSubmit={update}>
+            <p>
+              {fix.stage} · 开始于 {new Date(fix.started).toLocaleString()}
+            </p>
+            <Field
+              name="ended"
+              label="实际结束时间"
+              type="datetime-local"
+              required
+              step="0.001"
+              min={localClock(fix.started)}
+              value={localClock(fix.ended ?? Date.now())}
+            />
+            <footer>
+              <button className="primary" disabled={busy}>
+                保存结束时间
+              </button>
+            </footer>
+          </form>
+        </Modal>
+      )}
+      {mine.map((x) => (
         <p key={x.id}>
           {x.stage} · {new Date(x.started).toLocaleString()} ·{' '}
           {time(Math.max(0, (x.ended ?? now) - x.started))}
+          <button className="link" disabled={busy} onClick={() => editTime(x)}>
+            核对结束时间
+          </button>
         </p>
       ))}
     </details>

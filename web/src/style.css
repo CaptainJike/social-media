@@ -1690,9 +1690,6 @@ dialog.wide {
   padding-inline: 10px;
 }
 .reviewbody > footer {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
   margin-top: 12px;
   padding: 14px 0;
   background: var(--surface);

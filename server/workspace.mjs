@@ -249,7 +249,7 @@ export function server(
           return json(publisher.handle(action))
         }
         if (path === '/api/reveal-edit') return json(await revealEdit(db.db, dir, action))
-        if (path === '/api/session') return json(recordSession(db.db, action))
+        if (path === '/api/session') return json(recordSession(db.db, action, registry, account))
         if (path === '/api/topic-scores') return json(saveTopicScore(db.db, action), 201)
         if (path === '/api/install') return json(await install(action.part))
         if (path === '/api/settings') return json(savePreferences(db.db, account, action))

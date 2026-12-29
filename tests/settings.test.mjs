@@ -464,3 +464,96 @@ test('OpenTV identifies final assets only, preserves legacy review keys, and res
   const raw = await fetch(app2.url + state.captionVersions.find((x) => x.key === legacy.key).url)
   assert.deepEqual(Buffer.from(await raw.arrayBuffer()), readFileSync(file))
 })
+
+test('observations correct by id without insert or collision and validate numbers independently', async (t) => {
+  const dir = temp(t),
+    r = registry(dir)
+  const [a, b] = ['甲', '乙'].map((n) => r.create(n).id)
+  r.close()
+  const { url, close } = await start(t, dir)
+  const A = api(url, a),
+    B = api(url, b)
+  const episode = await project(A),
+    other = await project(B)
+  const row = {
+    type: 'metrics',
+    episode,
+    url: 'https://example.org/a',
+    window: '24h',
+    plays: 9999999,
+  }
+  const id = (await A.cmd(row)).metrics[0].id
+  const change = {
+    ...row,
+    id,
+    url: 'https://example.org/b',
+    plays: 10000000,
+    followers: 0,
+    hours: '0.75',
+  }
+  const fixed = await A.cmd(change)
+  assert.deepEqual(
+    fixed.metrics.map((m) => m.id),
+    [id],
+  )
+  assert.equal(fixed.metrics[0].retention, null)
+  await A.cmd(row)
+  const before = await A.read()
+  await A.cmd({ ...row, id }, 409)
+  await A.cmd(row, 409)
+  await A.cmd({ ...change, revision: fixed.revision }, 409)
+  await B.cmd({ ...change, episode: other }, 400)
+  for (const fields of [
+    { plays: -1 },
+    { plays: 0.1 },
+    { followers: 2 ** 53 },
+    { finish: 101 },
+    { hours: '-2' },
+  ])
+    await A.cmd({ ...change, ...fields }, 400)
+  assert.deepEqual((await A.read()).metrics, before.metrics)
+  await close()
+  assert.deepEqual((await api((await start(t, dir)).url, a).read()).metrics, before.metrics)
+})
+test('one personal clock across accounts, explicit handoff, stale confirmation and recovery', async (t) => {
+  const dir = temp(t),
+    r = registry(dir)
+  const [a, b] = ['甲', '乙'].map((n) => r.create(n).id)
+  r.close()
+  const { url, close } = await start(t, dir)
+  const A = api(url, a),
+    B = api(url, b)
+  const [first, second, third] = [await project(A), await project(A), await project(B)]
+  const startAt = (episode) => ({ episode, stage: '剪辑' })
+  const old = await A.post('session', startAt(first))
+  const conflict = await A.post('session', startAt(second), 409)
+  assert.ok(conflict.code)
+  assert.equal((await A.read()).production.sessions[0].ended, null)
+  await B.post('session', startAt(first), 400)
+  const current = await B.post('session', startAt(third), 409)
+  const switched = await B.post('session', { ...startAt(third), replace: current.code })
+  await A.post('session', { ...startAt(second), replace: conflict.code }, 409)
+  assert.equal(
+    (await A.read()).production.sessions.find((x) => x.id === old.id).ended,
+    switched.started,
+  )
+  await close()
+  const next = await start(t, dir),
+    b2 = api(next.url, b)
+  assert.equal((await b2.read()).production.sessions[0].ended, null)
+  await b2.post('session', { episode: third, stop: switched.id, ended: switched.started - 1 }, 400)
+  await b2.post('session', { episode: third, stop: switched.id, ended: switched.started })
+  const results = await Promise.all(
+    [
+      [a, second],
+      [b, third],
+    ].map(([account, id]) =>
+      fetch(api(next.url, account).base + 'session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(startAt(id)),
+      }),
+    ),
+  )
+  assert.deepEqual(results.map((x) => x.status).sort(), [200, 409])
+})

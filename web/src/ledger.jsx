@@ -1,4 +1,4 @@
-import { ImportedTiming, CalibrationPanel } from './production'
+import { ImportedTiming, CalibrationPanel, duration } from './production'
 import { ImportedRecords } from './catalog'
 import React, { useState } from 'react'
 import { Plus, ArrowUpRight, ReceiptText, Wallet, Clock3 } from 'lucide-react'
@@ -8,8 +8,47 @@ function localTime(iso) {
   const d = new Date(iso)
   return new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
 }
+function WorkTotal({ rows }) {
+  const { total, overlap } = duration(rows)
+  if (!rows.length) return null
+  return (
+    <p className="helper">
+      人工用时（截至刷新）{(total / 3600000).toFixed(2)} 小时
+      {overlap ? ' · 有重叠时段，合计已去重，请到项目核对' : ''}
+    </p>
+  )
+}
+function PossibleDuplicates({ rows }) {
+  const groups = new Map()
+  for (const r of rows) {
+    if (r.plays == null) continue
+    const key = JSON.stringify([
+      r.episode,
+      r.window,
+      r.platform,
+      r.plays,
+      r.followers,
+      r.finish,
+      r.retention,
+    ])
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(r)
+  }
+  const matches = [...groups.values()].filter((items) => items.length > 1)
+  if (!matches.length) return null
+  return (
+    <details className="production-tools">
+      <summary>相同指标的不同链接 · {matches.length} 组待核对</summary>
+      {matches.map((items) => (
+        <p key={items[0].id}>
+          {items[0].window} · {items[0].plays} 播放 · {items.map((x) => x.url).join(' / ')}
+        </p>
+      ))}
+    </details>
+  )
+}
 export function Ledger({ id, report = false }) {
-  const { s, run } = useApp()
+  const { s, run, busy } = useApp()
   const [modal, set] = useState(null),
     [status, change] = useState('待对账')
   const e = s.episodes.find((x) => x.id === id)
@@ -20,10 +59,16 @@ export function Ledger({ id, report = false }) {
     ev.preventDefault()
     const type = report ? 'metrics' : modal.id ? 'settle' : 'fee'
     const fields = Object.fromEntries(new FormData(ev.currentTarget))
+    const copy = ev.nativeEvent.submitter?.value === 'copy'
+    if (report && modal.id) {
+      fields.episode = modal.episode
+      if (!copy) fields.expectedUpdated = modal.updated
+      if (copy && !window.confirm('保留原观察，另存为不同链接或窗口的新观察？')) return
+    }
     if (report)
       for (const key of ['startAt', 'endAt'])
         if (fields[key]) fields[key] = new Date(fields[key]).toISOString()
-    if (await run({ type, id: modal.id, ...fields }, '已保存到本机')) set(null)
+    if (await run({ type, id: copy ? undefined : modal.id, ...fields }, '已保存到本机')) set(null)
   }
   return (
     <>
@@ -67,9 +112,13 @@ export function Ledger({ id, report = false }) {
           ))}
         </div>
       )}
+      {!report && (
+        <WorkTotal rows={s.production.sessions.filter((x) => !e || x.episode === e.id)} />
+      )}
       {!e && !report && <ImportedTiming />}
       {!e && report && <CalibrationPanel />}
       {!e && <ImportedRecords report={report} />}
+      {report && <PossibleDuplicates rows={rows} />}
       <div className="panel table">
         {rows.length ? (
           <table>
@@ -199,6 +248,7 @@ export function Ledger({ id, report = false }) {
             {(report || !modal.id) && (
               <Field
                 name="episode"
+                disabled={!!modal.id}
                 label="制作项目"
                 options={projects}
                 value={modal.episode || e?.id}
@@ -317,6 +367,11 @@ export function Ledger({ id, report = false }) {
               </>
             )}
             <footer>
+              {report && modal.id && (
+                <button type="submit" value="copy" disabled={busy}>
+                  另存观察
+                </button>
+              )}
               <Submit />
             </footer>
           </form>

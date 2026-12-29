@@ -178,8 +178,12 @@ export function Modal({ title, close, children, wide }) {
   const dialog = useRef(null)
   useEffect(() => {
     const d = dialog.current
+    const origin = document.activeElement
     d.showModal()
-    return () => d.close()
+    return () => {
+      d.close()
+      if (origin?.isConnected) origin.focus({ preventScroll: true })
+    }
   }, [])
   return (
     <dialog
