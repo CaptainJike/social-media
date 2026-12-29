@@ -68,9 +68,9 @@ server/workspace.mjs
 storage/accounts.mjs
 storage/assets.mjs
 storage/database.mjs
+storage/distillation.mjs
 storage/drafts.py
 storage/import-draft.mjs
-storage/distillation.mjs
 storage/knowledge.mjs
 storage/migrations/001-studio.sql
 storage/migrations/002-profile.sql
@@ -106,6 +106,7 @@ tests/knowledge.test.mjs
 tests/media-parser.test.mjs
 tests/media_worker_test.py
 tests/migration.test.mjs
+tests/p0-baseline.test.mjs
 tests/production.test.mjs
 tests/release.test.mjs
 tests/seed.mjs
