@@ -1,6 +1,7 @@
 import {
   constants,
   openSync,
+  read,
   closeSync,
   fstatSync,
   realpathSync,
@@ -10,7 +11,7 @@ import {
   unlinkSync,
 } from 'node:fs'
 import { join, basename } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { requireThat as check, cleanText } from '../storage/identity.mjs'
@@ -55,7 +56,6 @@ export async function prepareAsset(ctx, req) {
   }
   const { createWriteStream } = await import('node:fs')
   const { pipeline } = await import('node:stream/promises')
-  const { createHash } = await import('node:crypto')
   const hash = createHash('sha256')
   let count = 0
   const out = createWriteStream(src, { flags: 'wx', mode: 0o600 })
@@ -146,7 +146,22 @@ export function register(ctx) {
   ctx.inserted = true
   return { id, rev: 1 }
 }
-export function stream(ctx, relative, mime) {
+// Verify the bytes on the same descriptor used to stream the registered version.
+async function verifyBytes(ctx, fd, size, expected) {
+  const hash = createHash('sha256')
+  const bytes = Buffer.alloc(256 * 1024)
+  const readChunk = promisify(read)
+  for (let at = 0; at < size; ) {
+    const { bytesRead } = await readChunk(fd, bytes, 0, Math.min(size - at, bytes.length), at)
+    check(bytesRead > 0, 409, 'CONTENT_CHANGED')
+    hash.update(bytes.subarray(0, bytesRead))
+    at += bytesRead
+    if (at % (4 * 1024 * 1024) === 0) ctx.recheck()
+  }
+  check(hash.digest('hex') === expected, 409, 'CONTENT_CHANGED')
+  ctx.recheck()
+}
+export async function stream(ctx, relative, mime, expected) {
   const { req, res } = ctx
   let file
   try {
@@ -155,6 +170,13 @@ export function stream(ctx, relative, mime) {
     check(false, 404, 'NOT_FOUND')
   }
   const { fd, size } = file
+  if (expected)
+    try {
+      await verifyBytes(ctx, fd, size, expected)
+    } catch (err) {
+      closeSync(fd)
+      throw err
+    }
   const range = req.headers.range
   let a = 0,
     b = size - 1

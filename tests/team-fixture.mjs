@@ -6,12 +6,12 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 export const origin = 'https://studio.example.invalid'
-export async function team(t, options = {}) {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), 'studio-team-'))
+export async function team(t, options = {}, drill) {
+  const root = drill?.trial ?? mkdtempSync(join(realpathSync(tmpdir()), 'studio-team-'))
   let now = Date.now(),
     app,
     base
-  const issuer = 'https://identity.example.invalid'
+  const issuer = drill?.issuer ?? 'https://identity.example.invalid'
   const codes = new Map()
   const provider = {
     issuer,
@@ -40,11 +40,11 @@ export async function team(t, options = {}) {
       }),
     )
   }
-  await start(bootstrap)
+  await start(drill ? undefined : bootstrap)
   const stop = () => new Promise((ok) => app.close(ok))
   t.after(async () => {
     if (app.listening) await stop()
-    rmSync(root, { recursive: true, force: true })
+    if (!drill) rmSync(root, { recursive: true, force: true })
   })
   async function call(cookie, path, method = 'GET', data, rev, extra = {}) {
     const resp = await new Promise((ok, fail) => {
@@ -112,6 +112,7 @@ export async function team(t, options = {}) {
       return base
     },
     root,
+    stop,
     login,
     call,
     provider,

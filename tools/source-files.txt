@@ -6,6 +6,7 @@ README.md
 config/paths.py
 docs/dependencies.md
 docs/getting-started.md
+docs/isolated-platform.md
 index.html
 integrations/concat/index.mjs
 integrations/concat/timeline.mjs
@@ -79,6 +80,7 @@ storage/assets.mjs
 storage/database.mjs
 storage/distillation.mjs
 storage/drafts.py
+storage/history.mjs
 storage/identity.mjs
 storage/import-draft.mjs
 storage/knowledge.mjs
@@ -99,6 +101,7 @@ storage/migrations/014-distillation.sql
 storage/migrations/015-spaces.sql
 storage/migrations/016-versions.sql
 storage/migrations/017-jobs.sql
+storage/migrations/018-history.sql
 storage/platform.mjs
 storage/returns.mjs
 storage/scores.mjs
@@ -122,6 +125,7 @@ tests/media_worker_test.py
 tests/migration.test.mjs
 tests/p0-baseline.test.mjs
 tests/production.test.mjs
+tests/rehearsal.test.mjs
 tests/release.test.mjs
 tests/seed.mjs
 tests/settings.test.mjs
@@ -143,6 +147,7 @@ tools/legacy/legacy-assets.mjs
 tools/legacy/migrate.mjs
 tools/package_source.py
 tools/python.mjs
+tools/rehearsal.mjs
 tools/runtime.mjs
 tools/setup.mjs
 tools/source-files.txt

@@ -12,10 +12,17 @@ DB: Path | None = None
 
 @contextmanager
 def connection(write=False):
-    db = sqlite3.connect(DB.resolve().as_uri() + "?mode=rw", uri=True)
+    path = DB.resolve()
+    if (path.parent.parent.parent / ".team").exists():
+        raise ValueError("团队草稿需要授权接口")
+    if (path.parent.parent.parent / ".rehearsal").exists():
+        raise ValueError("迁移演练期间请使用只读资料副本")
+    db = sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
     try:
+        if db.execute("PRAGMA user_version").fetchone()[0] != 14:
+            raise ValueError("草稿数据库版本不兼容")
         with db:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield db

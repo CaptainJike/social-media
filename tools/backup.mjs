@@ -44,6 +44,8 @@ function manifest(dir) {
 function inspect(file) {
   const db = new DatabaseSync(file, { readOnly: true })
   try {
+    if (db.prepare('PRAGMA user_version').get().user_version > 14)
+      throw Error('团队工作区不能通过个人版恢复')
     if (
       db.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok' ||
       db.prepare('PRAGMA foreign_key_check').get()

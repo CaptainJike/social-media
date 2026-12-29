@@ -19,8 +19,6 @@ export function openDatabase(dir) {
   const path = join(dir, 'studio.sqlite')
   const db = new DatabaseSync(path)
   try {
-    chmodSync(path, 0o600)
-    db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;')
     const migrations = [
       '001-studio.sql',
       '002-profile.sql',
@@ -37,6 +35,10 @@ export function openDatabase(dir) {
       '013-knowledge.sql',
       '014-distillation.sql',
     ]
+    const current = db.prepare('PRAGMA user_version').get().user_version
+    if (current > migrations.length) throw Error('数据库版本较新，请升级工作台')
+    chmodSync(path, 0o600)
+    db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;')
     transaction(db, () => {
       const current = db.prepare('PRAGMA user_version').get().user_version
       if (current > migrations.length) throw Error('数据库版本较新，请升级工作台')

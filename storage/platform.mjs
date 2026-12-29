@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { transaction } from './database.mjs'
 import { requireThat as check } from './identity.mjs'
 
-const upgrades = ['015-spaces.sql', '016-versions.sql', '017-jobs.sql']
+const upgrades = ['015-spaces.sql', '016-versions.sql', '017-jobs.sql', '018-history.sql']
 export function initialize(db, space) {
   const version = db.prepare('PRAGMA user_version').get().user_version
   check(version >= 14 && version <= 14 + upgrades.length, 409, 'SCHEMA_MISMATCH')

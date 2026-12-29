@@ -13,6 +13,33 @@ import { prepareAsset, register, stream } from './team-media.mjs'
 const routes = [
   ...jobRoutes,
   ...deliveryRoutes,
+  [
+    'GET',
+    'history/drafts/:draft',
+    'project.read',
+    (c) => {
+      const d = c.get('SELECT id,name,duration,rev FROM drafts WHERE id=?', c.params.draft)
+      check(d, 404, 'NOT_FOUND')
+      return {
+        ...d,
+        readOnly: true,
+        cues: c.all(
+          'SELECT start,end,text FROM cues WHERE draft=? AND original=0 ORDER BY position',
+          d.id,
+        ),
+      }
+    },
+  ],
+  [
+    'GET',
+    'history/drafts/:draft/content',
+    'asset.download',
+    (c) => {
+      const id = c.params.draft
+      check(c.get('SELECT 1 FROM drafts WHERE id=?', id), 404, 'NOT_FOUND')
+      return stream(c, 'drafts/' + id + '/clean.mp4', 'video/mp4')
+    },
+  ],
   ...boardRoutes,
   ...artifactRoutes,
   [
@@ -67,7 +94,7 @@ const routes = [
       check(item, 404, 'NOT_FOUND')
       return kind === 'preview'
         ? stream(c, item.preview, 'image/jpeg')
-        : stream(c, item.original, item.media_type)
+        : stream(c, item.original, item.media_type, item.digest)
     },
   ]),
   [
@@ -208,7 +235,7 @@ export function operations(auth, clock) {
             run('INSERT INTO requests VALUES(?,?,?,?,?,?)', ...keys, bodyHash, json)
             return value
           })
-        : fn(ctx)
+        : await fn(ctx)
       ctx.afterCommit?.()
       if (!res.headersSent) {
         if (result?.rev != null) res.setHeader('ETag', '"' + result.rev + '"')

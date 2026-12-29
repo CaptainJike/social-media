@@ -95,6 +95,9 @@ test('CFG05: copy and reorder identical lines, stale edits and keyed replay', as
   assert.equal(a.shotId, shots[1].shotId)
   assert.notEqual(c.shotId, b.shotId)
   assert.equal(c.copyOf, b.shotId)
+  const unchanged = await save(id, [a, b, c].map(input), { script: 'x' }, 2)
+  assert.equal(unchanged.rev, 2)
+  assert.equal(unchanged.shots[2].copyOf, b.shotId)
   const stale = await put()
   assert.equal(stale.status, 412)
   assert.equal(stale.value.current, 2)
@@ -177,4 +180,25 @@ test('CFG04 CFG07 CFG08: frozen defaults, four real sizes, explicit silence, fai
   assert.notEqual((await out(roll)).id, first.id)
   assert.deepEqual(await ok(e, 'artifacts/' + first.id), first)
   assert.equal((await call(e, 'artifacts/missing')).status, 404)
+})
+test('CFG01 CFG06 archived versions block new plans but remain readable', async (t) => {
+  const s = await studio(t)
+  const b = await s.config('brand', { ratio: 'square', watchWords: ['合成'] })
+  const template = await s.config('template', { pattern: '场景 {visual}' })
+  const project = await s.project({ configRefs: { brand: ref(b), template: ref(template) } })
+  const shots = [{ visual: '画面', generation: generation() }]
+  const saved = await s.save(project, shots)
+  assert.equal(saved.shots[0].payload.prompt, '场景 画面')
+  const path = 'projects/' + project + '/'
+  await s.config('brand', b.body, b, 'archived')
+  assert.equal(
+    (await s.call(s.e, path + 'preview', 'POST', { script: 'text', shots }, 1)).status,
+    409,
+  )
+  await s.config('template', template.body, template, 'archived')
+  const original = await s.ok(s.e, path + 'boards/1')
+  assert.equal(original.snapshotId, saved.snapshotId)
+  const next = await s.save(project, shots, { configRefs: {} }, 1)
+  assert.equal(next.shots[0].payload.prompt, '画面')
+  assert.equal(next.warnings.length, 0)
 })

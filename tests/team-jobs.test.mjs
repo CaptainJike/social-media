@@ -1,9 +1,12 @@
+import { rehearsal } from '../tools/rehearsal.mjs'
+import { registry } from '../storage/accounts.mjs'
+import { rmSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { studio, team, generation } from './team-fixture.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
-async function setup(t, f, name = 'red', adapter = 'alpha') {
+async function setup(t, f, name = 'red', adapter = 'alpha', mixed = false) {
   const s = await studio(t, f, name)
   const { w, e, ok, call, project, save } = s
   async function member(role) {
@@ -20,9 +23,13 @@ async function setup(t, f, name = 'red', adapter = 'alpha') {
     visual: '合成' + i,
     generation: { ...generation(adapter), ...(adapter === 'alpha' ? { params: { seed: i } } : {}) },
   }))
+  if (mixed) {
+    shots.length = 3
+    shots[1].generation = generation('beta')
+  }
   const board = await save(p, shots)
-  async function connect(unit) {
-    const row = await ok(k, 'connections', 'POST', { currency: 'CNY', unit, adapter })
+  async function connect(unit, service = adapter) {
+    const row = await ok(k, 'connections', 'POST', { currency: 'CNY', unit, adapter: service })
     const cred = await ok(k, 'connections/' + row.id + '/credentials', 'POST', {}, 0)
     return { ...row, cred }
   }
@@ -336,4 +343,85 @@ test('J01 J05 J06: revoked connection prevents queued sends, no blind retry or u
   const totals = (await s.cost()).balances[0]
   assert.equal(totals.net, 4100)
   assert.equal(totals.held, 4000)
+})
+test('M07 M08 E02: dual service storyboard to verified video, later revocation, held order and sealed T1', async (t) => {
+  const lab = rehearsal()
+  t.after(() => {
+    lab.close()
+    rmSync(lab.home, { recursive: true, force: true })
+  })
+  const accounts = registry(lab.source)
+  const old = accounts.create('合成旧账号')
+  accounts.close()
+  const batch = lab.prepare([
+    { id: old.id, org: 'red', owner: 'red-owner', admin: 'red-admin', recipient: 'archivist' },
+  ])
+  const trial = lab.activate(batch.id)
+  const f = await team(t, {}, { trial, issuer: lab.issuer })
+  const s = await setup(t, f, 'red', 'alpha', true)
+  const beta = await s.connect(2000, 'beta')
+  const [one, three] = await s.create([0, 2])
+  const [two] = await s.create([1], beta)
+  const shots = []
+  for (const [i, id] of [one, two, three].entries()) {
+    const l = i === 1 ? beta : s.link
+    s.dispatch(id)
+    const ref = (await s.get(id)).upstream
+    s.receive(ref, { event: 'result-' + i, type: 'result' }, l)
+    const asset = s.worker().collect(id)
+    await s.ok(
+      s.m,
+      'assets/' + asset + '/rights',
+      'PUT',
+      { allowed: true, reason: '仅用于测试' },
+      0,
+    )
+    shots.push({
+      shotId: s.board.shots[i].shotId,
+      asset,
+      frames: 9,
+      caption: { mode: 'text', text: '合成' + i },
+    })
+    const bill = s.charge(1000, 'line-' + i)
+    s.receive(ref, bill, l)
+    assert.ok(s.receive(ref, bill, l).duplicate)
+  }
+  const edit = await s.save(s.p, shots, { ratio: 'source' }, 1)
+  const a = await s.ok(s.e, s.base + 'exports', 'POST', {
+    rev: edit.rev,
+    snapshotId: edit.snapshotId,
+  })
+  assert.deepEqual([a.manifest.width, a.manifest.height, a.manifest.frames], [256, 256, 27])
+  assert.equal((await s.cost()).balances[0].net, 3000)
+  const latest = await s.save(s.p, s.shots, {}, 2)
+  const extra = await s.ok(s.e, s.base + 'quotes', 'POST', {
+    snapshotId: latest.snapshotId,
+    shotIds: [latest.shots[0].shotId],
+    connection: s.link.id,
+    operation: 'image',
+  })
+  const [pending] = (await s.submit(await s.approve(extra))).value.jobs
+  s.dispatch(pending.id, 'after_send')
+  s.f.advance(31000)
+  assert.equal(s.worker().recover(pending.id), 'unknown')
+  await s.w.owner(s.w.org + '/spaces/' + s.w.id + '/grants/' + s.grant, 'DELETE', null, 2)
+  await f.restart()
+  assert.equal((await s.call(s.e, 'artifacts/' + a.id)).status, 401)
+  assert.equal(s.worker().orders().length, 4)
+  assert.ok(s.receive('order-1', s.charge(1000, 'line-0')).duplicate)
+  assert.equal((await s.cost()).balances[0].held, 4000)
+  await f.stop()
+  const result = lab.rollback()
+  assert.equal(result.active, 'frozen')
+  const db = new DatabaseSync(join(result.retained, 'accounts', s.w.id, 'studio.sqlite'), {
+    readOnly: true,
+  })
+  assert.equal(db.prepare('SELECT count(*) n FROM mock_orders').get().n, 4)
+  assert.equal(db.prepare('SELECT sum(amount) n FROM charges').get().n, 3000)
+  assert.equal(
+    db.prepare("SELECT hold FROM generation_jobs WHERE state='unknown'").get().hold,
+    4000,
+  )
+  db.close()
+  assert.ok(result.now.domains.find((x) => x.id === s.w.id).seq > 0)
 })

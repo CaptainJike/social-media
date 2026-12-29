@@ -175,7 +175,12 @@ export const artifactRoutes = [
       const row = artifact(c, c.params.id),
         k = c.params.kind
       check(k === 'video' || (k === 'subtitles' && row.subtitles), 404, 'NOT_FOUND')
-      return stream(c, row[k], k === 'video' ? 'video/mp4' : 'application/x-subrip')
+      return stream(
+        c,
+        row[k],
+        k === 'video' ? 'video/mp4' : 'application/x-subrip',
+        k === 'video' ? row.manifest.digest : row.manifest.subtitles.digest,
+      )
     },
   ],
 ]

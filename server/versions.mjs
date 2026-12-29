@@ -326,7 +326,7 @@ function plan(c, save = false) {
     }
     return {
       shotId,
-      copyOf,
+      copyOf: shotId ? prev.shots.find((x) => x.shotId === shotId)?.copyOf : copyOf,
       line,
       visual,
       frames,

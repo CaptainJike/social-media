@@ -44,6 +44,12 @@ export const roleCodes = ['M', 'E', 'R', 'P', 'F', 'K', 'D', 'V', 'A']
 export function identity(root, { bootstrap, issuer, clock = Date.now }) {
   const base = resolve(root)
   requireThat(realpathSync(base) === base, 409, 'INVALID_ROOT')
+  const rootStat = lstatSync(base)
+  requireThat(
+    rootStat.isDirectory() && (rootStat.mode & 0o077) === 0 && rootStat.uid === process.getuid(),
+    409,
+    'PRIVATE_ROOT_REQUIRED',
+  )
   const vault = join(base, '.team')
   if (bootstrap) {
     requireThat(!readdirSync(base).length && bootstrap.length > 0, 409, 'FRESH_ROOT_REQUIRED')

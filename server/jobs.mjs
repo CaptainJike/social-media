@@ -98,6 +98,7 @@ function budget(c) {
 }
 function costs(c) {
   return {
+    historical: c.all('SELECT * FROM prior_amounts ORDER BY source,id LIMIT 100'),
     balances: c.all('SELECT scope FROM limits').map((x) => balance(c, x.scope)),
     lines: c.all('SELECT * FROM charges ORDER BY rowid DESC LIMIT 100'),
     disputes: c.all('SELECT id,job,reason,at,resolved FROM disputes WHERE resolved=0'),
@@ -244,6 +245,7 @@ function submit(c) {
     'APPROVAL_REQUIRED',
   )
   if (q.cap) {
+    check(!c.get("SELECT 1 FROM prior_amounts WHERE state='unresolved'"), 409, 'UNRESOLVED_HISTORY')
     check(!c.get('SELECT 1 FROM disputes WHERE resolved=0'), 409, 'FROZEN')
     for (const id of [c.space, q.project]) {
       const row = balance(c, id)

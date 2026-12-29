@@ -208,6 +208,8 @@ def transfer(source, folder, db, created):
 
 def intake(source, data, account, apply=False, selection=None, production=None):
     source, data = source.resolve(strict=True), data.resolve(strict=True)
+    if (data / ".team").exists() or (data / ".rehearsal").exists():
+        raise ValueError("旧版工具不能写入团队或演练数据根")
     with sqlite3.connect(checked(data, "accounts.sqlite").as_uri() + "?mode=ro", uri=True) as reg:
         if not reg.execute("SELECT 1 FROM accounts WHERE id=? AND preset='molicat'", (account,)).fetchone():
             raise ValueError("请选择已由旧版迁入的 MoliCat 账号")
