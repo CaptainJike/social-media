@@ -52,6 +52,7 @@ package.json
 public/brand.svg
 requirements.in
 requirements.lock
+server/artifacts.mjs
 server/asset-video.mjs
 server/caption_worker.py
 server/captions.mjs
@@ -68,6 +69,7 @@ server/store.mjs
 server/storyboard.mjs
 server/team-media.mjs
 server/team.mjs
+server/versions.mjs
 server/workspace.mjs
 storage/accounts.mjs
 storage/assets.mjs
@@ -92,6 +94,7 @@ storage/migrations/012-score-evidence.sql
 storage/migrations/013-knowledge.sql
 storage/migrations/014-distillation.sql
 storage/migrations/015-spaces.sql
+storage/migrations/016-versions.sql
 storage/platform.mjs
 storage/returns.mjs
 storage/scores.mjs
@@ -122,6 +125,7 @@ tests/storyboard.test.mjs
 tests/team-access.test.mjs
 tests/team-fixture.mjs
 tests/team-identity.test.mjs
+tests/team-versions.test.mjs
 tests/workbench.test.mjs
 tools/backup.mjs
 tools/connect.mjs

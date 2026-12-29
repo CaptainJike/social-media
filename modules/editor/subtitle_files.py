@@ -21,7 +21,7 @@ def write_files(path, cues):
     ):
         writer = csv.writer(cf)
         writer.writerow(["字幕序号", "点亮时间", "关键词", "字幕原句"])
-        for n, c in enumerate(cues, 1):
+        for n, c in enumerate((x for x in cues if x.get("mode") != "intentional_none"), 1):
             f.write(f"{n}\n{stamp(c['start'])} --> {stamp(c['end'])}\n{c['text']}\n\n")
             for k in c["keys"]:
                 writer.writerow([n, stamp(k["start"]), csv_text(k["word"]), csv_text(c["text"])])

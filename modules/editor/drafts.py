@@ -85,6 +85,8 @@ def validate(cue):
     if not isinstance(cue, dict) or not isinstance(cue.get("text"), str):
         raise TypeError("无效的字幕")
     text = cue["text"]
+    if "mode" in cue and (cue["mode"] != "intentional_none" or text.strip() or cue["keys"]):
+        raise ValueError("有意无字的片段不能带有字幕或高亮")
     if len(text) > 24 or "\n" in text:
         raise ValueError("单句最多 24 个字符")
     start, end = cue["start"], cue["end"]
@@ -105,6 +107,7 @@ def validate(cue):
             raise ValueError("高亮超出字幕时间")
         keys.append({"lo": a, "hi": b, "start": item["start"], "word": text[a:b]})
     return {
+        **({"mode": cue["mode"]} if "mode" in cue else {}),
         "start": start,
         "end": end,
         "text": text,
@@ -308,8 +311,13 @@ def export(key):
         doc = load(key)
         if doc["rev"] != request.get_json()["rev"]:
             return jsonify(error="草稿已更新，请刷新"), 409
-        if any(not c["text"].strip() for c in doc["cues"]):
-            raise ValueError("请补全空白字幕后导出")
+        if not doc["cues"]:
+            raise ValueError("缺少字幕轨，请先核对")
+        for i, c in enumerate(doc["cues"], 1):
+            if c["end"] > doc["duration"] + 0.002:
+                raise ValueError(f"第 {i} 句超出原片")
+            if not c["text"].strip() and c.get("mode") != "intentional_none":
+                raise ValueError(f"请补全空白字幕后导出，或确认第 {i} 句有意无字")
         if any(e["id"] == key and e["status"] == "processing" for e in exports.values()):
             return jsonify(error="此草稿正在导出"), 409
         token = uuid.uuid4().hex

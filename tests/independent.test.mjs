@@ -114,6 +114,17 @@ test('browser: independent library MP4 to caption draft, assign without copying,
     data = join(root, 'workspace')
   const { url, base, read, stop } = await start(t, data)
   const { page: p, click, shown, errors } = await pageFor(t, base)
+  for (const width of [1280, 390, 320]) {
+    await p.setViewportSize({ width, height: 900 })
+    await p.goto(base + '#projects/missing')
+    await shown('当前账号没有这个项目')
+    await p.getByText('返回项目列表', { exact: true }).click()
+    await p.goto(base + '#review/missing')
+    await shown('这个版本已移动或发生变化。')
+    await p.getByText('返回审片室', { exact: true }).click()
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width)
+  }
+  await p.setViewportSize({ width: 1340, height: 900 })
   await p.goto(base + '#review')
   await shown('去选题池')
   assert.doesNotMatch(await p.locator('body').innerText(), /OpenTV|Codex/)
@@ -163,6 +174,10 @@ test('browser: independent library MP4 to caption draft, assign without copying,
   const req = await sent
   assert.equal(req.headers()['x-asset-id'], (await read()).assets[0].id)
   assert.ok(req.postDataBuffer().length < readFileSync(video).length)
+  await p.locator('#silent').click()
+  await shown('已保存到本机')
+  await p.reload()
+  await shown('撤销本段无字')
   await p.locator('#text').fill('城市微光')
   await shown('320 × 180')
   await shown('已保存到本机')

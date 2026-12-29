@@ -299,7 +299,7 @@ export function loadLibrary(root, dir, database, account) {
           local: true,
           cards: meta.cards,
           source: meta.source,
-          burned: hud || !!meta.burned,
+          burned: hud ? !!cues.trim() : !!meta.burned,
           csv: add(join(folder, 'preview.csv')),
         }
         if (hud || !p)

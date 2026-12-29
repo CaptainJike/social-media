@@ -56,12 +56,14 @@ def load(key):
             abort(404)
         doc = dict(row)
         doc["style"] = json.loads(doc["style"])
+        silent = set(doc['style'].pop('intentionalNone', []))
         doc.update(cues=[], original=[])
         for c in db.execute(
             "SELECT * FROM cues WHERE draft=? ORDER BY position", (key,)
         ):
             doc["original" if c["original"] else "cues"].append(
                 {
+                    **({"mode": "intentional_none"} if not c["original"] and c["position"] in silent and not c["text"].strip() else {}),
                     "text": c["text"],
                     "start": c["start"],
                     "end": c["end"],
@@ -73,6 +75,12 @@ def load(key):
 
 def store(doc):
     key = doc["id"]
+    # Keep v14 and its cue table readable by the personal edition. Recompute
+    # track metadata from validated cues on each transactional draft save.
+    metadata = dict(doc["style"])
+    silent = [i for i, cue in enumerate(doc["cues"]) if cue.get("mode") == "intentional_none"]
+    if silent:
+        metadata["intentionalNone"] = silent
     with connection(True) as db:
         if doc["rev"] == 1:
             db.execute(
@@ -83,14 +91,14 @@ def store(doc):
                     doc["rev"],
                     doc["updated"],
                     doc["duration"],
-                    json.dumps(doc["style"]),
+                    json.dumps(metadata),
                 ),
             )
         else:
             update = db.execute(
                 "UPDATE drafts SET style=?,updated=?,rev=? WHERE id=? AND rev=?",
                 (
-                    json.dumps(doc["style"]),
+                    json.dumps(metadata),
                     doc["updated"],
                     doc["rev"],
                     key,

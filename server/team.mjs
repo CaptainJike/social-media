@@ -127,8 +127,10 @@ export function teamServer(root, { origin, provider, bootstrap, clock = Date.now
       }
       const version = req.headers['if-match']?.replace(/^"(\d+)"$/, '$1')
       const rev = version === undefined ? null : Number(version)
-      if (parts[0] === 'spaces' && parts.length >= 3)
+      if (parts[0] === 'spaces' && parts.length >= 3) {
+        user = auth.session(key)
         return await workspace.handle({ key, parts, req, res, reply, requestId, rev, payload })
+      }
       const body = await payload(req)
       user = auth.session(key, parts[0] === 'orgs' && method !== 'GET')
       if (method === 'GET' && route === 'me') return reply(200, auth.who(user))
@@ -159,7 +161,13 @@ export function teamServer(root, { origin, provider, bootstrap, clock = Date.now
       try {
         auth.event(user || null, 'http.' + status, requestId, 'denied')
       } catch {}
-      if (!res.headersSent) reply(status, { code: e.status ? e.code : 'REQUEST_ERROR', requestId })
+      if (!res.headersSent)
+        reply(status, {
+          code: e.status ? (e.code ?? 'INVALID_REQUEST') : 'REQUEST_ERROR',
+          ...(e.field ? { field: e.field } : {}),
+          ...(e.current != null ? { current: e.current } : {}),
+          requestId,
+        })
       else res.destroy()
     }
   })

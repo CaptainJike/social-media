@@ -32,7 +32,7 @@ export function defaults(preset) {
     codex: legacy,
     port: 41730,
     kinds: [...defaultKinds],
-    feed: defaultFeed,
+    feed: legacy ? defaultFeed : '',
     budget: 10,
     currency: 'CNY',
     windows: ['24h', '48h', '72h'],

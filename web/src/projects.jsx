@@ -124,16 +124,22 @@ function Destinations({ episode }) {
 export function Projects({ id }) {
   const { s, run, notify } = useApp()
   const [modal, set] = useState(null)
-  const e = s.episodes.find((x) => x.id === id) || s.episodes[0]
+  const e = id ? s.episodes.find((x) => x.id === id) : s.episodes[0]
   const t = s.topics.find((x) => x.id === e?.topic),
     p = projectFor(s, e)
   const free = s.projects.filter((x) => !s.episodes.some((ep) => ep.project === x.id))
   if (!e)
     return (
       <div className="panel">
-        <Empty text="尚未选定题目">
-          <Jump to="topics">去选题</Jump>
-        </Empty>
+        {id ? (
+          <Empty text="当前账号没有这个项目">
+            <Jump to="projects">返回项目列表</Jump>
+          </Empty>
+        ) : (
+          <Empty text="尚未选定题目">
+            <Jump to="topics">去选题</Jump>
+          </Empty>
+        )}
       </div>
     )
   const all = versions(s),

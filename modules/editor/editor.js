@@ -242,7 +242,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
       label.append(chars.slice(prev, k.lo).join(''), b);
       prev = k.hi;
     }
-    label.append(Array.from(c.text).slice(prev).join('') || (!c.text ? '空白字幕' : ''));
+    label.append(Array.from(c.text).slice(prev).join('') || (c.mode === 'intentional_none' ? '本段无字' : !c.text ? '空白字幕' : ''));
     cards[i].hidden = !c.text.toLowerCase().includes($('filter').value.trim().toLowerCase());
   }
   function buildList() {
@@ -289,8 +289,21 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     $('next').disabled = i === cards.length - 1;
     $('merge').disabled = i === cards.length - 1;
   }
+  $('silent').onclick = () => {
+    const c = current();
+    if (c.text.trim()) return;
+    record();
+    if (c.mode === 'intentional_none') delete c.mode;
+    else c.mode = 'intentional_none';
+    row(active);
+    showKeys();
+    updated();
+  };
   function showKeys() {
     const c = current();
+    $('silent').hidden = !!c.text.trim();
+    $('silent').setAttribute('aria-pressed', String(c.mode === 'intentional_none'));
+    $('silent').textContent = c.mode === 'intentional_none' ? '撤销本段无字' : '确认本段无字';
     $('length').textContent = c.text.length + ' / 24';
     $('chips').replaceChildren();
     $('mark').disabled = text.selectionStart === text.selectionEnd;
@@ -421,6 +434,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
       }
       return false;
     });
+    delete c.mode;
     c.text = value;
     selectedKey = null;
     row(active);
@@ -469,6 +483,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     record();
     const offset = Array.from(cue.text).length;
     cue.keys.push(...next.keys.map((k) => ({ ...k, lo: k.lo + offset, hi: k.hi + offset })));
+    delete cue.mode;
     cue.text += next.text;
     cue.end = next.end;
     doc.cues.splice(active + 1, 1);
@@ -599,10 +614,10 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
   };
   $('close').onclick = () => $('result').close();
   $('export').onclick = async () => {
-    const empty = doc.cues.findIndex((c) => !c.text.trim());
+    const empty = doc.cues.findIndex((c) => !c.text.trim() && c.mode !== 'intentional_none');
     if (empty >= 0) {
       selectCue(empty, true);
-      notify('请补全这条空白字幕');
+      notify('请补全这条空白字幕或确认本段无字');
       text.focus();
       return;
     }

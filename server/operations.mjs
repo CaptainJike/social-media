@@ -1,3 +1,5 @@
+import { boardRoutes, projectDefaults } from './versions.mjs'
+import { artifactRoutes } from './artifacts.mjs'
 import { randomUUID } from 'node:crypto'
 import { transaction } from '../storage/database.mjs'
 import { scopeStore } from '../storage/platform.mjs'
@@ -6,6 +8,8 @@ import { allows, authorize, permissions } from './policy.mjs'
 import { prepareAsset, register, stream } from './team-media.mjs'
 
 const routes = [
+  ...boardRoutes,
+  ...artifactRoutes,
   [
     'GET',
     'context',
@@ -35,6 +39,7 @@ const routes = [
         new Date(c.clock()).toISOString(),
       )
       c.run('INSERT INTO owners VALUES(?,?)', id, c.user)
+      projectDefaults(c, id)
       return { id, rev: 0 }
     },
   ],
@@ -111,7 +116,12 @@ export function operations(auth, clock) {
         return row
       },
       match(n) {
-        check(rev === n, rev == null ? 428 : 412, 'STALE_VERSION')
+        if (rev !== n)
+          throw Object.assign(new Error('STALE_VERSION'), {
+            code: 'STALE_VERSION',
+            status: rev == null ? 428 : 412,
+            current: n,
+          })
       },
     }
     const { db, get, run } = ctx
@@ -122,6 +132,26 @@ export function operations(auth, clock) {
       recheck()
       const write = method !== 'GET'
       let status = method === 'POST' ? 201 : 200
+      if (fn.prepare) {
+        const key = req.headers['idempotency-key']
+        check(
+          typeof key === 'string' && /^[a-zA-Z0-9_-]{8,128}$/.test(key),
+          400,
+          'REQUEST_KEY_REQUIRED',
+        )
+        if (
+          !get(
+            'SELECT 1 FROM requests WHERE actor=? AND operation=? AND target=? AND request_key=?',
+            user,
+            action,
+            target,
+            key,
+          )
+        ) {
+          await fn.prepare(ctx)
+          recheck()
+        }
+      }
       const result = write
         ? transaction(db, () => {
             const k = req.headers['idempotency-key']

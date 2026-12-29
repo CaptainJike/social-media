@@ -99,6 +99,10 @@ export function saveBoard(db, lib, action) {
     const catalog = sources(lib, current)
     const clean = shots.map((s, i) => {
       const label = '第 ' + (i + 1) + ' 镜'
+      const unknown = Object.keys(s || {}).find(
+        (k) => !['line', 'visual', 'asset', 'offsetFrames', 'frames'].includes(k),
+      )
+      check(unknown === undefined, label + ' 包含未支持字段 ' + unknown, 422)
       check(
         s && text(s.line, 24) && !/[\r\n]/.test(s.line) && text(s.visual, 500),
         label + '的字幕限 24 字，画面说明限 500 字',

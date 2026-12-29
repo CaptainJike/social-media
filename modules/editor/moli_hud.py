@@ -186,6 +186,8 @@ class HUD:
         if i < 0 or t >= self.cues[i]["end"]:
             return
         cue = self.cues[i]
+        if cue.get("mode") == "intentional_none":
+            return
         if self.idx != i:
             self.layout(i)
         count = sum(k["start"] <= t + 0.001 for k in cue["keys"])

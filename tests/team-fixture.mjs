@@ -148,3 +148,68 @@ export async function workspace(f, name = 'red') {
   }
   return { owner, admin, org, id, invite, grant, path: 'spaces/' + id + '/' }
 }
+export async function studio(t, instance, name = 'red') {
+  const f = instance ?? (await team(t))
+  const w = await workspace(f, name)
+  const e = await w.invite(name + '-editor')
+  const grant = await w.grant(e, 'E')
+  const m = await w.invite(name + '-manager')
+  await w.grant(m, 'M')
+  const call = (user, path, method, body, rev, extra) =>
+    user(w.path + path, method, body, rev, extra)
+  async function ok(...args) {
+    const r = await call(...args)
+    assert.ok(
+      r.status >= 200 && r.status < 300,
+      args[1] + ' ' + r.status + ' ' + JSON.stringify(r.value),
+    )
+    return r.value
+  }
+  const config = (kind, body, prev, state = 'published') =>
+    ok(
+      m,
+      'config/' + kind + '/versions',
+      'POST',
+      { name: '同名', id: prev?.id, state, body },
+      prev?.rev ?? 0,
+    )
+  const project = async (opts = {}) =>
+    (await ok(e, 'projects', 'POST', { title: '合成项目', ...opts })).id
+  const save = async (id, shots, opts = {}, rev = 0) => {
+    const b = { script: '合成对白', shots, ...opts }
+    const p = 'projects/' + id + '/'
+    const { previewDigest } = await ok(e, p + 'preview', 'POST', b, rev)
+    return ok(e, p + 'board', 'PUT', { ...b, previewDigest }, rev)
+  }
+  const asset = async (color = 'red') => {
+    const { execFileSync } = await import('node:child_process')
+    const bytes = execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=' + color + ':s=160x90',
+      '-frames:v',
+      '1',
+      '-c:v',
+      'png',
+      '-f',
+      'image2pipe',
+      'pipe:1',
+    ])
+    const { id } = await ok(e, 'assets', 'POST', bytes, null, {
+      'content-type': 'image/png',
+      'x-file-name': 'same.png',
+    })
+    await ok(m, 'assets/' + id + '/rights', 'PUT', { allowed: true, reason: '合成样片' }, 0)
+    return id
+  }
+  return { f, w, m, e, grant, call, ok, config, project, save, asset }
+}
+export const ref = ({ id, rev }) => ({ id, rev })
+export const generation = (which = 'alpha') => ({
+  adapter: which,
+  model: which === 'alpha' ? 'still-a' : 'still-b',
+  ratio: 'square',
+})

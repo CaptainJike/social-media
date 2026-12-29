@@ -55,7 +55,8 @@ export function Review({ id }) {
   const list = versions(s)
   // A decision must not switch the player to the next project while the user is still watching.
   const initial = useRef()
-  const v = list.find((x) => x.key === (id || initial.current)) || (!id && nextReview(list))
+  const v =
+    list.find((x) => x.key === (id || initial.current)) || (id ? undefined : nextReview(list))
   useEffect(() => {
     if (v) initial.current = v.key
   }, [v?.key])
