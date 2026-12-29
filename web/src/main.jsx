@@ -43,10 +43,13 @@ import { Review } from './review'
 import { CaptionStudio } from './captions'
 import { SubtitleEditor } from './subtitle-editor'
 import { Ledger } from './ledger'
+import { Publish } from './publish'
+import { useChoice } from './agenda'
 import { Knowledge } from './knowledge'
 import './style.css'
 import './controls.css'
 import './theme.css'
+import './operations.css'
 
 const pages = [
   ['home', LayoutDashboard, '今日工作台'],
@@ -58,6 +61,7 @@ const pages = [
   ['captions', Captions, '视频增强与字幕'],
   ['review', MonitorPlay, '审片室'],
   ['assets', LibraryBig, '素材库'],
+  ['publish', CalendarDays, '发布登记'],
   ['fees', Wallet, '费用台账'],
   ['report', ChartNoAxesCombined, '发布复盘'],
 ]
@@ -93,6 +97,63 @@ function Theme() {
     >
       <Icon />
     </IconButton>
+  )
+}
+const primary = ['home', 'topics', 'projects', 'publish', 'report']
+const labels = ['今日', '选题', '制作', '发布', '复盘']
+function Navigation({ current, count, close, mini }) {
+  const [pins, save] = useChoice('pins')
+  const secondary = pages.filter(([key]) => !primary.includes(key))
+  const link = ([key, Icon, label]) => (
+    <a
+      key={key}
+      href={'#' + key}
+      title={label}
+      aria-current={key === current ? 'page' : undefined}
+      className={key === current ? 'active' : ''}
+      onClick={close}
+    >
+      <Icon size={19} />
+      <span>{labels[primary.indexOf(key)] ?? label}</span>
+      {key === 'review' && count > 0 && <b>{count}</b>}
+    </a>
+  )
+  return (
+    <nav>
+      {primary.map((key) => link(pages.find((x) => x[0] === key)))}
+      {secondary.filter(([key]) => pins.includes(key)).map(link)}
+      {[
+        ['选题工具', ['breakdowns', 'knowledge', 'atlas']],
+        ['制作工具', ['assets', 'captions', 'review']],
+        ['经营工具', ['fees']],
+      ].map(([label, keys]) => {
+        const items = secondary.filter(([key]) => keys.includes(key) && !pins.includes(key))
+        if (mini) return items.map(link)
+        return (
+          items.length > 0 && (
+            <details key={label} open={items.some(([key]) => key === current)}>
+              <summary>{label}</summary>
+              {items.map(link)}
+            </details>
+          )
+        )
+      })}
+      <details className="nav-tools">
+        <summary>固定工具</summary>
+        {secondary.map(([key, , label]) => (
+          <label key={key}>
+            <input
+              type="checkbox"
+              checked={pins.includes(key)}
+              onChange={(ev) =>
+                save(ev.target.checked ? [...pins, key] : pins.filter((k) => k !== key))
+              }
+            />
+            {label}
+          </label>
+        ))}
+      </details>
+    </nav>
   )
 }
 function App() {
@@ -206,6 +267,14 @@ function App() {
     d.querySelector('.sheet').prepend(item)
     return () => item.remove()
   }, [message])
+  // Resolve the aggregate link inside its destination account once. Stopping the
+  // clock must not change the project being viewed, including after a reload.
+  useEffect(() => {
+    if (!s || page !== 'projects' || id !== 'running') return
+    const active = s.production.sessions.find((x) => x.ended == null)
+    if (!active) notify('计时已结束，请重新核对待办')
+    location.replace(active ? '#projects/' + active.episode : '#home')
+  }, [page, id, s, notify])
   if (!s)
     return (
       <div className="loading">
@@ -227,12 +296,18 @@ function App() {
     knowledge: <Knowledge id={id} action={draft} />,
     atlas: <Knowledge atlas id={id} action={draft} />,
     breakdowns: <Breakdowns id={id} />,
-    projects: draft === 'board' ? <Storyboard key={id} id={id} /> : <Projects id={id} />,
+    publish: <Publish key={id} id={id} />,
+    projects:
+      draft === 'board' ? (
+        <Storyboard key={id} id={id} />
+      ) : id === 'running' ? null : (
+        <Projects id={id} />
+      ),
     captions: <CaptionStudio episodeId={id} />,
     review: <Review id={id} />,
     assets: <Assets id={id} />,
     fees: <Ledger id={id} />,
-    report: <Ledger key="report" id={id} report />,
+    report: <Ledger key={'report-' + id + '-' + draft} id={id} detail={draft} report />,
   }
   return (
     <AppContext.Provider value={{ s, refresh, notify, busy, run, edit }}>
@@ -253,27 +328,13 @@ function App() {
                 Social<span>Media</span>
               </strong>
             </a>
-            {scope && <AccountPicker />}
-            <nav>
-              {pages.map(([key, Icon, label], i) => (
-                <React.Fragment key={key}>
-                  {(i === 0 || key === 'fees') && (
-                    <div className="group">{i === 0 ? '内容创作' : '费用与复盘'}</div>
-                  )}
-                  <a
-                    href={'#' + key}
-                    title={label}
-                    aria-current={key === current[0] ? 'page' : undefined}
-                    className={key === current[0] ? 'active' : ''}
-                    onClick={() => toggle(false)}
-                  >
-                    <Icon size={19} />
-                    <span>{label}</span>
-                    {key === 'review' && count > 0 && <b>{count}</b>}
-                  </a>
-                </React.Fragment>
-              ))}
-            </nav>
+            {scope && <AccountPicker page={current[0]} />}
+            <Navigation
+              mini={mini}
+              current={current[0]}
+              count={count}
+              close={() => toggle(false)}
+            />
             <div className="bottom">
               <div className="local">
                 <HardDrive size={18} />

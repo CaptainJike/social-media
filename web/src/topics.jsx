@@ -127,33 +127,36 @@ export function Editor({ topic: t = {}, close }) {
             value={t.budget ?? s.options.budget}
           />
         </div>
-        <Field
-          name="hook"
-          label="开场一句话"
-          {...bind('hook')}
-          placeholder="先说结果、反差或实际影响"
-          maxLength={240}
-        />
-        <div className="pair">
-          <Field name="audience" label="受影响的人" {...bind('audience')} />
-          <Field name="timing" label="时效与截止日期" value={t.timing} maxLength={80} />
-        </div>
-        <Field
-          name="source"
-          label="原始出处"
-          readOnly={Boolean(t.pendingScore)}
-          placeholder="官方链接、第三方实测或本地资料名称"
-          {...bind('source')}
-          maxLength={900}
-        />
-        <Field
-          name="evidence"
-          label="可以展示的证据"
-          multi
-          {...bind('evidence')}
-          placeholder="录屏、截图、图表或待核实的事实"
-          maxLength={1500}
-        />
+        <details open={!!(t.id || t.source || t.evidence || t.hook || draft.knowledge)}>
+          <summary>补充开场、受众与来源</summary>
+          <Field
+            name="hook"
+            label="开场一句话"
+            {...bind('hook')}
+            placeholder="先说结果、反差或实际影响"
+            maxLength={240}
+          />
+          <div className="pair">
+            <Field name="audience" label="受影响的人" {...bind('audience')} />
+            <Field name="timing" label="时效与截止日期" value={t.timing} maxLength={80} />
+          </div>
+          <Field
+            name="source"
+            label="原始出处"
+            readOnly={Boolean(t.pendingScore)}
+            placeholder="官方链接、第三方实测或本地资料名称"
+            {...bind('source')}
+            maxLength={900}
+          />
+          <Field
+            name="evidence"
+            label="可以展示的证据"
+            multi
+            {...bind('evidence')}
+            placeholder="录屏、截图、图表或待核实的事实"
+            maxLength={1500}
+          />
+        </details>
         <footer>
           <button type="button" onClick={close}>
             取消
@@ -194,7 +197,7 @@ export function Topics({ home = false, id }) {
       {home ? (
         <div className="section">
           <h2>
-            今日选题 <span className="count">{Math.min(topics.length, 3)}</span>
+            最近候选 <span className="count">{Math.min(topics.length, 3)}</span>
           </h2>
           <Jump to="topics">全部选题</Jump>
         </div>
@@ -265,11 +268,7 @@ export function Topics({ home = false, id }) {
             </div>
           )
         })}
-        {!topics.length && (
-          <Empty text={'暂无' + status + '选题'}>
-            {status === '候选' && <NewTopicButton primary={false} />}
-          </Empty>
-        )}
+        {!topics.length && <Empty text={'暂无' + status + '选题'} />}
       </div>
       {home && topics.some((x) => x.origin === '本地提案') && (
         <p className="helper">
@@ -369,9 +368,7 @@ function Spotlight() {
       ) : (
         <div className="panel">
           <Empty
-            text={
-              s.episodes.length ? '导出后，在这里检查成片并定稿。' : '确认选题后即可开始制作。'
-            }
+            text={s.episodes.length ? '导出后，在这里检查成片并定稿。' : '确认选题后即可开始制作。'}
           >
             {s.episodes.length > 0 && <Jump to={'projects/' + s.episodes[0].id}>继续制作</Jump>}
           </Empty>

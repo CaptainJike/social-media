@@ -67,6 +67,8 @@ function prepare() {
         f.startsWith('web/') ||
         f.startsWith('public/') ||
         f.startsWith('modules/topics/') ||
+        f === 'modules/analytics/duration.mjs' ||
+        f === 'modules/analytics/calibration.mjs' ||
         f.startsWith('modules/editor/editor.') ||
         f === 'modules/editor/frame.mjs',
     )

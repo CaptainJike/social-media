@@ -14,27 +14,29 @@ export function transaction(db, action, mode = 'IMMEDIATE') {
   }
 }
 
+const migrations = [
+  '001-studio.sql',
+  '002-profile.sql',
+  '003-library.sql',
+  '004-catalog.sql',
+  '005-research.sql',
+  '006-production.sql',
+  '007-workflow.sql',
+  '008-storyboards.sql',
+  '009-returns.sql',
+  '010-douyin.sql',
+  '011-scoring.sql',
+  '012-score-evidence.sql',
+  '013-knowledge.sql',
+  '014-distillation.sql',
+  '015-operations.sql',
+]
+export const schemaVersion = migrations.length
 export function openDatabase(dir) {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const path = join(dir, 'studio.sqlite')
   const db = new DatabaseSync(path)
   try {
-    const migrations = [
-      '001-studio.sql',
-      '002-profile.sql',
-      '003-library.sql',
-      '004-catalog.sql',
-      '005-research.sql',
-      '006-production.sql',
-      '007-workflow.sql',
-      '008-storyboards.sql',
-      '009-returns.sql',
-      '010-douyin.sql',
-      '011-scoring.sql',
-      '012-score-evidence.sql',
-      '013-knowledge.sql',
-      '014-distillation.sql',
-    ]
     const current = db.prepare('PRAGMA user_version').get().user_version
     if (current > migrations.length) throw Error('数据库版本较新，请升级工作台')
     chmodSync(path, 0o600)

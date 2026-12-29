@@ -18,6 +18,7 @@ import {
 import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { deepStrictEqual } from 'node:assert'
+import { schemaVersion } from '../storage/database.mjs'
 import { registry } from '../storage/accounts.mjs'
 import { defaultData } from '../server/main.mjs'
 
@@ -44,7 +45,7 @@ function manifest(dir) {
 function inspect(file) {
   const db = new DatabaseSync(file, { readOnly: true })
   try {
-    if (db.prepare('PRAGMA user_version').get().user_version > 14)
+    if (db.prepare('PRAGMA user_version').get().user_version > schemaVersion)
       throw Error('备份数据库版本超出支持范围')
     if (
       db.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok' ||

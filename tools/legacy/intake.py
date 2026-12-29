@@ -246,7 +246,7 @@ def intake(source, data, account, apply=False, selection=None, production=None):
             steps = [(4, "004-catalog.sql"), (5, "005-research.sql"), (6, "006-production.sql"),
                      (7, "007-workflow.sql"), (8, "008-storyboards.sql"), (9, "009-returns.sql"),
                      (10, "010-douyin.sql"), (11, "011-scoring.sql"), (12, "012-score-evidence.sql"),
-                     (13, "013-knowledge.sql"), (14, "014-distillation.sql")]
+                     (13, "013-knowledge.sql"), (14, "014-distillation.sql"), (15, "015-operations.sql")]
             latest = steps[-1][0]
             if not 3 <= version <= latest:
                 raise ValueError("请先使用新版运行工作台，检查数据库版本")

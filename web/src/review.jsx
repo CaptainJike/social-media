@@ -462,6 +462,11 @@ function Player({ v, list }) {
               : '此版已定稿。抖音上传助手仅支持 MP4，请先导出 MP4 版本。'}
           </p>
         )}
+        {v.result === '通过' && (
+          <a className="btn" href={'#publish/' + v.key}>
+            登记发布去向
+          </a>
+        )}
         {publishing && v.result === '通过' && <Douyin v={v} close={() => publish(false)} />}
         {compose && <Composer v={v} time={time} close={() => openEditor(false)} />}
         {cover && (

@@ -9,6 +9,9 @@ import {
   ChartNoAxesCombined,
 } from 'lucide-react'
 import { useApp, versions, latestExports } from './ui'
+import { scope } from './scope'
+import { Agenda } from './agenda'
+import { ready, watchState } from './publish'
 import { Galaxy } from './galaxy'
 
 function continueWork(s, latest, reviews, topic) {
@@ -20,6 +23,12 @@ function continueWork(s, latest, reviews, topic) {
       href: '#projects/' + active.id,
       action: '回到计时项目',
     }
+  if (s.watches.some((w) => watchState(w, Date.now()) === '已到期'))
+    return { title: '有作品到了复盘时间', href: '#report/due', action: '填入数据' }
+  if (s.publications.some((p) => ['计划中', '待核对'].includes(p.phase)))
+    return { title: '核对计划与实际发布', href: '#publish/plan', action: '查看发布计划' }
+  if (ready(s).length)
+    return { title: '定稿后，确认作品去向', href: '#publish/next', action: '登记发布去向' }
   const review = reviews.find((v) => v.episode.stage !== '暂停')
   if (review)
     return {
@@ -62,16 +71,16 @@ export function Overview() {
                 <ArrowUpRight />
               </a>
             )}
-            <a className="btn" href="#knowledge/draw">
-              <Shuffle />
-              抽灵感
-            </a>
-            <a className="btn" href="#atlas">
-              探索星图 <ArrowUpRight />
-            </a>
+            {!next && (
+              <a className="btn" href="#knowledge/draw">
+                <Shuffle />
+                抽灵感
+              </a>
+            )}
           </div>
         </div>
       </div>
+      {scope && <Agenda />}
       <div className="overview-stats">
         {stats.map(([Icon, label, count, to]) => (
           <a href={'#' + to} key={to} className="panel">

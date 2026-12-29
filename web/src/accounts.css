@@ -92,11 +92,6 @@
     white-space: nowrap;
   }
 }
-@media (max-width: 380px) {
-  .account-tag {
-    display: none;
-  }
-}
 .tabs.account-tabs {
   margin: 15px 0;
   gap: clamp(13px, 4vw, 28px);

@@ -363,6 +363,7 @@ test('browser: choose and remove integrations, edit content rules and record a 4
   await checkSelects(p.getByLabel('筛选项目'), 1)
   await checkSelects(p.locator('dialog select'), 2)
   await field('window').selectOption('48h')
+  await p.getByText('账号粉丝总数', { exact: true }).click()
   for (const [key, value] of Object.entries({
     url: 'https://example.org/demo',
     startTotal: '80',
@@ -617,6 +618,7 @@ test('browser: a script becomes ordered, editable shots and a reviewable movie w
   })
   await click('新建选题')
   await p.locator('[name=title]').fill('城市剪影')
+  await p.getByText('补充开场、受众与来源', { exact: true }).click()
   await p.locator('[name=hook]').fill('走进街道。')
   await click('保存并创建项目')
   await p.getByRole('link', { name: '脚本与分镜' }).click()
@@ -675,7 +677,10 @@ test('browser: a script becomes ordered, editable shots and a reviewable movie w
       ['asset:' + state.assets[0].id, '第 2 镜'],
     ],
   )
-  assert.match(nodes.find((n) => n.key === 'version:' + state.captionVersions[0].key).body, /已定稿/)
+  assert.match(
+    nodes.find((n) => n.key === 'version:' + state.captionVersions[0].key).body,
+    /已定稿/,
+  )
   assert.deepEqual(external, [])
   assert.deepEqual(errors, [])
 })

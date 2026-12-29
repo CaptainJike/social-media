@@ -1,3 +1,4 @@
+import { duration } from '../../modules/analytics/duration.mjs'
 import React, { useEffect, useState } from 'react'
 import { scope } from './scope'
 import { useApp, Badge, Field, Modal } from './ui'
@@ -629,7 +630,7 @@ export function CalibrationPanel() {
     <details className="production-tools">
       <summary>
         评分校准回测 · 已评 {report.scoredTopics} 个选题 · 匹配 {report.matchedWorks} 条作品 ·{' '}
-        {report.observationCount} 条观察记录
+        {report.observationCount} 条可回测观察记录
       </summary>
       <p className="helper">
         仅用创建项目时锁定的 V2 评分。每个项目在同一窗口取最近更新的一条记录。各指标至少需要 5
@@ -691,18 +692,6 @@ function time(ms) {
   return [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60]
     .map((v) => String(v).padStart(2, '0'))
     .join(':')
-}
-export function duration(rows, now = Date.now()) {
-  let last = 0,
-    total = 0,
-    overlap = false
-  for (const x of [...rows].sort((a, b) => a.started - b.started)) {
-    const end = x.ended ?? now
-    if (x.started < last && end > x.started) overlap = true
-    total += Math.max(0, end - Math.max(x.started, last))
-    last = Math.max(last, end)
-  }
-  return { total, overlap }
 }
 function localClock(ms) {
   const d = new Date(ms)

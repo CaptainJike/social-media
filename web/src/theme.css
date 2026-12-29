@@ -95,7 +95,10 @@ select option {
 }
 @media (max-width: 440px) {
   .top .account-tag {
-    display: none;
+    order: 1;
+    width: fit-content;
+    max-width: 100%;
+    font-size: 12px;
   }
   .top .primary {
     padding-inline: 8px;

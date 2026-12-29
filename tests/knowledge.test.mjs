@@ -482,7 +482,9 @@ test('upgrading a v13 workspace preserves manual cards and adds empty analysis t
   const dir = mkdtempSync(join(tmpdir(), 'knowledge-upgrade-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const old = openDatabase(dir)
-  old.exec('DROP TABLE knowledge_analysis; DROP TABLE analysis_preferences; PRAGMA user_version=13')
+  old.exec(
+    'DROP TABLE watches; DROP TABLE publications; DROP TABLE briefs; DROP TABLE knowledge_analysis; DROP TABLE analysis_preferences; PRAGMA user_version=13',
+  )
   old
     .prepare('INSERT INTO knowledge_cards(id,kind,title,body,tags,updated) VALUES(?,?,?,?,?,?)')
     .run('legacy', note.kind, note.title, note.body, note.tags, 10)
@@ -490,7 +492,7 @@ test('upgrading a v13 workspace preserves manual cards and adds empty analysis t
   const db = openDatabase(dir)
   assert.equal(db.prepare('SELECT body FROM knowledge_cards').get().body, note.body)
   assert.equal(db.prepare('SELECT count(*) AS n FROM knowledge_analysis').get().n, 0)
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 14)
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 15)
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
   db.close()
 })

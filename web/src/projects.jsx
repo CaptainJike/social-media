@@ -122,6 +122,33 @@ function Destinations({ episode }) {
     </>
   )
 }
+function ProjectBrief({ episode }) {
+  const { s, run } = useApp()
+  const current = s.briefs.find((x) => x.episode === episode)
+  return (
+    <details className="production-tools">
+      <summary>制作简报{current?.body ? ' · 已补充' : ''}</summary>
+      <form
+        onSubmit={(ev) => {
+          ev.preventDefault()
+          run(
+            { type: 'brief', episode, body: new FormData(ev.currentTarget).get('body') },
+            '制作简报已保存',
+          )
+        }}
+      >
+        <Field
+          name="body"
+          label="补充开场、受众、时效或画面证据，保留立项原稿和评分"
+          multi
+          maxLength={3000}
+          value={current?.body}
+        />
+        <Submit>保存简报</Submit>
+      </form>
+    </details>
+  )
+}
 export function Projects({ id }) {
   const { s, run, notify } = useApp()
   const [modal, set] = useState(null)
@@ -267,6 +294,7 @@ export function Projects({ id }) {
         ) : (
           <p className="helper">{s.profile.style || '请在账号设置中填写本账号的创作要求。'}</p>
         )}
+        <ProjectBrief key={'brief-' + e.id} episode={e.id} />
         {s.production && <WorkClock key={e.id} episode={e} />}
         <div className="section">
           <h3>单期费用</h3>

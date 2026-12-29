@@ -1,4 +1,7 @@
-import { ImportedTiming, CalibrationPanel, duration } from './production'
+import { Windows, localDate, watchState } from './publish'
+import { versions } from './ui'
+import { duration } from '../../modules/analytics/duration.mjs'
+import { ImportedTiming, CalibrationPanel } from './production'
 import { ImportedRecords } from './catalog'
 import React, { useState } from 'react'
 import { Plus, ArrowUpRight, ReceiptText, Wallet, Clock3 } from 'lucide-react'
@@ -47,28 +50,87 @@ function PossibleDuplicates({ rows }) {
     </details>
   )
 }
-export function Ledger({ id, report = false }) {
+function observation(s, watch) {
+  if (!watch) return null
+  const p = s.publications.find((x) => x.id === watch.publication)
+  const existing = s.metrics.find((m) => m.id === watch.metric)
+  const match = s.metrics.find(
+    (m) => m.episode === p.episode && m.url === p.url && m.window === watch.window,
+  )
+  const times = s.production.sessions.filter((x) => x.episode === p.episode && x.ended != null)
+  const length = versions(s).find((x) => x.key === p.version)?.duration
+  return {
+    ...(existing ?? match),
+    episode: p.episode,
+    window: watch.window,
+    url: p.url,
+    platform: p.platform,
+    watch: watch.id,
+    association: !existing && !!match,
+    published: p.published,
+    captured: watch.captured ?? Date.now(),
+    short: length != null && length < 5,
+    hours:
+      existing || match
+        ? (existing ?? match).hours
+        : times.length
+          ? (duration(times).total / 3600000).toFixed(2)
+          : '',
+  }
+}
+export function Ledger({ id, detail, report = false }) {
   const { s, run, busy } = useApp()
-  const [modal, set] = useState(null),
+  const [modal, set] = useState(() =>
+      report && id === 'due'
+        ? observation(
+            s,
+            s.watches.find((x) => watchState(x, Date.now()) === '已到期'),
+          )
+        : null,
+    ),
     [status, change] = useState('待对账')
   const e = s.episodes.find((x) => x.id === id)
-  const rows = (report ? s.metrics : s.fees).filter((x) => !e || x.episode === e.id)
+  const single = report && id === 'post'
+  const linked = single
+    ? new Set(s.watches.filter((w) => w.publication === detail).map((w) => w.metric))
+    : null
+  const rows = (report ? s.metrics : s.fees).filter((x) =>
+    linked ? linked.has(x.id) : !e || x.episode === e.id,
+  )
   const costs = report ? null : totals(rows)
   const projects = s.episodes.map((x) => [x.id, x.title])
+  function close() {
+    set(null)
+    if (report && id === 'due') location.hash = 'report'
+  }
   async function submit(ev) {
     ev.preventDefault()
     const type = report ? 'metrics' : modal.id ? 'settle' : 'fee'
     const fields = Object.fromEntries(new FormData(ev.currentTarget))
     const copy = ev.nativeEvent.submitter?.value === 'copy'
+    if (modal.watch) {
+      Object.assign(fields, {
+        watch: modal.watch,
+        episode: modal.episode,
+        platform: modal.platform,
+        url: modal.url,
+        window: modal.window,
+      })
+      if (
+        modal.association &&
+        !window.confirm('已有相同链接和窗口的观察，确认核对数值并关联到本次发布？')
+      )
+        return
+    }
     if (report && modal.id) {
       fields.episode = modal.episode
       if (!copy) fields.expectedUpdated = modal.updated
       if (copy && !window.confirm('保留原观察，另存为不同链接或窗口的新观察？')) return
     }
     if (report)
-      for (const key of ['startAt', 'endAt'])
+      for (const key of ['startAt', 'endAt', 'captured'])
         if (fields[key]) fields[key] = new Date(fields[key]).toISOString()
-    if (await run({ type, id: copy ? undefined : modal.id, ...fields }, '已保存到本机')) set(null)
+    if (await run({ type, id: copy ? undefined : modal.id, ...fields }, '已保存到本机')) close()
   }
   return (
     <>
@@ -85,17 +147,19 @@ export function Ledger({ id, report = false }) {
             </option>
           ))}
         </select>
-        <button
-          disabled={!projects.length}
-          className="primary"
-          onClick={() => {
-            change('待对账')
-            set({})
-          }}
-        >
-          <Plus size={16} />
-          {report ? '记录数据' : '登记费用'}
-        </button>
+        {!single && (
+          <button
+            disabled={!projects.length}
+            className="primary"
+            onClick={() => {
+              change('待对账')
+              set({})
+            }}
+          >
+            <Plus size={16} />
+            {report ? '记录数据' : '登记费用'}
+          </button>
+        )}
       </div>
       {!report && (
         <div className="numbers">
@@ -116,10 +180,18 @@ export function Ledger({ id, report = false }) {
         <WorkTotal rows={s.production.sessions.filter((x) => !e || x.episode === e.id)} />
       )}
       {!e && !report && <ImportedTiming />}
-      {!e && report && <CalibrationPanel />}
-      {!e && <ImportedRecords report={report} />}
+      {report && !e && (
+        <Windows open={(w) => set(observation(s, w))} postId={id === 'post' ? detail : null} />
+      )}
+      {single && (
+        <a className="textlink" href="#report">
+          查看全部项目和观察
+        </a>
+      )}
+      {!single && !e && report && <CalibrationPanel />}
+      {!single && !e && <ImportedRecords report={report} />}
       {report && <PossibleDuplicates rows={rows} />}
-      <div className="panel table">
+      <div className={report ? 'panel table metrics-list' : 'panel table'}>
         {rows.length ? (
           <table>
             <thead>
@@ -161,11 +233,11 @@ export function Ledger({ id, report = false }) {
                   </td>
                   {report ? (
                     <>
-                      <td>{x.plays ?? '—'}</td>
-                      <td>{x.retention != null ? x.retention + '%' : '—'}</td>
-                      <td>{x.finish != null ? x.finish + '%' : '—'}</td>
-                      <td>{x.followers ?? '—'}</td>
-                      <td>
+                      <td data-title="播放">{x.plays ?? '—'}</td>
+                      <td data-title="5 秒留存">{x.retention != null ? x.retention + '%' : '—'}</td>
+                      <td data-title="完播">{x.finish != null ? x.finish + '%' : '—'}</td>
+                      <td data-title="作品新增关注">{x.followers ?? '—'}</td>
+                      <td data-title="账号净增">
                         {x.startTotal != null && x.endTotal != null ? (
                           <>
                             <span>{x.endTotal - x.startTotal}</span>
@@ -183,14 +255,24 @@ export function Ledger({ id, report = false }) {
                           '—'
                         )}
                       </td>
-                      <td>
+                      <td data-title="千播涨粉">
                         {x.plays && x.followers != null
                           ? ((1000 * x.followers) / x.plays).toFixed(2)
                           : '—'}
                       </td>
-                      <td>{x.hours != null ? x.hours + ' h' : '—'}</td>
+                      <td data-title="耗时">{x.hours != null ? x.hours + ' h' : '—'}</td>
                       <td>
-                        <button className="link" onClick={() => set(x)}>
+                        <button
+                          className="link"
+                          onClick={() =>
+                            set(
+                              observation(
+                                s,
+                                s.watches.find((w) => w.metric === x.id),
+                              ) ?? x,
+                            )
+                          }
+                        >
                           更新
                         </button>
                       </td>
@@ -242,10 +324,38 @@ export function Ledger({ id, report = false }) {
                 ? '核对实际账单'
                 : '登记费用'
           }
-          close={() => set(null)}
+          close={close}
         >
           <form onSubmit={submit}>
-            {(report || !modal.id) && (
+            {modal.watch && (
+              <>
+                <p>
+                  {s.episodes.find((e) => e.id === modal.episode)?.title} · {modal.platform} ·{' '}
+                  {modal.window}
+                </p>
+                <small>
+                  发布于 {new Date(modal.published).toLocaleString()} · {modal.url}
+                </small>
+                {modal.association && (
+                  <p className="helper">
+                    已有同链接同窗口的观察。请核对数据和采集时间，保存后关联。
+                  </p>
+                )}
+                <Field
+                  name="captured"
+                  type="datetime-local"
+                  step="1"
+                  required
+                  label="实际采集时间（本地）"
+                  value={localDate(modal.captured)}
+                />
+                <small>
+                  已结束的计时可带入新观察，请核实工时。
+                  {modal.short ? '本片不足 5 秒，五秒留存不适用。' : ''}
+                </small>
+              </>
+            )}
+            {!modal.watch && (report || !modal.id) && (
               <Field
                 name="episode"
                 disabled={!!modal.id}
@@ -256,23 +366,33 @@ export function Ledger({ id, report = false }) {
             )}
             {report ? (
               <>
-                <Field
-                  name="platform"
-                  maxLength={60}
-                  label="发布平台"
-                  value={modal.platform || s.profile.platform}
-                />
-                <Field name="url" type="url" required label="已发布作品链接" value={modal.url} />
-                <Field
-                  name="window"
-                  options={
-                    modal.window
-                      ? [...new Set([...s.options.windows, modal.window])]
-                      : s.options.windows
-                  }
-                  label="观察窗口"
-                  value={modal.window}
-                />
+                {!modal.watch && (
+                  <>
+                    <Field
+                      name="platform"
+                      maxLength={60}
+                      label="发布平台"
+                      value={modal.platform || s.profile.platform}
+                    />
+                    <Field
+                      name="url"
+                      type="url"
+                      required
+                      label="已发布作品链接"
+                      value={modal.url}
+                    />
+                    <Field
+                      name="window"
+                      options={
+                        modal.window
+                          ? [...new Set([...s.options.windows, modal.window])]
+                          : s.options.windows
+                      }
+                      label="观察窗口"
+                      value={modal.window}
+                    />
+                  </>
+                )}
                 <div className="pair">
                   {[
                     ['plays', '播放量'],
@@ -280,39 +400,43 @@ export function Ledger({ id, report = false }) {
                     ['retention', '5 秒留存率（%）'],
                     ['finish', '完播率（%）'],
                     ['hours', '制作耗时（小时）'],
-                  ].map(([name, label], i) => (
-                    <Field
-                      key={name}
-                      name={name}
-                      label={label}
-                      type="number"
-                      min="0"
-                      step={i < 2 ? 1 : 0.01}
-                      value={modal[name]}
-                    />
-                  ))}
+                  ].map(([name, label], i) =>
+                    name === 'retention' && modal.short && modal.retention == null ? null : (
+                      <Field
+                        key={name}
+                        name={name}
+                        label={label}
+                        type="number"
+                        min="0"
+                        step={i < 2 ? 1 : 0.01}
+                        value={modal[name]}
+                      />
+                    ),
+                  )}
                 </div>
-                <h3>账号粉丝总数</h3>
-                <p className="helper">可选。填写真实采集时间，不知道的数值留空。</p>
-                {['start', 'end'].map((key, i) => (
-                  <div className="pair" key={key}>
-                    <Field
-                      name={key + 'Total'}
-                      type="number"
-                      min="0"
-                      step="1"
-                      label={(i ? '期末' : '期初') + '粉丝数'}
-                      value={modal[key + 'Total']}
-                    />
-                    <Field
-                      name={key + 'At'}
-                      type="datetime-local"
-                      step="1"
-                      label={(i ? '期末' : '期初') + '采集时间'}
-                      value={localTime(modal[key + 'At'])}
-                    />
-                  </div>
-                ))}
+                <details open={modal.startTotal != null || modal.endTotal != null}>
+                  <summary>账号粉丝总数</summary>
+                  <p className="helper">可选。填写真实采集时间，不知道的数值留空。</p>
+                  {['start', 'end'].map((key, i) => (
+                    <div className="pair" key={key}>
+                      <Field
+                        name={key + 'Total'}
+                        type="number"
+                        min="0"
+                        step="1"
+                        label={(i ? '期末' : '期初') + '粉丝数'}
+                        value={modal[key + 'Total']}
+                      />
+                      <Field
+                        name={key + 'At'}
+                        type="datetime-local"
+                        step="1"
+                        label={(i ? '期末' : '期初') + '采集时间'}
+                        value={localTime(modal[key + 'At'])}
+                      />
+                    </div>
+                  ))}
+                </details>
               </>
             ) : modal.id ? (
               <>
@@ -367,7 +491,7 @@ export function Ledger({ id, report = false }) {
               </>
             )}
             <footer>
-              {report && modal.id && (
+              {report && modal.id && !modal.watch && (
                 <button type="submit" value="copy" disabled={busy}>
                   另存观察
                 </button>

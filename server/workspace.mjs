@@ -9,6 +9,7 @@ import {
   savePreferences,
   updateConnection,
 } from '../integrations/manage.mjs'
+import { agenda } from '../storage/agenda.mjs'
 import { production, recordSession } from '../modules/analytics/sessions.mjs'
 import { listTopicScores, saveTopicScore } from '../storage/scores.mjs'
 import { analyze } from '../modules/editor/inspection.mjs'
@@ -212,6 +213,7 @@ export function server(
           '/api/overlay',
           '/api/inspect',
           '/api/session',
+          '/api/agenda',
           '/api/topic-scores',
           '/api/splice',
           '/api/board',
@@ -249,6 +251,7 @@ export function server(
           return json(publisher.handle(action))
         }
         if (path === '/api/reveal-edit') return json(await revealEdit(db.db, dir, action))
+        if (path === '/api/agenda') return json(agenda(registry, action.ids))
         if (path === '/api/session') return json(recordSession(db.db, action, registry, account))
         if (path === '/api/topic-scores') return json(saveTopicScore(db.db, action), 201)
         if (path === '/api/install') return json(await install(action.part))
@@ -336,6 +339,7 @@ export function server(
             rendering = false
           }
         }
+        if (action.type === 'publication') lib = loadLibrary(root, dir, db.db, account)
         const state = db.run(action, lib, settings().options)
         if (action.type === 'bind' || action.type === 'unbind') {
           lib = loadLibrary(root, dir, db.db, account)

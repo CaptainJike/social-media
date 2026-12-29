@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
-import { transaction } from '../../storage/database.mjs'
+import { transaction, schemaVersion } from '../../storage/database.mjs'
 export const stages = ['选题', '脚本', '素材与分镜', '剪辑', '验收', '发布与复盘']
 function check(ok, msg, status = 400) {
   if (!ok) throw Object.assign(Error(msg), { status })
@@ -14,6 +14,11 @@ function running(db, registry, account) {
     const path = id === account.id ? null : join(registry.root(id), 'studio.sqlite')
     const other = path ? new DatabaseSync(path, { readOnly: true }) : db
     try {
+      check(
+        other.prepare('PRAGMA user_version').get().user_version <= schemaVersion,
+        '请先检查其他账号的数据库版本',
+        409,
+      )
       if (
         !other
           .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='work_sessions'")

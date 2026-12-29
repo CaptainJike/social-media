@@ -6,7 +6,7 @@ import { TabButton, useApp, Field, Modal } from './ui'
 import { scope } from './scope'
 import './accounts.css'
 
-export function AccountPicker() {
+export function AccountPicker({ page }) {
   const { s, refresh, notify } = useApp()
   const [issue, setIssue] = useState('')
   const [items, setItems] = useState(null)
@@ -80,7 +80,19 @@ export function AccountPicker() {
               {items.map((a) => (
                 <a
                   key={a.id}
-                  href={'/w/' + a.id + '/'}
+                  href={'/w/' + a.id + '/' + (page==='home'?'':'#'+page)}
+                  onClick={(ev) => {
+                    const dirty = [
+                      ...document.querySelectorAll(
+                        'main form textarea,main form input:not([type=hidden]):not([type=file])',
+                      ),
+                    ].some((x) => x.value !== x.defaultValue)
+                    if (
+                      dirty &&
+                      !window.confirm('页面上有未保存的输入。切换会离开此页，是否继续？')
+                    )
+                      ev.preventDefault()
+                  }}
                   aria-current={a.id === s.account.id ? 'page' : undefined}
                 >
                   <UserRound size={17} />

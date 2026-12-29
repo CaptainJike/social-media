@@ -28,6 +28,7 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   assert(await button('新建选题').evaluate((b) => b === document.activeElement))
   await click('新建选题')
   await field('title').fill('测试选题：空值与来源')
+  await page.getByText('补充开场、受众与来源', { exact: true }).click()
   await field('source').fill('https://example.org')
   await click('保存选题')
   await shown('测试选题：空值与来源')
@@ -195,7 +196,9 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   // Exercise new navigation entries too. Wait for the active page instead of a timer.
   const routes = await page.locator('nav a').evaluateAll((links) => links.map((a) => a.hash))
   assert(routes.includes('#atlas') && routes.includes('#knowledge'))
-  assert(routes.length >= 11)
+  assert(routes.includes('#publish'))
+  assert.equal(await page.locator('nav > a').count(), 5)
+  assert(routes.length >= 12)
   for (const hash of routes) {
     await page.goto(url + '/' + hash)
     await page

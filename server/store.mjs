@@ -6,13 +6,14 @@ import {
   saveTopicScore,
 } from '../storage/scores.mjs'
 import { change } from '../modules/topics/commands.mjs'
+import { operations, updateOperations, linkObservation } from '../modules/publishing/operations.mjs'
 import { graph } from '../storage/knowledge.mjs'
 
 export function store(dir) {
   const db = openDatabase(dir)
   return {
     db,
-    read: () => transaction(db, () => readState(db), 'DEFERRED'),
+    read: () => transaction(db, () => ({ ...readState(db), ...operations(db) }), 'DEFERRED'),
     run(action, library, options) {
       return transaction(db, () => {
         const previous = readState(db)
@@ -24,6 +25,15 @@ export function store(dir) {
         )
           throw Object.assign(Error('关联的口播记录不存在'), { status: 400 })
         const next = structuredClone(previous)
+        if (['publication', 'watch', 'brief'].includes(action.type)) {
+          updateOperations(db, next, action, library, options)
+          db.prepare('UPDATE workspace SET revision=revision+1').run()
+          return { ...readState(db), ...operations(db) }
+        }
+        if (action.type === 'metrics' && action.watch) {
+          const task = db.prepare('SELECT window FROM watches WHERE id=?').get(String(action.watch))
+          if (task) options = { ...options, windows: [...options.windows, task.window] }
+        }
         if (action.type === 'attach') {
           const source = library.captionVersions.find(
             (v) => v.key === action.version && v.draft && !v.episodeId,
@@ -39,6 +49,14 @@ export function store(dir) {
         }
         next.revision++
         persistState(db, next, previous)
+        if (action.type === 'metrics') {
+          linkObservation(
+            db,
+            action,
+            action.id ? next.metrics.find((x) => x.id === action.id) : next.metrics[0],
+          )
+          Object.assign(next, operations(db))
+        }
         if (action.type === 'topic' && !action.id && action.knowledge != null) {
           if (!graph(db, library, previous).nodes.some((n) => n.key === action.knowledge))
             throw Object.assign(Error('知识来源不存在，请重新选择'), { status: 400 })

@@ -17,6 +17,7 @@ integrations/opentv/index.mjs
 integrations/opentv/storyboard.mjs
 models/manifest.json
 modules/analytics/calibration.mjs
+modules/analytics/duration.mjs
 modules/analytics/record.mjs
 modules/analytics/sessions.mjs
 modules/editor/drafts.py
@@ -38,6 +39,7 @@ modules/extraction/breakdowns.mjs
 modules/extraction/media-parser.mjs
 modules/extraction/media_worker.py
 modules/publishing/douyin_upload.py
+modules/publishing/operations.mjs
 modules/topics/commands.mjs
 modules/topics/distill.mjs
 modules/topics/feed.mjs
@@ -66,6 +68,7 @@ server/store.mjs
 server/storyboard.mjs
 server/workspace.mjs
 storage/accounts.mjs
+storage/agenda.mjs
 storage/assets.mjs
 storage/database.mjs
 storage/distillation.mjs
@@ -86,6 +89,7 @@ storage/migrations/011-scoring.sql
 storage/migrations/012-score-evidence.sql
 storage/migrations/013-knowledge.sql
 storage/migrations/014-distillation.sql
+storage/migrations/015-operations.sql
 storage/returns.mjs
 storage/scores.mjs
 storage/storyboards.mjs
@@ -106,6 +110,7 @@ tests/knowledge.test.mjs
 tests/media-parser.test.mjs
 tests/media_worker_test.py
 tests/migration.test.mjs
+tests/operations.test.mjs
 tests/p0-baseline.test.mjs
 tests/production.test.mjs
 tests/release.test.mjs
@@ -183,6 +188,7 @@ vendor/media-parser/utils/html_video_extractor.py
 vendor/media-parser/utils/web_fetcher.py
 web/src/accounts.css
 web/src/accounts.jsx
+web/src/agenda.jsx
 web/src/asset-upload.js
 web/src/breakdowns.css
 web/src/breakdowns.jsx
@@ -201,10 +207,12 @@ web/src/knowledge.css
 web/src/knowledge.jsx
 web/src/ledger.jsx
 web/src/main.jsx
+web/src/operations.css
 web/src/overview.jsx
 web/src/production.css
 web/src/production.jsx
 web/src/projects.jsx
+web/src/publish.jsx
 web/src/research.jsx
 web/src/review.jsx
 web/src/runtime.jsx
