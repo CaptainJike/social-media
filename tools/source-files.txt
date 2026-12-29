@@ -64,12 +64,14 @@ server/returns.mjs
 server/runtime.mjs
 server/store.mjs
 server/storyboard.mjs
+server/team.mjs
 server/workspace.mjs
 storage/accounts.mjs
 storage/assets.mjs
 storage/database.mjs
 storage/distillation.mjs
 storage/drafts.py
+storage/identity.mjs
 storage/import-draft.mjs
 storage/knowledge.mjs
 storage/migrations/001-studio.sql
@@ -112,6 +114,8 @@ tests/release.test.mjs
 tests/seed.mjs
 tests/settings.test.mjs
 tests/storyboard.test.mjs
+tests/team-fixture.mjs
+tests/team-identity.test.mjs
 tests/workbench.test.mjs
 tools/backup.mjs
 tools/connect.mjs

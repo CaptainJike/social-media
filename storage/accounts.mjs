@@ -12,9 +12,10 @@ import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { openDatabase, transaction } from './database.mjs'
 
-export function registry(directory) {
+export function registry(directory, { team = false } = {}) {
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   const base = realpathSync(directory)
+  if (existsSync(join(base, '.team')) !== team) throw Error('工作区部署模式不匹配')
   const accounts = join(base, 'accounts')
   mkdirSync(accounts, { recursive: true, mode: 0o700 })
   if (realpathSync(accounts) !== accounts) throw Error('账号目录不能是链接')
