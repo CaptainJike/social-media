@@ -1,3 +1,4 @@
+import { reviewLabel } from '../modules/topics/preflight.mjs'
 import { analyses } from './distillation.mjs'
 import { randomUUID } from 'node:crypto'
 import { readState, transaction } from './database.mjs'
@@ -45,7 +46,7 @@ export function graph(db, lib, state = readState(db), currency) {
       v.title,
       [
         owner ? owners.get(owner) : '独立成片',
-        results.get(v.key) || '待审核',
+        reviewLabel(results.get(v.key) || '待审核'),
         v.duration != null ? Math.round(v.duration) + ' 秒' : '',
       ]
         .filter(Boolean)
@@ -133,12 +134,12 @@ export function graph(db, lib, state = readState(db), currency) {
       v = 'version:' + n.version
     add(
       k,
-      '审片意见',
+      '修改笔记',
       n.text,
       [owners.get(n.episode), n.time + ' 秒', n.resolved ? '已处理' : '待处理'].join(' · '),
       nodes.has(v) ? 'review/' + n.version : 'projects/' + n.episode,
     )
-    link(v, k, '审片意见')
+    link(v, k, '修改笔记')
   }
   // Keep a compact snapshot of corrected cues. Never infer author identity from display names.
   for (const r of all(`WITH cues AS (

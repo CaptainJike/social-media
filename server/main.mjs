@@ -71,7 +71,7 @@ export function server(directory = defaultData, overrides = {}) {
       }
       const match = path.match(/^\/w\/([a-f0-9-]{36})(\/.*)$/)
       const profile = match && accounts.find(match[1])
-      if (!profile) return json({ error: '工作区不存在' }, 404)
+      if (!profile) return json({ error: '运营账号不存在' }, 404)
       const from = req.headers.referer?.match(/\/w\/([a-f0-9-]{36})\//)
       if (match[2] !== '/' && from && from[1] !== profile.id)
         return json({ error: '请在所属账号内操作' }, 403)
@@ -111,7 +111,7 @@ export function server(directory = defaultData, overrides = {}) {
       if (res.headersSent) return res.destroy()
       if (e instanceof SyntaxError) return json({ error: '请求数据有误' }, 400)
       return json(
-        { error: e.status ? e.message : '无法读取工作区，请检查目录和数据库' },
+        { error: e.status ? e.message : '无法读取账号数据，请检查目录和数据库' },
         e.status || 500,
       )
     }

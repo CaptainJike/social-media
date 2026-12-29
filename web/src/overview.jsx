@@ -11,15 +11,39 @@ import {
 import { useApp, versions, latestExports } from './ui'
 import { Galaxy } from './galaxy'
 
+function continueWork(s, latest, reviews, topic) {
+  const timer = s.production?.sessions.find((entry) => entry.ended == null)
+  const active = timer && s.episodes.find((e) => e.id === timer.episode)
+  if (active)
+    return {
+      title: timer.stage + '计时中 · ' + active.title,
+      href: '#projects/' + active.id,
+      action: '回到计时项目',
+    }
+  const review = reviews.find((v) => v.episode.stage !== '暂停')
+  if (review)
+    return {
+      title: (review.result === '需修改' ? '继续修改' : '待定稿') + ' · ' + review.episode.title,
+      href: '#review/' + review.key,
+      action: '进入审片',
+    }
+  const next = s.episodes.find((e) => e.stage !== '暂停' && !latest.has(e.id))
+  if (next)
+    return { title: '继续制作 · ' + next.title, href: '#projects/' + next.id, action: '打开项目' }
+  if (topic)
+    return { title: '备选灵感 · ' + topic.title, href: '#topics/' + topic.id, action: '查看选题' }
+}
+
 export function Overview() {
   const { s } = useApp()
   const latest = latestExports(versions(s))
-  const next = s.episodes.find((e) => !latest.has(e.id))
   const reviews = [...latest.values()].filter((v) => v.result !== '通过')
+  const topics = s.topics.filter((t) => t.status === '候选')
+  const next = continueWork(s, latest, reviews, topics[0])
   const stats = [
-    [Lightbulb, '候选选题', s.topics.filter((t) => t.status === '候选').length, 'topics'],
+    [Lightbulb, '候选选题', topics.length, 'topics'],
     [Clapperboard, '制作项目', s.episodes.length, 'projects'],
-    [MonitorPlay, '待验收', reviews.length, 'review'],
+    [MonitorPlay, '待定稿', reviews.length, 'review'],
     [ChartNoAxesCombined, '复盘记录', s.metrics.length, 'report'],
   ]
   return (
@@ -28,25 +52,16 @@ export function Overview() {
         <Galaxy />
         <div className="sky-copy">
           <div className="sky-label">
-            <Orbit size={17} /> 创作星图
+            <Orbit size={17} /> 我的创作
           </div>
-          <h2>
-            {reviews.length
-              ? '待验收 · ' + reviews[0].episode.title
-              : next
-                ? '继续制作 · ' + next.title
-                : '从一条灵感开始'}
-          </h2>
+          <h2>{next?.title || '今天想做什么内容？'}</h2>
           <div className="actions">
-            {reviews.length || next ? (
-              <a
-                className="btn primary"
-                href={reviews.length ? '#review/' + reviews[0].key : '#projects/' + next.id}
-              >
-                {reviews.length ? '进入审片' : '打开项目'}
+            {next && (
+              <a className="btn primary" href={next.href}>
+                {next.action}
                 <ArrowUpRight />
               </a>
-            ) : null}
+            )}
             <a className="btn" href="#knowledge/draw">
               <Shuffle />
               抽灵感

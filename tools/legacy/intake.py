@@ -206,10 +206,15 @@ def transfer(source, folder, db, created):
             ("assets", "asset_sources", "face_parts", "work_observations", "generation_runs")}
 
 
+def personal_root(data):
+    data = data.resolve(strict=True)
+    if any(p.exists() or p.is_symlink() for p in (data / ".team", data / ".rehearsal")):
+        raise ValueError("数据目录不兼容，请选择个人工作台的数据目录")
+    return data
+
+
 def intake(source, data, account, apply=False, selection=None, production=None):
-    source, data = source.resolve(strict=True), data.resolve(strict=True)
-    if (data / ".team").exists() or (data / ".rehearsal").exists():
-        raise ValueError("旧版工具不能写入团队或演练数据根")
+    source, data = source.resolve(strict=True), personal_root(data)
     with sqlite3.connect(checked(data, "accounts.sqlite").as_uri() + "?mode=ro", uri=True) as reg:
         if not reg.execute("SELECT 1 FROM accounts WHERE id=? AND preset='molicat'", (account,)).fetchone():
             raise ValueError("请选择已由旧版迁入的 MoliCat 账号")

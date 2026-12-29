@@ -22,6 +22,7 @@ import {
   useApp,
   versions,
   nextReview,
+  reviewLabel,
   versionLabel,
   projectFor,
   Badge,
@@ -102,7 +103,7 @@ export function Review({ id }) {
         >
           {list.map((x) => (
             <option key={x.key} value={x.key}>
-              {x.episode.title} / {versionLabel(x)} · {x.result}
+              {x.episode.title} / {versionLabel(x)} · {reviewLabel(x.result)}
             </option>
           ))}
         </select>
@@ -133,7 +134,7 @@ function Player({ v, list }) {
     [sub, show] = useState(false),
     [text, set] = useState(''),
     [cover, preview] = useState(false),
-    [section, tab] = useState('审片意见')
+    [section, tab] = useState('修改笔记')
   const e = v.episode,
     t = s.topics.find((t) => t.id === e.topic)
   const all = s.notes.filter((n) => n.episode === e.id)
@@ -179,7 +180,7 @@ function Player({ v, list }) {
   function resolveButton(n) {
     return (
       <IconButton
-        label={n.resolved ? '恢复意见' : '标为已处理'}
+        label={n.resolved ? '恢复笔记' : '标为已处理'}
         disabled={busy}
         onClick={() => run({ type: 'resolve', id: n.id }, n.resolved ? '已恢复' : '已处理')}
       >
@@ -201,7 +202,7 @@ function Player({ v, list }) {
     if (
       await run(
         { type: 'note', version: v.key, episode: e.id, time: video.current.currentTime, text },
-        '已保存时间点和意见',
+        '已保存时间点和笔记',
       )
     )
       set('')
@@ -209,7 +210,7 @@ function Player({ v, list }) {
   async function review(result) {
     await run(
       { type: 'review', version: v.key, episode: e.id, result },
-      '已记录「' + result + '」，未触发发布或生成',
+      '已记录「' + reviewLabel(result) + '」，未触发发布或生成',
     )
   }
   return (
@@ -255,18 +256,18 @@ function Player({ v, list }) {
           <button
             onClick={() => {
               seek(video.current.currentTime)
-              tab('审片意见')
+              tab('修改笔记')
               setTimeout(() => input.current?.focus(), 20)
             }}
           >
-            <MessageSquarePlus size={16} /> {stamp(time)} 留言
+            <MessageSquarePlus size={16} /> {stamp(time)} 记一笔
           </button>
         </div>
       </section>
       <section className="panel reviewbody">
         <div className="section">
           <h2>{e.title}</h2>
-          <Badge tone={v.result === '通过' ? 'green' : 'blue'}>{v.result}</Badge>
+          <Badge tone={v.result === '通过' ? 'green' : 'blue'}>{reviewLabel(v.result)}</Badge>
         </div>
         <p className="fileinfo">
           {clock(v.duration)}　{v.width} × {v.height}　{v.fps} fps　{v.frames} 帧　{' '}
@@ -280,7 +281,7 @@ function Player({ v, list }) {
           Math.abs(
             v.width / v.height -
               { vertical: 9 / 16, horizontal: 16 / 9, square: 1 }[s.options.ratio],
-          ) > 0.01 && <p className="warn">此工程的画幅与账号默认设置不同，请核对交付要求。</p>}
+          ) > 0.01 && <p className="warn">此工程的画幅与账号默认设置不同，请核对画幅设置。</p>}
         {format === 'mp4' && <Footage key={v.url} source={v} player={video} />}
         <DeliveryCheck key={'delivery-' + v.key} version={v} openCount={open.length} />
         {!!cues.length && (
@@ -334,20 +335,20 @@ function Player({ v, list }) {
           )}
         </div>
         <div className="tabs">
-          {['审片意见', '字幕时间轴', '来源与费用'].map((x) => (
+          {['修改笔记', '字幕时间轴', '来源与费用'].map((x) => (
             <TabButton key={x} active={section === x} onClick={() => tab(x)}>
               {x}
-              {x === '审片意见' && open.length ? ' (' + open.length + ')' : ''}
+              {x === '修改笔记' && open.length ? ' (' + open.length + ')' : ''}
             </TabButton>
           ))}
         </div>
-        {section === '审片意见' ? (
+        {section === '修改笔记' ? (
           <>
             <form onSubmit={comment} className="comment">
               <textarea
                 ref={input}
                 maxLength={600}
-                placeholder="暂停在想改的位置，写下修改意见…"
+                placeholder="暂停在想改的位置，记下要改什么…"
                 onFocus={() => video.current.pause()}
                 value={text}
                 onChange={(ev) => set(ev.target.value)}
@@ -355,13 +356,13 @@ function Player({ v, list }) {
               <div className="section">
                 <b>{stamp(time)}</b>
                 <button className="soft" disabled={!text.trim() || busy}>
-                  添加意见 <CornerDownLeft size={14} />
+                  添加笔记 <CornerDownLeft size={14} />
                 </button>
               </div>
             </form>
             <div className="scrollnotes">
               {!notes.length && (
-                <p className="helper">本版暂无意见。可在选定的时间点添加修改说明。</p>
+                <p className="helper">本版还没有笔记。暂停视频，记下想改的地方。</p>
               )}
               {notes.map((n) => (
                 <div className={'note ' + (n.resolved ? 'done' : '')} key={n.id}>
@@ -374,7 +375,7 @@ function Player({ v, list }) {
               ))}
               {history.length > 0 && (
                 <details className="past-notes">
-                  <summary>其他版本的意见（{history.length}）</summary>
+                  <summary>其他版本的笔记（{history.length}）</summary>
                   {history.map((n) => (
                     <div key={n.id} className={'note ' + (n.resolved ? 'done' : '')}>
                       <span className="grow">
@@ -421,7 +422,7 @@ function Player({ v, list }) {
         <footer>
           {v.result !== '待审核' && (
             <button className="link" disabled={busy} onClick={() => review('待审核')}>
-              重开审核
+              重新审片
             </button>
           )}
           <button disabled={busy || v.result === '需修改'} onClick={() => review('需修改')}>
@@ -445,20 +446,20 @@ function Player({ v, list }) {
               onClick={() => review('通过')}
             >
               <Check size={16} />
-              通过此版
+              确认定稿
             </button>
           )}
         </footer>
         {open.length > 0 && (
           <small>
-            通过前请先处理当前版本的意见。{v.draft && '点击「编辑字幕」可定位到首条未处理意见。'}
+            定稿前请先处理当前版本的笔记。{v.draft && '点击「编辑字幕」可定位到首条未处理笔记。'}
           </small>
         )}
         {v.result === '通过' && (
           <p className="helper">
             {format === 'mp4'
-              ? '此版已验收。上传需单独确认，最终在抖音发布。'
-              : '此版已验收。抖音上传助手仅支持 MP4，请先导出 MP4 版本。'}
+              ? '此版已定稿。上传需单独确认，最终在抖音发布。'
+              : '此版已定稿。抖音上传助手仅支持 MP4，请先导出 MP4 版本。'}
           </p>
         )}
         {publishing && v.result === '通过' && <Douyin v={v} close={() => publish(false)} />}

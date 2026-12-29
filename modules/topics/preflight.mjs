@@ -1,5 +1,13 @@
 import { defaults } from './preferences.mjs'
 
+// Historical review codes stay stable for backups, exports and upload checks.
+export function reviewLabel(result) {
+  if (result === '通过') return '已定稿'
+  if (result === '待审核') return '待审片'
+  if (result === '候选') return '试镜候选'
+  return result
+}
+
 export const topicDimensions = [
   {
     key: 'demand',
@@ -470,7 +478,7 @@ export function evaluateDelivery({ version, openCount = 0, motion = null, option
 
   // 4. Review & static frame check (25%)
   let review = openCount === 0 ? 100 : Math.max(0, 100 - openCount * 30)
-  if (openCount > 0) blockers.push('仍有 ' + openCount + ' 条未处理审片意见')
+  if (openCount > 0) blockers.push('仍有 ' + openCount + ' 条未处理的修改笔记')
   if (motion && motion.stillPercent != null) {
     if (options.stillHigh && motion.stillPercent >= options.stillHigh) {
       review -= 30
@@ -487,7 +495,7 @@ export function evaluateDelivery({ version, openCount = 0, motion = null, option
   return {
     score,
     grade: gradeFor(score).grade,
-    action: !ready ? '待处理问题' : warnings.length ? '建议复核' : '可提交审片',
+    action: !ready ? '待处理问题' : warnings.length ? '建议复核' : '可以审片',
     ready,
     blockers,
     warnings,

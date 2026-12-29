@@ -147,7 +147,7 @@ export function change(s, a, lib, options = defaults()) {
     }
     case 'resolve': {
       const n = s.notes.find((x) => x.id === a.id)
-      check(n, '找不到意见')
+      check(n, '找不到修改笔记')
       n.resolved = !n.resolved
       if (!n.resolved) reopen(n.version, n.episode, n.file)
       break
@@ -155,11 +155,11 @@ export function change(s, a, lib, options = defaults()) {
     case 'review': {
       const e = getEpisode(),
         v = getVersion(e)
-      check(['通过', '需修改', '候选', '待审核'].includes(a.result), '无效审核结果')
+      check(['通过', '需修改', '候选', '待审核'].includes(a.result), '无效的审片状态')
       if (a.result === '通过')
         check(
           !s.notes.some((n) => n.version === v.key && !n.resolved),
-          '请先处理这个版本的修改意见',
+          '请先处理这个版本的修改笔记',
         )
       s.reviews.unshift({
         id,

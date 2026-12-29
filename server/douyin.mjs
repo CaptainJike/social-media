@@ -72,7 +72,7 @@ export function douyin(db, dir, library, spawnWorker = launch) {
       review?.result !== '通过' ||
       db.prepare('SELECT 1 FROM notes WHERE version=? AND resolved=0').get(version)
     )
-      fail('请先通过此版审核，处理全部意见后再上传', 409)
+      fail('请先处理本版的修改笔记并确认定稿，再上传', 409)
     return review.id
   }
 
@@ -96,7 +96,7 @@ export function douyin(db, dir, library, spawnWorker = launch) {
 
   function verify(j) {
     if (approved(j) !== j.review || draftFor.get(j.version, j.episode)?.revision !== j.revision)
-      fail('审核或文案已变化，请关闭助手并重新核对', 409)
+      fail('定稿状态或文案已变化，请关闭助手并重新核对', 409)
     const paths = files(j, j.copy.cover)
     if (paths.video !== j.files.video || paths.cover !== j.files.cover)
       fail('成片或封面已变化，请刷新审片室', 409)
@@ -109,7 +109,7 @@ export function douyin(db, dir, library, spawnWorker = launch) {
         (draftFor.get(j.version, j.episode)?.revision ?? 0) !== j.revision ||
         approved(j) !== j.review
       )
-        fail('其他窗口已更新文案或审核，请重新打开', 409)
+        fail('其他窗口已更新文案或定稿状态，请重新打开', 409)
       const { title, description, tags, cover, ai } = j.copy
       db.prepare(
         'INSERT INTO douyin_drafts (version,episode,revision,title,description,tags,cover,ai,digest,updated) VALUES (?,?,?,?,?,?,?,?,?,?) ' +

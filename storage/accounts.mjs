@@ -8,48 +8,24 @@ import {
   lstatSync,
   rmSync,
 } from 'node:fs'
-import { join, resolve, basename, dirname } from 'node:path'
+import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { openDatabase, transaction } from './database.mjs'
 
-// In a rehearsal only, hold a read lease for the lifetime of the registry.
-// Switching roots requires an exclusive transaction on this same local gate.
-function rehearsalLease(base) {
-  if (!existsSync(join(base, '.rehearsal'))) return
-  const file = join(dirname(base), 'gate.sqlite')
-  if (realpathSync(file) !== file || lstatSync(file).nlink !== 1) throw Error('演练锁无效')
-  const db = new DatabaseSync(file, { readOnly: true })
-  try {
-    db.exec('BEGIN')
-    if (db.prepare('SELECT active FROM gate').get()?.active !== basename(base))
-      throw Error('该演练根已冻结')
-    return db
-  } catch (err) {
-    db.close()
-    throw err
-  }
-}
-export function registry(directory, { team = false } = {}) {
+export function registry(directory) {
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   const base = realpathSync(directory)
-  if (existsSync(join(base, '.team')) !== team) throw Error('工作区部署模式不匹配')
-  const lease = rehearsalLease(base)
-  try {
-    return openRegistry(base, lease, team)
-  } catch (err) {
-    lease?.close()
-    throw err
-  }
-}
-function openRegistry(base, lease, team) {
+  // Never open an incompatible data root with the personal schema, even if its marker is a broken link.
+  if (
+    ['.team', '.rehearsal'].some((name) => lstatSync(join(base, name), { throwIfNoEntry: false }))
+  )
+    throw Error('数据目录不兼容，请选择个人工作台的数据目录')
   const accounts = join(base, 'accounts')
   mkdirSync(accounts, { recursive: true, mode: 0o700 })
   if (realpathSync(accounts) !== accounts) throw Error('账号目录不能是链接')
   const file = join(base, 'accounts.sqlite')
-  if (
-    existsSync(file) &&
-    (realpathSync(file) !== file || !lstatSync(file).isFile() || lstatSync(file).nlink !== 1)
-  )
+  const index = lstatSync(file, { throwIfNoEntry: false })
+  if (index && (!index.isFile() || index.nlink !== 1 || realpathSync(file) !== file))
     throw Error('账号索引不是独立文件')
   const db = new DatabaseSync(file)
   chmodSync(file, 0o600)
@@ -67,25 +43,6 @@ function openRegistry(base, lease, team) {
       )
     }
   })
-  // Installation identity is local metadata, never a team session. Existing
-  // unbound installations stay on the legacy path until explicitly claimed.
-  function bindLocal(id) {
-    if (team) throw Error('团队空间不能由本机自动认领')
-    db.exec(
-      'CREATE TABLE IF NOT EXISTS installation(singleton INTEGER PRIMARY KEY CHECK(singleton=1),owner TEXT NOT NULL UNIQUE) STRICT; CREATE TABLE IF NOT EXISTS local_spaces(space TEXT PRIMARY KEY REFERENCES accounts(id),owner TEXT NOT NULL REFERENCES installation(owner)) STRICT',
-    )
-    db.prepare('INSERT OR IGNORE INTO installation VALUES(1,?)').run(randomUUID())
-    db.prepare('INSERT OR IGNORE INTO local_spaces SELECT ?,owner FROM installation').run(id)
-  }
-  function localOwner(id) {
-    if (
-      team ||
-      !find(id) ||
-      !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='local_spaces'").get()
-    )
-      return null
-    return db.prepare('SELECT owner FROM local_spaces WHERE space=?').get(id)?.owner ?? null
-  }
   const list = () => db.prepare('SELECT * FROM accounts ORDER BY created,id').all()
   const find = (id) => db.prepare('SELECT * FROM accounts WHERE id=?').get(id)
   function root(id) {
@@ -121,7 +78,6 @@ function openRegistry(base, lease, team) {
       }
       transaction(db, () => {
         db.prepare('INSERT INTO accounts VALUES(?,?,?,?)').run(id, name, preset, Date.now())
-        if (!team) bindLocal(id)
         renameSync(stage, join(accounts, id))
       })
       return find(id)
@@ -142,19 +98,10 @@ function openRegistry(base, lease, team) {
     base,
     find,
     list,
-    localOwner,
-    claimLocal(id) {
-      root(id)
-      transaction(db, () => bindLocal(id))
-      return localOwner(id)
-    },
     root,
     create,
     rename,
     exclusive: (fn) => transaction(db, fn),
-    close: () => {
-      db.close()
-      lease?.close()
-    },
+    close: () => db.close(),
   }
 }

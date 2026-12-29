@@ -132,10 +132,10 @@ function EvidenceFields({ field, row, quotaRequired }) {
       )}
       {row.needs_quota === 1 && (
         <label>
-          额度核实（仅记录已有审批，不产生费用）
+          额度确认（只记录，不扣费）
           <select {...field('quota_approved')}>
             <option value="0">待确认</option>
-            <option value="1">已核实额度获批</option>
+            <option value="1">我已确认可用额度</option>
           </select>
         </label>
       )}
@@ -612,7 +612,7 @@ export function DeliveryCheck({ version, openCount = 0 }) {
         <p className="helper">待处理：{result.blockers.join(' · ')}</p>
       )}
       {result.warnings.length > 0 && <p className="helper">提醒：{result.warnings.join(' · ')}</p>}
-      <small>基于分辨率、帧率、音轨、字幕及审片意见数的客观检查，不替代人工审片与发布授权。</small>
+      <small>检查分辨率、帧率、音轨、字幕和未处理的笔记。请亲自审片，定稿和发布分别确认。</small>
     </details>
   )
 }

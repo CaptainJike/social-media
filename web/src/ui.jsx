@@ -12,6 +12,8 @@ import {
   BookOpen,
   SquareArrowOutUpRight,
 } from 'lucide-react'
+import { reviewLabel } from '../../modules/topics/preflight.mjs'
+export { reviewLabel }
 export const AppContext = createContext(null)
 export const useApp = () => useContext(AppContext)
 import { defaultKinds as kinds, currencies } from '../../modules/topics/preferences.mjs'
@@ -81,7 +83,7 @@ export function nextReview(list) {
 }
 export function deliveryStage(episode, latest) {
   if (!latest) return episode.stage
-  return latest.result === '通过' ? '已验收' : latest.result === '待审核' ? '待审片' : latest.result
+  return reviewLabel(latest.result)
 }
 export function topicVideo(s, episode) {
   if (!episode) return

@@ -33,6 +33,7 @@ import {
   versionLabel,
   latestExports,
   deliveryStage,
+  reviewLabel,
   topicVideo,
   clock,
 } from './ui'
@@ -197,7 +198,7 @@ export function Projects({ id }) {
           {current && (
             <a className="btn primary" href={'#review/' + current.key}>
               <Play size={16} />
-              {current.result === '通过' ? '查看已验收成片' : '审看最新版'}
+              {current.result === '通过' ? '查看已定稿成片' : '审看最新版'}
             </a>
           )}
           <a className="btn soft" href={'#captions/' + e.id}>
@@ -331,7 +332,7 @@ export function Projects({ id }) {
           </>
         )}
         <div>
-          <h3>导出与审核</h3>
+          <h3>导出与定稿</h3>
           <Destinations key={e.id} episode={e} />
           {list.map((v) => (
             <a key={v.key} href={'#review/' + v.key} className="assetrow">
@@ -339,7 +340,7 @@ export function Projects({ id }) {
               <span className="grow">
                 {versionLabel(v)} · {clock(v.duration)}
               </span>
-              <Badge>{v.result}</Badge>
+              <Badge>{reviewLabel(v.result)}</Badge>
               <ChevronRight size={16} />
             </a>
           ))}
@@ -385,7 +386,7 @@ export function Projects({ id }) {
                 ]}
               />
               <Field
-                label="进度、阻碍或预计交付时间"
+                label="做到哪了，下一步要做什么？"
                 name="progress"
                 value={e.progress}
                 multi

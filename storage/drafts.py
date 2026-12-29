@@ -13,10 +13,9 @@ DB: Path | None = None
 @contextmanager
 def connection(write=False):
     path = DB.resolve()
-    if (path.parent.parent.parent / ".team").exists():
-        raise ValueError("团队草稿需要授权接口")
-    if (path.parent.parent.parent / ".rehearsal").exists():
-        raise ValueError("迁移演练期间请使用只读资料副本")
+    root = path.parent.parent.parent
+    if any(p.exists() or p.is_symlink() for p in (root / ".team", root / ".rehearsal")):
+        raise ValueError("数据目录不兼容，无法访问草稿")
     db = sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")

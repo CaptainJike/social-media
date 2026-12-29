@@ -55,6 +55,13 @@ test('catalog: isolated preview, rollback, deduplication, typed data, reimport, 
   accounts.close()
   const intake = (account, ...args) =>
     JSON.parse(py(['tools/legacy/intake.py', account, source, ...args]))
+  for (const marker of ['.team', '.rehearsal']) {
+    const path = join(data, marker)
+    writeFileSync(path, '')
+    assert.throws(() => intake(id, '--apply'), /数据目录不兼容/)
+    assert.throws(() => py(['tools/legacy/checkout.py', id, join(temp, 'copy')]), /数据目录不兼容/)
+    rmSync(path)
+  }
   assert.throws(() => intake(other, '--apply'), /MoliCat/)
   const plan = intake(id)
   assert.equal(plan.face_parts, 2)

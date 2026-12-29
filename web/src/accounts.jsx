@@ -127,7 +127,7 @@ export function AccountPicker() {
             <form hidden={!create && tab !== 0} key={String(create)} onSubmit={submit}>
               {create ? (
                 <>
-                  <h3>创建空白运营空间</h3>
+                  <h3>新增我的运营账号</h3>
                   <Field
                     label="账号名称"
                     name="name"
@@ -136,7 +136,7 @@ export function AccountPicker() {
                     placeholder="例如　城市漫游"
                   />
                   <p className="helper">
-                    独立保存素材、草稿、成片和运营记录。只共享本机工具与通用模型。
+                    可以给不同品牌或副业各建一个账号。素材、草稿、成片和费用分开保存。
                   </p>
                 </>
               ) : (
@@ -174,7 +174,7 @@ export function AccountPicker() {
                     placeholder="画面、语气、栏目和创作边界"
                   />
                   <p className="helper">
-                    当前账号的设置会带入新选题和制作交接。其他账号的资料保持独立。
+                    当前账号的设置会带入新选题和制作项目。其他账号的资料保持独立。
                   </p>
                 </>
               )}

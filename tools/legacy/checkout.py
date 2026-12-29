@@ -11,7 +11,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from intake import BASE, checked, digest
+from intake import BASE, checked, digest, personal_root
 
 EDIT = BASE / "工程"
 PROJECT = "茉莉介绍与Concat实测"
@@ -66,7 +66,7 @@ def reference_media(target, db):
 
 
 def checkout(data, account, destination, with_media):
-    data = data.resolve(strict=True)
+    data = personal_root(data)
     if not re.fullmatch(r"[0-9a-f-]{36}", account):
         raise ValueError("账号编号异常")
     with sqlite3.connect(checked(data, "accounts.sqlite").as_uri() + "?mode=ro", uri=True) as reg:
@@ -79,6 +79,8 @@ def checkout(data, account, destination, with_media):
     path = checked(data, Path("accounts") / account / "studio.sqlite")
     with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
         db.execute("BEGIN")
+        if db.execute("PRAGMA user_version").fetchone()[0] > 14:
+            raise ValueError("数据库版本超出支持范围")
         for kind, value in db.execute("SELECT kind,path FROM connections"):
             scope = Path(value).resolve()
             if target.is_relative_to(scope.parent if kind == "concat" else scope):

@@ -39,6 +39,7 @@ import {
   latestExports,
   nextReview,
   deliveryStage,
+  reviewLabel,
   isFirstProject,
 } from './ui'
 export function Editor({ topic: t = {}, close }) {
@@ -350,7 +351,7 @@ function Spotlight() {
           <div className="shade" />
           <span className="tag">
             <i />
-            {v.result === '候选' ? '试镜候选' : v.result}
+            {reviewLabel(v.result)}
           </span>
           <span className="play">
             <Play size={24} fill="currentColor" />
@@ -369,7 +370,7 @@ function Spotlight() {
         <div className="panel">
           <Empty
             text={
-              s.episodes.length ? '制作项目导出后，在这里验收成片。' : '确认选题后即可开始制作。'
+              s.episodes.length ? '导出后，在这里检查成片并定稿。' : '确认选题后即可开始制作。'
             }
           >
             {s.episodes.length > 0 && <Jump to={'projects/' + s.episodes[0].id}>继续制作</Jump>}
@@ -444,7 +445,7 @@ function Dashboard() {
     return (
       <section className="panel first-project">
         <h2>制作第一条视频</h2>
-        <p>从一份脚本、几张图片或一条 MP4 开始。</p>
+        <p>一个人就能从选题做到定稿。草稿保存在本机，随时回来接着做。</p>
         <ol>
           <li>
             <strong>确定选题</strong>填好标题，点「保存并创建项目」。也可以只保存选题，稍后再选。
@@ -454,7 +455,7 @@ function Dashboard() {
             从「脚本与分镜」编排多段素材，或直接为 MP4 添加字幕。
           </li>
           <li>
-            <strong>审片验收</strong>按时间点留言，修改后另存新版。验收通过不会自动发布。
+            <strong>审片定稿</strong>记下要改的时间点，修改后另存新版。定稿不会自动发布。
           </li>
         </ol>
         <div className="actions">

@@ -258,7 +258,7 @@ function App() {
               {pages.map(([key, Icon, label], i) => (
                 <React.Fragment key={key}>
                   {(i === 0 || key === 'fees') && (
-                    <div className="group">{i === 0 ? '创作空间' : '运营管理'}</div>
+                    <div className="group">{i === 0 ? '内容创作' : '费用与复盘'}</div>
                   )}
                   <a
                     href={'#' + key}
