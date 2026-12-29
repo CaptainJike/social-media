@@ -130,3 +130,30 @@ test('startup rejects occupied ports from another data root without opening an a
   assert.match(conflict.stderr, /占用/)
   assert(!readdirSync(dir).includes('unrelated'))
 })
+
+test('browser assets negotiate gzip, with plain fallback, range support and no compression on account data', async (t) => {
+  const dir = isolated(t)
+  const app = server(dir)
+  await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve))
+  t.after(() => app.close())
+  const base = 'http://127.0.0.1:' + app.address().port
+  const page = await fetch(base)
+  const src = (await page.text()).match(/src="(\/assets\/[^"]+\.js)"/)[1]
+  const js = base + src
+  const gzip = await fetch(js, { headers: { 'Accept-Encoding': 'gzip' } })
+  const raw = await fetch(js, { headers: { 'Accept-Encoding': 'gzip;q=0, identity' } })
+  assert.equal(gzip.headers.get('content-encoding'), 'gzip')
+  assert.equal(gzip.headers.get('vary'), 'Accept-Encoding')
+  assert.equal(raw.headers.get('content-encoding'), null)
+  assert.equal(await gzip.text(), await raw.text())
+  assert.ok(
+    Number(gzip.headers.get('content-length')) < Number(raw.headers.get('content-length')) / 2,
+  )
+  const range = await fetch(js, { headers: { range: 'bytes=0-9' } })
+  assert.equal(range.status, 206)
+  assert.equal((await range.arrayBuffer()).byteLength, 10)
+  const state = await fetch(page.url + 'api/state')
+  assert.ok(state.ok)
+  assert.equal(state.headers.get('content-encoding'), null)
+  assert.equal(state.headers.get('cache-control'), 'no-store')
+})

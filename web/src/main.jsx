@@ -29,6 +29,7 @@ import {
 } from 'lucide-react'
 import {
   IconButton,
+  deferred,
   NewTopicButton,
   AppContext,
   versions,
@@ -36,20 +37,22 @@ import {
   isFirstProject,
 } from './ui'
 import { Topics, Home, Editor } from './topics'
-import { Breakdowns } from './breakdowns'
-import { Storyboard } from './storyboard'
-import { Projects, Assets } from './projects'
-import { Review } from './review'
-import { CaptionStudio } from './captions'
-import { SubtitleEditor } from './subtitle-editor'
-import { Ledger } from './ledger'
-import { Publish } from './publish'
 import { useChoice } from './agenda'
-import { Knowledge } from './knowledge'
 import './style.css'
 import './controls.css'
 import './theme.css'
 import './operations.css'
+
+const Breakdowns = deferred(() => import('./breakdowns'), 'Breakdowns')
+const Storyboard = deferred(() => import('./storyboard'), 'Storyboard')
+const Projects = deferred(() => import('./projects'), 'Projects')
+const Assets = deferred(() => import('./projects'), 'Assets')
+const Review = deferred(() => import('./review'), 'Review')
+const CaptionStudio = deferred(() => import('./captions'), 'CaptionStudio')
+const SubtitleEditor = deferred(() => import('./subtitle-editor'), 'SubtitleEditor')
+const Ledger = deferred(() => import('./ledger'), 'Ledger')
+const Publish = deferred(() => import('./publish'), 'Publish')
+const Knowledge = deferred(() => import('./knowledge'), 'Knowledge')
 
 const pages = [
   ['home', LayoutDashboard, '今日工作台'],

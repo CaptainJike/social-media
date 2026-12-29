@@ -1,6 +1,15 @@
+import { loadLibrary } from '../server/library.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, linkSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -84,4 +93,28 @@ test('newer databases cannot be opened or silently converted by backup', (t) => 
   const db = new DatabaseSync(join(root, 'studio.sqlite'), { readOnly: true })
   t.after(() => db.close())
   assert.equal(db.prepare('PRAGMA user_version').get().user_version, 18)
+})
+
+test('asset scans refresh file metadata and exclude redirected files or folders', (t) => {
+  const base = temp(t),
+    root = join(base, 'workspace')
+  const db = openDatabase(root)
+  t.after(() => db.close())
+  const file = join(root, 'assets', 'image.png')
+  mkdirSync(join(root, 'assets'))
+  writeFileSync(file, 'test')
+  const foreign = join(base, 'foreign.png')
+  writeFileSync(foreign, 'other')
+  const insert = db.prepare("INSERT INTO assets VALUES(?,?,'','image',?,?,0)")
+  insert.run('a', 'sample', 'assets/image.png', 'a')
+  insert.run('b', 'sample', 'link/foreign.png', 'b')
+  insert.run('c', 'sample', '../foreign.png', 'c')
+  symlinkSync(base, join(root, 'link'), 'dir')
+  const assets = () => loadLibrary(root, root, db).assets.map((x) => [x.id, x.bytes])
+  assert.deepEqual(assets(), [['a', 4]])
+  writeFileSync(file, 'again')
+  assert.deepEqual(assets(), [['a', 5]])
+  rmSync(file)
+  symlinkSync(foreign, file, 'file')
+  assert.deepEqual(assets(), [])
 })

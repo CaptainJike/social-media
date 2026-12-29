@@ -64,6 +64,7 @@ function prepare() {
     .filter(
       (f) =>
         f === 'index.html' ||
+        f === 'tools/build.mjs' ||
         f.startsWith('web/') ||
         f.startsWith('public/') ||
         f.startsWith('modules/topics/') ||
@@ -83,9 +84,13 @@ function prepare() {
     !existsSync('node_modules/saxes/package.json') ||
     stamp(installStamp) !== installKey
   const html = stamp('dist/index.html')
-  const missingAsset = [...html.matchAll(/(?:href|src)=["'](\/assets\/[^"']+)["']/g)].some(
-    (m) => !existsSync('dist' + m[1]),
-  )
+  // A missing lazy route must also trigger repair, even when index.html is intact.
+  const assets = stamp('dist/.assets').trim().split('\n')
+  const missingAsset =
+    assets.some((file) => !file || !existsSync(join('dist/assets', file))) ||
+    [...html.matchAll(/(?:href|src)=["'](\/assets\/[^"']+)["']/g)].some(
+      (m) => !existsSync('dist' + m[1]),
+    )
   const rebuild = install || !html || missingAsset || stamp(uiStamp) !== uiKey
   if (!rebuild) return false
   accessSync('.', constants.W_OK)

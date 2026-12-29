@@ -1,10 +1,12 @@
-import { Integrations, Preferences } from './settings'
 import { createPortal } from 'react-dom'
 import React, { useState } from 'react'
 import { ChevronsUpDown, Check, Plus, UserRound } from 'lucide-react'
-import { TabButton, useApp, Field, Modal } from './ui'
+import { deferred, TabButton, useApp, Field, Modal } from './ui'
 import { scope } from './scope'
 import './accounts.css'
+
+const Integrations = deferred(() => import('./settings'), 'Integrations')
+const Preferences = deferred(() => import('./settings'), 'Preferences')
 
 export function AccountPicker({ page }) {
   const { s, refresh, notify } = useApp()
@@ -80,7 +82,7 @@ export function AccountPicker({ page }) {
               {items.map((a) => (
                 <a
                   key={a.id}
-                  href={'/w/' + a.id + '/' + (page==='home'?'':'#'+page)}
+                  href={'/w/' + a.id + '/' + (page === 'home' ? '' : '#' + page)}
                   onClick={(ev) => {
                     const dirty = [
                       ...document.querySelectorAll(

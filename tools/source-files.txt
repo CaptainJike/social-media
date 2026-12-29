@@ -41,8 +41,10 @@ modules/extraction/media_worker.py
 modules/publishing/douyin_upload.py
 modules/publishing/operations.mjs
 modules/topics/commands.mjs
+modules/topics/dates.mjs
 modules/topics/distill.mjs
 modules/topics/feed.mjs
+modules/topics/labels.mjs
 modules/topics/preferences.mjs
 modules/topics/preflight.mjs
 modules/transcription/model.py
@@ -118,8 +120,10 @@ tests/seed.mjs
 tests/settings.test.mjs
 tests/solo.test.mjs
 tests/storyboard.test.mjs
+tests/versions.test.mjs
 tests/workbench.test.mjs
 tools/backup.mjs
+tools/build.mjs
 tools/connect.mjs
 tools/distill-model.mjs
 tools/legacy/checkout.py
@@ -225,4 +229,5 @@ web/src/subtitle-editor.jsx
 web/src/theme.css
 web/src/topics.jsx
 web/src/ui.jsx
+web/src/versions.mjs
 启动工作台.command

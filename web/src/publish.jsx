@@ -1,3 +1,5 @@
+import { ready, watchState } from './versions.mjs'
+export { watchState }
 import React, { useState, useEffect } from 'react'
 import { Field, Modal, Submit, Empty, versionLabel, versions, useApp } from './ui'
 
@@ -7,11 +9,6 @@ export function localDate(ms) {
   return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
 }
 const stamp = (ms) => (ms == null ? '未排期' : new Date(ms).toLocaleString())
-export function ready(s) {
-  return versions(s).filter(
-    (v) => v.result === '通过' && !s.publications.some((p) => p.version === v.key),
-  )
-}
 function offsetLabel(minutes) {
   const abs = Math.abs(minutes)
   const value =
@@ -258,12 +255,6 @@ export function Publish({ id }) {
   )
 }
 
-export function watchState(w, now) {
-  if (w.metric) return '已记录'
-  if (w.skipped) return '已跳过'
-  if ((w.deferred ?? w.due) <= now) return '已到期'
-  return w.deferred ? '已延后' : '待观察'
-}
 export function Windows({ open, postId }) {
   const { s, run, busy } = useApp()
   const [defer, set] = useState(null)

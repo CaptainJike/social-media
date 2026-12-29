@@ -2,9 +2,8 @@ import http from 'node:http'
 import { createHash } from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { join, resolve } from 'node:path'
-import { createReadStream, existsSync } from 'node:fs'
 import { registry } from '../storage/accounts.mjs'
-import { server as workspace } from './workspace.mjs'
+import { server as workspace, serveAsset } from './workspace.mjs'
 
 export const base = fileURLToPath(new URL('../', import.meta.url))
 export const defaultData = resolve(process.env.SOCIAL_MEDIA_DATA || join(base, 'data'))
@@ -54,21 +53,7 @@ export function server(directory = defaultData, overrides = {}) {
       }
       if (path === '/' && req.method === 'GET')
         return res.writeHead(302, { Location: '/w/' + accounts.list()[0].id + '/' }).end()
-      if (/^\/assets\/[\w.-]+\.(js|css)$/.test(path) || path === '/brand.svg') {
-        const asset = join(base, 'dist', path)
-        if (!existsSync(asset)) return json({ error: '请重新构建' }, 404)
-        res.setHeader(
-          'Content-Type',
-          path.endsWith('.js')
-            ? 'text/javascript'
-            : path.endsWith('.css')
-              ? 'text/css'
-              : 'image/svg+xml',
-        )
-        return createReadStream(asset)
-          .on('error', () => res.destroy())
-          .pipe(res)
-      }
+      if (serveAsset(req, res, path)) return
       const match = path.match(/^\/w\/([a-f0-9-]{36})(\/.*)$/)
       const profile = match && accounts.find(match[1])
       if (!profile) return json({ error: '运营账号不存在' }, 404)

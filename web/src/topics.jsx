@@ -1,8 +1,6 @@
-import { TemplatePicker } from './distill'
-import { Screening, ScriptCheck, TopicScorePanel, latestScoreFor } from './production'
+import { latestScoreFor } from './versions.mjs'
 import { scope } from './scope'
-import { collectionIssue } from '../../modules/topics/preflight.mjs'
-import { Research } from './research'
+import { collectionIssue } from '../../modules/topics/dates.mjs'
 import { Overview } from './overview'
 import React, { useState } from 'react'
 import {
@@ -20,6 +18,7 @@ import {
   ReceiptText,
 } from 'lucide-react'
 import {
+  deferred,
   NewTopicButton,
   TabButton,
   useApp,
@@ -42,6 +41,12 @@ import {
   reviewLabel,
   isFirstProject,
 } from './ui'
+const Screening = deferred(() => import('./production'), 'Screening')
+const ScriptCheck = deferred(() => import('./production'), 'ScriptCheck')
+const TopicScorePanel = deferred(() => import('./production'), 'TopicScorePanel')
+const TemplatePicker = deferred(() => import('./distill'), 'TemplatePicker')
+const Research = deferred(() => import('./research'), 'Research')
+
 export function Editor({ topic: t = {}, close }) {
   const { run, s, busy } = useApp()
   const [draft, setDraft] = useState({ ...t, audience: t.audience ?? s.profile.audience })

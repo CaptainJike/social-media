@@ -17,7 +17,7 @@ import { assetVideo } from './asset-video.mjs'
 import { upload } from '../storage/assets.mjs'
 import { concatProjects } from '../integrations/concat/index.mjs'
 import http from 'node:http'
-import { createReadStream, statSync } from 'node:fs'
+import { createReadStream, statSync, existsSync } from 'node:fs'
 import { join, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadLibrary } from './library.mjs'
@@ -61,9 +61,27 @@ const mime = {
   '.csv': 'text/csv; charset=utf-8',
   '.srt': 'application/x-subrip; charset=utf-8',
 }
-function stream(req, res, path) {
+// Only precompress public build artifacts. Media ranges and private responses keep their original bytes.
+export function serveAsset(req, res, path) {
+  if (!/^\/assets\/[\w.-]+\.(js|css)$/.test(path) && path !== '/brand.svg') return false
+  const file = join(here, 'dist', path)
+  if (!existsSync(file)) {
+    res.writeHead(404, { 'Content-Type': 'text/plain;charset=utf-8' }).end('请重新构建工作台')
+    return true
+  }
+  res.setHeader('Vary', 'Accept-Encoding')
+  const gzip = req.headers['accept-encoding']
+    ?.split(',')
+    .some((x) => x.trim().toLowerCase() === 'gzip')
+  if (gzip && !req.headers.range && existsSync(file + '.gz')) {
+    res.setHeader('Content-Encoding', 'gzip')
+    stream(req, res, file + '.gz', file)
+  } else stream(req, res, file)
+  return true
+}
+function stream(req, res, path, original = path) {
   const size = statSync(path).size,
-    ext = extname(path).toLowerCase()
+    ext = extname(original).toLowerCase()
   const headers = {
     'Content-Type': mime[ext] || 'application/octet-stream',
     'Accept-Ranges': 'bytes',
@@ -115,12 +133,13 @@ export function server(
   const ai = distillation(db.db, dir, analysisTransport)
   const returns = account.id ? monitor(db.db, dir) : null
   let rendering = false,
-    lib = loadLibrary(root, dir, db.db, account)
+    lib
+  const refresh = () => (lib = loadLibrary(root, dir, db.db, account))
+  const current = () => lib ?? refresh()
   const profile = () => db.db.prepare('SELECT platform,audience,style,revision FROM profile').get()
   const settings = () => preferences(db.db, account)
   const processor = captions(dir, account.preset)
-  const publisher =
-    account.id && douyin(db.db, dir, () => loadLibrary(root, dir, db.db, account), douyinWorker)
+  const publisher = account.id && douyin(db.db, dir, refresh, douyinWorker)
   const parser = mediaParser(dir, mediaWorker)
   const references = breakdowns(db.db, mediaWorker, recognize, () => settings().options)
   const app = http.createServer(async (req, res) => {
@@ -157,7 +176,7 @@ export function server(
       const path = req.url.split('?')[0]
       if (path === '/api/knowledge/templates' && req.method === 'GET') return json(templates(db.db))
       if (path === '/api/knowledge' && req.method === 'GET') {
-        lib = loadLibrary(root, dir, db.db, account)
+        refresh()
         return json({
           ...graph(db.db, lib, db.read(), settings().options.currency),
           ai: ai.config(),
@@ -174,13 +193,13 @@ export function server(
       }
       const playback = path.match(/^\/api\/returns\/([a-f0-9-]+)\/preview$/)
       if (playback && req.method === 'GET')
-        return await assetVideo(lib, res, { asset: playback[1] }, 'return')
+        return await assetVideo(current(), res, { asset: playback[1] }, 'return')
       const preview = path.match(/^\/api\/assets\/([a-zA-Z0-9-]+)\/preview$/)
       if (preview && req.method === 'GET')
-        return await assetVideo(lib, res, { asset: preview[1] }, true)
+        return await assetVideo(current(), res, { asset: preview[1] }, true)
       if (path === '/api/assets' && req.method === 'POST') {
         const result = await upload(req, dir, db.db)
-        lib = loadLibrary(root, dir, db.db, account)
+        refresh()
         return json(result, 201)
       }
       if (path === '/api/breakdowns' || path.startsWith('/api/breakdowns/'))
@@ -188,7 +207,7 @@ export function server(
       if (path.startsWith('/api/captions/')) {
         let asset
         if (path === '/api/captions/process' && req.headers['x-asset-id']) {
-          lib = loadLibrary(root, dir, db.db, account)
+          refresh()
           const row = lib.assets.find(
             (x) => x.id === req.headers['x-asset-id'] && x.type === 'video',
           )
@@ -261,7 +280,7 @@ export function server(
           if (!registry) return json({ error: '请从账号入口管理集成' }, 400)
           if (rendering) return json({ error: '请等待当前合成完成' }, 409)
           const result = updateConnection(registry, account, db.db, action)
-          lib = loadLibrary(root, dir, db.db, account)
+          refresh()
           return json(result)
         }
         if (path === '/api/profile') {
@@ -282,10 +301,10 @@ export function server(
         if (path === '/api/media-parser/parse') return json(await parser.parse(action))
         if (path === '/api/media-parser/import') {
           const result = await parser.save(action)
-          lib = loadLibrary(root, dir, db.db, account)
+          refresh()
           return json(result, result.duplicate ? 200 : 201)
         }
-        lib = loadLibrary(root, dir, db.db, account)
+        refresh()
         if (path === '/api/knowledge') return json(saveKnowledge(db.db, lib, action))
         if (path === '/api/board') return json(saveBoard(db.db, lib, action))
         if (
@@ -309,7 +328,7 @@ export function server(
                   settings().options,
                   controller.signal,
                 )
-                lib = loadLibrary(root, dir, db.db, account)
+                refresh()
                 return json(result)
               } finally {
                 res.off('close', abort)
@@ -339,16 +358,15 @@ export function server(
             rendering = false
           }
         }
-        if (action.type === 'publication') lib = loadLibrary(root, dir, db.db, account)
         const state = db.run(action, lib, settings().options)
         if (action.type === 'bind' || action.type === 'unbind') {
-          lib = loadLibrary(root, dir, db.db, account)
+          refresh()
           state.projects = lib.projects
           state.captionVersions = lib.captionVersions
           state.returns = returns?.state()
         }
         if (action.type === 'attach') {
-          lib = loadLibrary(root, dir, db.db, account)
+          refresh()
           state.captionVersions = lib.captionVersions
         }
         return json(state)
@@ -358,7 +376,7 @@ export function server(
       if (path === '/api/editors') return json(localEditors())
       const board = path.match(/^\/api\/board\/([\w-]+)$/)
       if (board) {
-        lib = loadLibrary(root, dir, db.db, account)
+        refresh()
         return json(boardView(db.db, lib, dir, board[1], settings().options))
       }
       if (path === '/api/feed' && req.headers['x-social-media'] === 'read')
@@ -371,7 +389,7 @@ export function server(
         return row ? json(row) : json({ error: '找不到文档' }, 404)
       }
       if (path === '/api/state') {
-        lib = loadLibrary(root, dir, db.db, account)
+        refresh()
         const { projects, assets, warnings } = lib
         const connections = listConnections(db.db)
         const { options, revision: settingsRevision } = settings()
@@ -426,13 +444,13 @@ export function server(
           })),
         })
       }
-      if (path === '/media/logo' && !lib.files.has('logo'))
-        return stream(req, res, join(here, 'dist/brand.svg'))
-      const file = lib.files.get(path.slice(7))
-      if (path.startsWith('/media/') && file) return stream(req, res, file)
+      if (path.startsWith('/media/')) {
+        const file = current().files.get(path.slice(7))
+        if (file) return stream(req, res, file)
+        if (path === '/media/logo') return stream(req, res, join(here, 'dist/brand.svg'))
+      }
       if (path === '/') return stream(req, res, join(here, 'dist/index.html'))
-      if (/^\/assets\/[\w.-]+\.(js|css)$/.test(path))
-        return stream(req, res, join(here, 'dist', path))
+      if (serveAsset(req, res, path)) return
       json({ error: '找不到文件' }, 404)
     } catch (err) {
       if (res.headersSent) return res.destroy()

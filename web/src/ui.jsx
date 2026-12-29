@@ -1,3 +1,5 @@
+import { latestExports } from './versions.mjs'
+export { projectFor, versions, latestExports } from './versions.mjs'
 import React, { createContext, useContext, useEffect, useRef } from 'react'
 import {
   Plus,
@@ -12,7 +14,7 @@ import {
   BookOpen,
   SquareArrowOutUpRight,
 } from 'lucide-react'
-import { reviewLabel } from '../../modules/topics/preflight.mjs'
+import { reviewLabel } from '../../modules/topics/labels.mjs'
 export { reviewLabel }
 export const AppContext = createContext(null)
 export const useApp = () => useContext(AppContext)
@@ -33,7 +35,6 @@ export const pathFor = (p, port) =>
   encodeURIComponent(p.id) +
   '/canvas/' +
   encodeURIComponent(p.canvas)
-export const projectFor = (s, e) => s.projects.find((p) => p.id === e?.project)
 export function totals(fees) {
   const sum = (statuses) =>
     fees
@@ -58,26 +59,6 @@ export function versionLabel(v) {
     v.title
   )
 }
-export function versions(s) {
-  return s.episodes
-    .flatMap((e) =>
-      [
-        ...(projectFor(s, e)?.exports || []),
-        ...s.captionVersions.filter((v) => v.episodeId === e.id),
-      ].map((v) => ({
-        ...v,
-        episode: e,
-        result: s.reviews.find((r) => r.version === v.key)?.result || '待审核',
-      })),
-    )
-    .sort((a, b) => b.updated - a.updated)
-}
-// Keep every export available for review. The dashboard tracks the latest export per project.
-export function latestExports(list) {
-  const latest = new Map()
-  for (const v of list) if (!latest.has(v.episode.id)) latest.set(v.episode.id, v)
-  return latest
-}
 export function nextReview(list) {
   return [...latestExports(list).values()].find((x) => x.result !== '通过') || list[0]
 }
@@ -99,6 +80,25 @@ export function topicVideo(s, episode) {
 }
 export function isFirstProject(s) {
   return !s.topics.length && !s.episodes.length && !s.projects.length && !s.captionVersions.length
+}
+// Keep the shell and any open form mounted while an optional tool loads.
+export function deferred(load, name) {
+  const Component = React.lazy(async () => {
+    try {
+      return { default: (await load())[name] }
+    } catch {
+      return {
+        default: () => <p role="alert">组件未能加载。请保留未保存的内容，检查工作台后刷新页面。</p>,
+      }
+    }
+  })
+  return function Deferred(props) {
+    return (
+      <React.Suspense fallback={<p role="status">正在载入…</p>}>
+        <Component {...props} />
+      </React.Suspense>
+    )
+  }
 }
 export function IconTile({ kind }) {
   const i = kinds.indexOf(kind),

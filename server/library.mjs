@@ -1,6 +1,6 @@
 import { loadReturns } from '../storage/returns.mjs'
 import { scanOpenTV } from '../integrations/opentv/index.mjs'
-import { readFileSync, realpathSync, statSync, readdirSync, existsSync } from 'node:fs'
+import { readFileSync, realpathSync, statSync, lstatSync, readdirSync, existsSync } from 'node:fs'
 import { join, resolve, sep, extname, basename, dirname, normalize } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -105,6 +105,21 @@ export function loadLibrary(root, dir, database, account) {
       faceInfo.get(id).push(f)
     }
   }
+  // Recheck the directory chain on each scan, but only once per shared folder.
+  const folders = new Map()
+  function assetSize(path, id) {
+    const parent = dirname(path)
+    if (!folders.has(parent))
+      folders.set(
+        parent,
+        parent === base || (parent.startsWith(base + sep) && local(parent) === parent),
+      )
+    if (!folders.get(parent)) return null
+    const stat = lstatSync(path, { throwIfNoEntry: false })
+    if (!stat?.isFile()) return null
+    files.set(id, path)
+    return stat.size
+  }
   const assets = (
     database
       ?.prepare('SELECT id,title,description AS desc,type,path FROM assets ORDER BY created DESC')
@@ -127,13 +142,13 @@ export function loadLibrary(root, dir, database, account) {
           row.title = group + ' · ' + row.title
       }
       const file = join(base, path)
-      const url = add(file, row.id)
+      const bytes = assetSize(file, row.id)
       return {
         ...row,
         hasMarkers: markers.has(row.id),
-        url,
+        url: bytes == null ? null : '/media/' + row.id,
         format: extname(path).slice(1),
-        bytes: url ? statSync(file).size : 0,
+        bytes: bytes ?? 0,
         usage: labels.find((entry) => entry.usage !== 'collection')?.usage || labels[0]?.usage,
         collections,
         categories,

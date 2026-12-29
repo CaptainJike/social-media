@@ -14,9 +14,7 @@ import {
 import { buildCalibration } from '../../modules/analytics/calibration.mjs'
 import './production.css'
 
-export function latestScoreFor(s, topicId) {
-  return (s.topicScores || []).find((x) => x.topic === topicId) || null
-}
+import { latestScoreFor } from './versions.mjs'
 
 function topicResearch(s, topic) {
   if (!topic?.researchAsset) return null

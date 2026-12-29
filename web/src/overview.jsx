@@ -11,7 +11,7 @@ import {
 import { useApp, versions, latestExports } from './ui'
 import { scope } from './scope'
 import { Agenda } from './agenda'
-import { ready, watchState } from './publish'
+import { ready, watchState } from './versions.mjs'
 import { Galaxy } from './galaxy'
 
 function continueWork(s, latest, reviews, topic) {

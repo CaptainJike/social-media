@@ -4,6 +4,7 @@ import json
 import os
 import secrets
 import shutil
+import signal
 import sys
 import threading
 import time
@@ -97,6 +98,9 @@ def watch_parent():
     httpd.shutdown()
 
 
+# Let the parent close stdin on Ctrl+C. Exiting while the pipe reader owns
+# Python's input buffer can otherwise abort the interpreter during shutdown.
+signal.signal(signal.SIGINT, signal.SIG_IGN)
 nonce = os.environ.pop("STUDIO_NONCE")
 network = str(socket) == "loopback"
 httpd = make_server("127.0.0.1" if network else "unix://" + str(socket), 0, app, threaded=True)
