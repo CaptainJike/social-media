@@ -1,7 +1,9 @@
-export function mountEditor(root, { id, base = '/api', back = '/', studio, onError = console.error }) {
+import { cueIndex } from './frame.mjs'
+
+export function mountEditor(root, { id, base, account, episodes, episodeId, reviewId, feedback, refresh, onError }) {
   const $ = (id) => root.getElementById(id);
   const listeners = new AbortController();
-  let disposed = false;
+  let disposed = false, atTime, animation;
   const drafts = base + '/drafts';
   const video = $('video'),
     canvas = $('overlay'),
@@ -116,7 +118,10 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     doc.style = state.style;
     doc.cues.splice(at, remove, ...cues);
     if (remove !== cues.length) buildList();
-    else if (remove) row(at);
+    else if (remove) {
+      atTime = cueIndex(doc.cues);
+      row(at);
+    }
     selectCue(state.active, true);
     showStyle();
     updated();
@@ -133,12 +138,30 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     },
     { signal: listeners.signal },
   );
-  $('back').href = back;
-  $('back').onclick = async (e) => {
+  const project = $('owner'), back = $('back');
+  $('editor-account').textContent = $('editor-account').title = account;
+  $('destination').textContent = '保存到「' + account + '」';
+  for (const e of episodes) project.append(new Option(e.title, e.id));
+  project.value = episodes.some(e => e.id === episodeId) ? episodeId : '';
+  function target(board = false, review = false) {
+    const label = board ? '脚本与分镜' : review ? '审片室' : '视频增强与字幕';
+    back.lastChild.textContent = label;
+    back.setAttribute('aria-label', '返回' + label);
+    back.href = board ? '#projects/' + project.value + '/board' : review ? '#review/' + reviewId :
+      project.value ? '#captions/' + project.value : '#captions';
+  }
+  back.append(document.createTextNode(''));
+  target(reviewId === 'board' && project.value, feedback.length);
+  project.onchange = () => {
+    history.replaceState(history.state, '', '#captions/' + (project.value || '_') + '/' + id);
+    $('feedback').hidden = true;
+    target();
+  };
+  back.onclick = async (e) => {
     e.preventDefault();
     try {
       await persist();
-      location.assign($('back').getAttribute('href'));
+      location.assign(back.getAttribute('href'));
     } catch (err) {
       notify(err.message);
     }
@@ -206,7 +229,8 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     const x = clamp(style.x - Math.floor(w / 2), 0, canvas.width - w),
       y = clamp(style.y - Math.floor(h / 2), 0, canvas.height - h);
     bounds = { x, y, w, h, index: active };
-    const n = c.keys.filter((k) => k.start <= t + 0.001).length;
+    let n = 0;
+    for (const k of c.keys) if (k.start <= t + 0.001) n++;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, 0, n * height, bitmap.width, height, x, y, w, h);
     const px = (sec) => x + s * (94 + (width - 188) * clamp((sec - c.start) / (c.end - c.start), 0, 1));
@@ -262,6 +286,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
   }
   $('filter').oninput = filterLines;
   function buildList() {
+    atTime = cueIndex(doc.cues);
     const lines = document.createDocumentFragment();
     cards.length = 0;
     doc.cues.forEach((c, i) => {
@@ -457,6 +482,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     doc.cues[active] = doc.manual
       ? { start: current().start, end: current().end, text: '', keys: [] }
       : structuredClone(doc.original[active]);
+    atTime = cueIndex(doc.cues);
     row(active);
     selectCue(active, true);
     updated();
@@ -589,25 +615,20 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
   function track() {
     if (!doc) return;
     const t = video.currentTime;
-    const contains = (c) => c.start <= t && t < c.end;
-    // Only manual cues are guaranteed contiguous. Keep first-match semantics for ASR overlaps.
-    if (!doc.manual || !current() || !contains(current())) {
-      const i = doc.cues.findIndex(contains);
-      if (i >= 0 && i !== active) return selectCue(i);
-    }
+    const i = atTime(t);
+    if (i >= 0 && i !== active) return selectCue(i);
     paint();
   }
+  function playing() {
+    if (disposed || video.paused) return;
+    track();
+    animation = requestAnimationFrame(playing);
+  }
   video.onseeked = track;
-  video.onplay = () => {
-    $('play').querySelector('use').setAttribute('href', '#i-pause');
-    function run() {
-      track();
-      if (!video.paused) requestAnimationFrame(run);
-    }
-    run();
-  };
-  video.onpause = () => {
-    $('play').querySelector('use').setAttribute('href', '#i-play');
+  video.onplay = video.onpause = () => {
+    cancelAnimationFrame(animation);
+    $('play').querySelector('use').setAttribute('href', video.paused ? '#i-play' : '#i-pause');
+    if (!video.paused) playing();
   };
   document.addEventListener(
     'keydown',
@@ -648,7 +669,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     try {
       await persist();
       const { token } = await (
-        await request(api + '/export', 'POST', { rev: doc.rev, episode: studio?.episode() })
+        await request(api + '/export', 'POST', { rev: doc.rev, episode: project.value })
       ).json();
       const url = drafts + '/export/' + token;
       while (true) {
@@ -658,19 +679,21 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
         $('bar').value = st.percent;
         if (st.status !== 'done') continue;
         $('title').textContent = '导出完成';
-        if (studio) await studio.completed(st, $('report'), $('links'));
-        else $('report').textContent = '已保存到桌面 Video Pipeline Output 文件夹。' + st.name + '.mp4';
-        for (const [ext, label] of [
-          ['mp4', '成片 MP4'],
-          ['srt', '字幕 SRT'],
-          ['csv', '关键词 CSV'],
-        ]) {
+        $('report').textContent = st.episode
+          ? '成片已保存到制作项目，可以进入审片室。'
+          : '已保存到工作台的「视频增强与字幕 → 导出记录」。';
+        await refresh();
+        const link = (label, href, download) => {
           const a = document.createElement('a');
-          a.href = url + '/' + ext;
           a.textContent = label;
-          a.download = st.name + '.' + ext;
+          a.href = href;
+          if (download) a.download = download;
           $('links').append(a);
-        }
+        };
+        if (st.episode) link('进入审片室', '#review/' + st.version);
+        else link('查看导出记录', '#captions');
+        for (const [ext, label] of [['mp4', '成片 MP4'], ['srt', '字幕 SRT'], ['csv', '关键词 CSV']])
+          link(label, url + '/' + ext, st.name + '.' + ext);
         break;
       }
     } catch (e) {
@@ -724,7 +747,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
       $('revert').textContent = '清空本句';
       text.placeholder = '填写本句字幕，最多 24 字';
     }
-    showFeedback(studio?.notes);
+    showFeedback(feedback);
     text.disabled = false;
     saveLabel.textContent = '已保存到本机';
     $('export').disabled = false;
@@ -736,6 +759,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
 
   return () => {
     disposed = true;
+    cancelAnimationFrame(animation);
     listeners.abort();
     video.pause();
     video.onerror = null;
@@ -748,7 +772,4 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     for (const { bitmap } of sprites.values()) bitmap.close();
     sprites.clear();
   };
-}
-if (location.pathname === '/editor.html' && document.getElementById('overlay')) {
-  mountEditor(document, { id: new URLSearchParams(location.search).get('id') });
 }

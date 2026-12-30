@@ -6,7 +6,7 @@ import { extname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { episodeVersion } from '../modules/topics/records.mjs'
 import { transaction } from '../storage/database.mjs'
-import { python, root, runtimeEnv } from '../tools/runtime.mjs'
+import { root, runtimeEnv } from '../tools/runtime.mjs'
 
 function copy({ title, description, tags, cover, ai }) {
   if (
@@ -32,7 +32,7 @@ function copy({ title, description, tags, cover, ai }) {
 }
 
 function launch() {
-  return spawn(python, ['-IB', join(root, 'modules/publishing/douyin_upload.py')], {
+  return spawn(process.execPath, [join(root, 'modules/publishing/douyin_upload.mjs')], {
     env: runtimeEnv(),
     cwd: root,
     stdio: ['pipe', 'pipe', 'ignore'],
@@ -173,7 +173,7 @@ export function douyin(db, dir, library, spawnWorker = launch) {
       j.message = message
       if (!child.stdin.destroyed && !child.stdin.writableEnded) child.stdin.end()
     }
-    child.on('error', () => stop('无法启动上传助手，请检查本机 Python 环境'))
+    child.on('error', () => stop('无法启动上传助手，请检查本机 Node 环境'))
     child.stdin.on('error', () => stop('助手连接中断，请核对浏览器'))
     createInterface({ input: child.stdout }).on('line', (line) => {
       if (job !== j || j.phase === 'error') return

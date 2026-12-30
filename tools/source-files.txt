@@ -40,6 +40,7 @@ modules/extraction/breakdowns.mjs
 modules/extraction/media-parser.mjs
 modules/extraction/media_worker.py
 modules/input.mjs
+modules/publishing/douyin_upload.mjs
 modules/publishing/douyin_upload.py
 modules/publishing/operations.mjs
 modules/topics/commands.mjs
@@ -105,7 +106,6 @@ tests/browser.test.mjs
 tests/captions.test.mjs
 tests/douyin-fixture.mjs
 tests/douyin.test.mjs
-tests/douyin_fixture.py
 tests/ego-check.test.mjs
 tests/fixture.mjs
 tests/hailuo.test.mjs

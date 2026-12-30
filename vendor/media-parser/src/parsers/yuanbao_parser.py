@@ -74,23 +74,24 @@ class YuanbaoParser(BaseParser):
         conversations = chat.get("convs") or []
 
         self.title = self._clean_title(card.get("title"))
-        self.author = self._extract_author(chat, conversations)
-
-        for conversation in conversations:
-            if not isinstance(conversation, dict) or conversation.get("speaker") != "ai":
+        self.author = self._name(chat.get("userInfo"))
+        prompt = None
+        for part in conversations:
+            if not isinstance(part, dict):
                 continue
-            for speech in conversation.get("speechesV2") or []:
-                if not isinstance(speech, dict):
-                    continue
-                extra = speech.get("extra") or {}
-                for replace in extra.get("replaces") or []:
-                    if not isinstance(replace, dict):
-                        continue
-                    for media in replace.get("multimedias") or []:
-                        self._collect_multimedia(media)
-
-        if not self.title:
-            self.title = self._find_prompt(conversations)
+            if part.get("speaker") == "human":
+                self.author = self.author or self._name(part.get("role"))
+                text = part.get("displayPrompt") or part.get("speech")
+                if prompt is None and isinstance(text, str) and text.strip():
+                    prompt = self._clean_title(text)
+            elif part.get("speaker") == "ai":
+                for speech in part.get("speechesV2") or []:
+                    extra = speech.get("extra") if isinstance(speech, dict) else None
+                    for replace in (extra or {}).get("replaces") or []:
+                        if isinstance(replace, dict):
+                            for media in replace.get("multimedias") or []:
+                                self._collect_multimedia(media)
+        self.title = self.title or ("腾讯元宝分享" if prompt is None else prompt)
 
         card_media_type = str(card.get("imageFrom") or "").lower()
         card_image = self._valid_url(card.get("coverUrl") or card.get("imageUrl"))
@@ -110,27 +111,10 @@ class YuanbaoParser(BaseParser):
             for key in ("type", "mediaType", "mimeType", "display")
         )
         is_video = "video" in media_type
-        is_image = "image" in media_type or not is_video
-
-        primary = self._first_url(
-            media.get("downloadUrl"),
-            media.get("url"),
-            media.get("resourceUrl"),
-            media.get("playUrl"),
-            media.get("videoUrl"),
-        )
-        if is_video and primary:
-            self.video_list.append(primary)
-        elif is_image and primary:
-            self.image_list.append(primary)
-
-        cover = self._first_url(
-            media.get("downloadCoverUrl"),
-            media.get("cover"),
-            media.get("coverUrl"),
-            media.get("thumbnailUrl"),
-            media.get("previewUrl"),
-        )
+        primary = self._first_url(media, "downloadUrl", "url", "resourceUrl", "playUrl", "videoUrl")
+        if primary:
+            (self.video_list if is_video else self.image_list).append(primary)
+        cover = self._first_url(media, "downloadCoverUrl", "cover", "coverUrl", "thumbnailUrl", "previewUrl")
         if cover and (is_video or not self.cover_url):
             self.cover_url = cover
 
@@ -152,7 +136,7 @@ class YuanbaoParser(BaseParser):
         self._collect_direct_media(detail)
 
         if not self.author:
-            self.author = self._author_from_dict(
+            self.author = self._name(
                 detail.get("userInfo") or detail.get("author") or {}
             )
 
@@ -209,48 +193,10 @@ class YuanbaoParser(BaseParser):
             return {}
 
     @staticmethod
-    def _extract_author(chat, conversations):
-        author = YuanbaoParser._author_from_dict(chat.get("userInfo") or {})
-        for conversation in conversations:
-            if not isinstance(conversation, dict) or conversation.get("speaker") != "human":
-                continue
-            role = conversation.get("role") or {}
-            candidate = YuanbaoParser._author_from_dict(role)
-            if candidate:
-                if not candidate.get("author_id") and conversation.get("userId"):
-                    candidate["author_id"] = str(conversation["userId"])
-                if not author:
-                    return candidate
-                for key in ("nickname", "author_id", "avatar"):
-                    if not author.get(key) and candidate.get(key):
-                        author[key] = candidate[key]
-                return author
-        return author
-
-    @staticmethod
-    def _author_from_dict(data):
-        if not isinstance(data, dict) or not data:
-            return None
-        nickname = data.get("name") or data.get("nickname") or data.get("nick") or ""
-        author_id = data.get("userId") or data.get("id") or data.get("uid") or ""
-        avatar = data.get("imageUrl") or data.get("avatar") or data.get("avatarUrl") or ""
-        if not any((nickname, author_id, avatar)):
-            return None
-        return {
-            "nickname": str(nickname),
-            "author_id": str(author_id),
-            "avatar": avatar,
-        }
-
-    @staticmethod
-    def _find_prompt(conversations):
-        for conversation in conversations:
-            if not isinstance(conversation, dict) or conversation.get("speaker") != "human":
-                continue
-            prompt = conversation.get("displayPrompt") or conversation.get("speech")
-            if isinstance(prompt, str) and prompt.strip():
-                return YuanbaoParser._clean_title(prompt)
-        return "腾讯元宝分享"
+    def _name(data):
+        if isinstance(data, dict):
+            name = data.get("name") or data.get("nickname") or data.get("nick")
+            return str(name) if name else None
 
     @staticmethod
     def _clean_title(value):
@@ -267,9 +213,9 @@ class YuanbaoParser(BaseParser):
         return html.unescape(value).replace("\\u0026", "&")
 
     @classmethod
-    def _first_url(cls, *values):
-        for value in values:
-            url = cls._valid_url(value)
+    def _first_url(cls, media, *keys):
+        for key in keys:
+            url = cls._valid_url(media.get(key))
             if url:
                 return url
         return None

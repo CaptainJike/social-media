@@ -48,16 +48,22 @@ export function VideoResult({ url, start }) {
 }
 
 export function Footage({ source, player }) {
+  const { s: { options: { stillHigh, stillWarn } } } = useApp()
   const [next, pick] = useState(''),
     [metrics, show] = useState(null),
     [pair, compare] = useState(null)
   const { busy, error, url: download, run: processVideo, cancel, reset } = useVideoTask()
   const choices = useVideoOptions(source.url)
+  const exceeds = limit => limit > 0 && metrics?.stillPercent > limit
+  const threshold = exceeds(stillHigh) ? stillHigh : exceeds(stillWarn) ? stillWarn : null
   const jump = (t) => {
     player.current.pause()
     player.current.currentTime = t
     player.current.scrollIntoView({ block: 'nearest' })
   }
+  const marker = (start, end) => (
+    <button key={start} onClick={() => jump(start)}>{start}{end != null && '–' + end} 秒</button>
+  )
   function run(task) {
     const body = { asset: idOf(source), next: task === 'check' ? '' : next }
     return processVideo(task, body, task === 'join' ? null : task === 'pair' ? compare : show)
@@ -87,12 +93,9 @@ export function Footage({ source, player }) {
               {metrics.cuts.length} 处
             </p>
           )}
-          {[s.options.stillHigh, s.options.stillWarn].some((n) => n > 0 && metrics.stillPercent > n) && (
+          {threshold && (
             <p className="warn">
-              {s.options.stillHigh > 0 && metrics.stillPercent > s.options.stillHigh
-                ? '静止占比超过 ' + s.options.stillHigh + '%，建议重点复查。'
-                : '静止占比超过 ' + s.options.stillWarn + '%，建议复查。'}
-              依据账号内部经验阈值。
+              静止占比超过 {threshold}%，建议{threshold === stillHigh ? '重点' : ''}复查。依据账号内部经验阈值。
             </p>
           )}
           <p>
@@ -100,26 +103,9 @@ export function Footage({ source, player }) {
               ? '片头静音 ' + metrics.silence.head + ' 秒 · 片尾静音 ' + metrics.silence.tail + ' 秒'
               : '未检测到音轨'}
           </p>
-          {metrics.spans.length > 0 && (
-            <Actions>
-              定位静止段{' '}
-              {metrics.spans.map((x) => (
-                <button key={x.start} onClick={() => jump(x.start)}>
-                  {x.start}–{x.end} 秒
-                </button>
-              ))}
-            </Actions>
-          )}
-          {metrics.cuts.length > 0 && (
-            <Fold title="定位疑似切点">
-              <Actions>
-                {metrics.cuts.map((t) => (
-                  <button key={t} onClick={() => jump(t)}>
-                    {t} 秒
-                  </button>
-                ))}
-              </Actions>
-            </Fold>
+          {!!metrics.spans.length && <Actions>定位静止段 {metrics.spans.map(x => marker(x.start, x.end))}</Actions>}
+          {!!metrics.cuts.length && (
+            <Fold title="定位疑似切点"><Actions>{metrics.cuts.map(t => marker(t))}</Actions></Fold>
           )}
         </div>
       )}

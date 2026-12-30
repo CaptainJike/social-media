@@ -50,13 +50,7 @@ export function Editor({ topic: t = {}, close }) {
         <Field label="引用账号素材" name="asset" empty="暂不引用" options={s.assets} value={t.asset} />
       )}
       {t.reference && <input type="hidden" name="reference" value={t.reference} />}
-      <Field
-        label="选题标题 *"
-        required
-        maxLength={90}
-        placeholder="这期帮观众做什么决定？"
-        {...bind('title')}
-      />
+      <Field label="选题标题 *" required maxLength={90} placeholder="这期帮观众做什么决定？" {...bind('title')} />
       <Pair>
         <Field
           name="kind"
@@ -79,16 +73,8 @@ export function Editor({ topic: t = {}, close }) {
           value={t.budget ?? s.options.budget}
         />
       </Pair>
-      <Fold
-        title="补充开场、受众与来源"
-        open={!!(t.id || t.source || t.evidence || t.hook || draft.knowledge)}
-      >
-        <Field
-          label="开场一句话"
-          {...bind('hook')}
-          placeholder="先说结果、反差或实际影响"
-          maxLength={240}
-        />
+      <Fold title="补充开场、受众与来源" open={!!(t.id || t.source || t.evidence || t.hook || draft.knowledge)}>
+        <Field label="开场一句话" {...bind('hook')} placeholder="先说结果、反差或实际影响" maxLength={240} />
         <Pair>
           <Field label="受影响的人" {...bind('audience')} />
           <Field name="timing" label="时效与截止日期" value={t.timing} maxLength={80} />
@@ -100,22 +86,12 @@ export function Editor({ topic: t = {}, close }) {
           {...bind('source')}
           maxLength={900}
         />
-        <Field
-          label="可以展示的证据"
-          multi
-          {...bind('evidence')}
-          placeholder="录屏、截图、图表或待核实的事实"
-          maxLength={1500}
-        />
+        <Field label="可以展示的证据" multi {...bind('evidence')} placeholder="录屏、截图、图表或待核实的事实" maxLength={1500} />
       </Fold>
       <footer>
         <Action onClick={close}>取消</Action>
-        <button type="submit" disabled={busy}>
-          保存选题
-        </button>
-        <button type="submit" className="primary" value="createProject" disabled={busy}>
-          保存并创建项目
-        </button>
+        <button type="submit" disabled={busy}>保存选题</button>
+        <button type="submit" className="primary" value="createProject" disabled={busy}>保存并创建项目</button>
       </footer>
     </Modal>
   )
@@ -127,6 +103,35 @@ export function Feed({ close }) {
   function scan() {
     return run(async (signal) =>
       save(await request('feed', { signal, headers: { 'X-Social-Media': 'read' } })),
+    )
+  }
+  const renderSource = (x) => {
+    const exists = s.topics.some((t) => t.source === x.link || x.title === t.title)
+    return (
+      <div className="assetrow" key={x.link}>
+        <div className="grow">
+          <strong>{x.title}</strong>
+          <small>
+            {new Date(x.date).toLocaleString('zh-CN')}　
+            <External href={x.link}>查看线索 <ExternalLink size={13} /></External>
+          </small>
+        </div>
+        <Action
+          soft
+          disabled={exists}
+          onClick={() => {
+            close()
+            edit({
+              title: x.title.slice(0, 90),
+              source: x.link,
+              timing: '线索日期 ' + new Date(x.date).toLocaleDateString('zh-CN'),
+              evidence: new URL(s.options.feed).hostname + ' 聚合线索，待核对原始出处和使用条件。',
+            })
+          }}
+        >
+          {exists ? '已收录' : '拟选题'}
+        </Action>
+      </div>
     )
   }
   return (
@@ -147,40 +152,8 @@ export function Feed({ close }) {
         </footer>
       ) : (
         <>
-          <Hint>
-            {new Date(data.at).toLocaleString('zh-CN')} 读取 · 共 {data.items.length} 条
-          </Hint>
-          {data.items.map((x) => {
-            const exists = s.topics.some((t) => t.source === x.link || x.title === t.title)
-            return (
-              <div className="assetrow" key={x.link}>
-                <div className="grow">
-                  <strong>{x.title}</strong>
-                  <small>
-                    {new Date(x.date).toLocaleString('zh-CN')}　
-                    <External href={x.link}>
-                      查看线索 <ExternalLink size={13} />
-                    </External>
-                  </small>
-                </div>
-                <Action
-                  soft
-                  disabled={exists}
-                  onClick={() => {
-                    close()
-                    edit({
-                      title: x.title.slice(0, 90),
-                      source: x.link,
-                      timing: '线索日期 ' + new Date(x.date).toLocaleDateString('zh-CN'),
-                      evidence: new URL(s.options.feed).hostname + ' 聚合线索，待核对原始出处和使用条件。',
-                    })
-                  }}
-                >
-                  {exists ? '已收录' : '拟选题'}
-                </Action>
-              </div>
-            )
-          })}
+          <Hint>{new Date(data.at).toLocaleString('zh-CN')} 读取 · 共 {data.items.length} 条</Hint>
+          {data.items.map(renderSource)}
         </>
       )}
     </Modal>

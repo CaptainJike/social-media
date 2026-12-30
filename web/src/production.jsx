@@ -11,9 +11,7 @@ function ScoreDims({ dims }) {
   return (
     <div className="score-dims">
       {dims.map((d) => (
-        <span key={d.key}>
-          {d.label}（{d.weight}%）<b>{d.score}</b>
-        </span>
+        <span key={d.key}>{d.label}（{d.weight}%）<b>{d.score}</b></span>
       ))}
     </div>
   )
@@ -29,17 +27,30 @@ export function ScriptCheck({ initial = '', name = '', asset = '' }) {
     [title, text, tags, s.options],
   )
   const result = evaluation.preflight
+  const renderHook = (h) => (
+    <div className="catalog-pair" key={h}>
+      <span>{h}</span>
+      <Action
+        soft
+        disabled={!title.trim() || h.length > 240}
+        onClick={() =>
+          edit({
+            title,
+            asset,
+            budget: 0,
+            hook: h,
+            evidence: [tags, text].filter(Boolean).join('\n').slice(0, 1500),
+          })
+        }
+      >
+        带入新选题
+      </Action>
+    </div>
+  )
   return (
     <Fold tool title="口播预检与开头备选">
       <div className="tool-fields">
-        <Field
-          plain
-          label="标题"
-          placeholder="填写拟发布标题"
-          maxLength={90}
-          value={title}
-          onValue={setTitle}
-        />
+        <Field plain label="标题" placeholder="填写拟发布标题" maxLength={90} value={title} onValue={setTitle} />
         <Field
           plain
           label="口播与字幕"
@@ -50,14 +61,7 @@ export function ScriptCheck({ initial = '', name = '', asset = '' }) {
           maxLength={12000}
           onValue={setText}
         />
-        <Field
-          plain
-          label="话题"
-          placeholder="#话题一 #话题二"
-          value={tags}
-          maxLength={300}
-          onValue={setTags}
-        />
+        <Field plain label="话题" placeholder="#话题一 #话题二" value={tags} maxLength={300} onValue={setTags} />
       </div>
       <div className="score-summary">
         <strong>
@@ -67,35 +71,14 @@ export function ScriptCheck({ initial = '', name = '', asset = '' }) {
         <ScoreDims dims={evaluation.dims} />
         <small>标题评价已归入脚本阶段。规则初评仅检查结构、数字/提问线索与账号规范，不替代人工判断。</small>
       </div>
-      <small>
-        {result.chars} 字 · {result.lines} 行。按本账号创作规则预检，发布前需复核。此处为临时草稿。
-      </small>
+      <small>{result.chars} 字 · {result.lines} 行。按本账号创作规则预检，发布前需复核。此处为临时草稿。</small>
       <div className="tool-result">
         {[...evaluation.notes, ...result.issues].filter(Boolean).join('\n') || '未发现已知的文案问题。'}
       </div>
       {result.hooks.length > 0 && (
         <>
           <strong>用原稿中的一句开头</strong>
-          {result.hooks.map((h) => (
-            <div className="catalog-pair" key={h}>
-              <span>{h}</span>
-              <Action
-                soft
-                disabled={!title.trim() || h.length > 240}
-                onClick={() =>
-                  edit({
-                    title,
-                    asset,
-                    budget: 0,
-                    hook: h,
-                    evidence: [tags, text].filter(Boolean).join('\n').slice(0, 1500),
-                  })
-                }
-              >
-                带入新选题
-              </Action>
-            </div>
-          ))}
+          {result.hooks.map(renderHook)}
           <small>先填标题。选题开头最多 240 字，证据栏带入话题及原稿共 1500 字以内，保存后进入选题池。</small>
         </>
       )}
@@ -183,17 +166,13 @@ export function WorkClock({ episode }) {
           onValue={pick}
           options={stages}
         />
-        <Action soft disabled={busy} onClick={update}>
-          {active ? '结束计时' : '开始计时'}
-        </Action>
+        <Action soft disabled={busy} onClick={update}>{active ? '结束计时' : '开始计时'}</Action>
       </div>
       <small>累计计时 {time(total)} · 切换账号或关闭窗口后继续计时。</small>
       {overlap && <Hint>历史时段有重叠，请核对。累计用时已去重。</Hint>}
       {fix && (
         <Modal title="核对结束时间" close={() => editTime(null)} onSubmit={update}>
-          <p>
-            {fix.stage} · 开始于 {new Date(fix.started).toLocaleString()}
-          </p>
+          <p>{fix.stage} · 开始于 {new Date(fix.started).toLocaleString()}</p>
           <DateField
             name="ended"
             label="实际结束时间"
@@ -203,9 +182,7 @@ export function WorkClock({ episode }) {
             value={fix.ended ?? Date.now()}
           />
           <footer>
-            <button className="primary" disabled={busy}>
-              保存结束时间
-            </button>
+            <button className="primary" disabled={busy}>保存结束时间</button>
           </footer>
         </Modal>
       )}
@@ -213,9 +190,7 @@ export function WorkClock({ episode }) {
         <p key={x.id}>
           {x.stage} · {new Date(x.started).toLocaleString()} ·{' '}
           {time(Math.max(0, (x.ended ?? now) - x.started))}
-          <Action link disabled={busy} onClick={() => editTime(x)}>
-            核对结束时间
-          </Action>
+          <Action link disabled={busy} onClick={() => editTime(x)}>核对结束时间</Action>
         </p>
       ))}
     </Fold>
@@ -246,6 +221,27 @@ export function Markers({ asset }) {
     ?.filter((x) => x.kind === '字幕')
     .map((x) => x.label.replaceAll('**', ''))
     .join('\n')
+  const renderMarker = (x, i) => (
+    <div className="catalog-pair" key={i}>
+      <Action
+        soft
+        disabled={!url}
+        onClick={() => {
+          const v = video.current
+          if (!v || !(v.duration > x.start)) {
+            warn('请等待视频加载或检查时间点是否超出该片时长')
+            return
+          }
+          warn('')
+          v.pause()
+          v.currentTime = x.start
+        }}
+      >
+        {x.start.toFixed(2)}–{x.end.toFixed(2)} 秒
+      </Action>
+      <span>{x.kind} · {x.label}</span>
+    </div>
+  )
   return (
     <>
       <div className="production-tools">
@@ -261,35 +257,9 @@ export function Markers({ asset }) {
           />
         </div>
         {url && (
-          <div className="viewer">
-            <video ref={video} src={url} controls playsInline />
-          </div>
+          <div className="viewer"><video ref={video} src={url} controls playsInline /></div>
         )}
-        <div className="history-items">
-          {rows?.map((x, i) => (
-            <div className="catalog-pair" key={i}>
-              <Action
-                soft
-                disabled={!url}
-                onClick={() => {
-                  const v = video.current
-                  if (!v || !(v.duration > x.start)) {
-                    warn('请等待视频加载或检查时间点是否超出该片时长')
-                    return
-                  }
-                  warn('')
-                  v.pause()
-                  v.currentTime = x.start
-                }}
-              >
-                {x.start.toFixed(2)}–{x.end.toFixed(2)} 秒
-              </Action>
-              <span>
-                {x.kind} · {x.label}
-              </span>
-            </div>
-          ))}
-        </div>
+        <div className="history-items">{rows?.map(renderMarker)}</div>
       </div>
       {text && <ScriptCheck initial={text} asset={asset.id} />}
     </>

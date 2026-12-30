@@ -3,17 +3,8 @@ import { perSnapshot, coversFor, findId, sourceVideos, forEpisode, pendingReview
 export { projectFor, versions, latestExports } from './versions.mjs'
 import React, { createContext, useState, useContext, useEffect, useRef } from 'react'
 import {
-  Plus,
-  X,
-  Check,
-  ChevronRight,
-  ArrowUpRight,
-  Film,
-  Clapperboard,
-  Flame,
-  Boxes,
-  BookOpen,
-  SquareArrowOutUpRight,
+  Plus, X, Check, ChevronRight, ArrowUpRight, Film, Clapperboard, Flame, Boxes,
+  BookOpen, SquareArrowOutUpRight,
 } from 'lucide-react'
 import { reviewLabel } from '../../modules/topics/labels.mjs'
 export { reviewLabel }
@@ -103,9 +94,7 @@ export function IconTile({ kind }) {
   const i = kinds.indexOf(kind),
     Icon = [Flame, Boxes, BookOpen][i] || Film
   return (
-    <span className={'tile tone' + i}>
-      <Icon size={21} />
-    </span>
+    <span className={'tile tone' + i}><Icon size={21} /></span>
   )
 }
 export function Badge({ children, tone = '' }) {
@@ -132,9 +121,7 @@ export function CanvasLink({ p }) {
   const { s } = useApp()
   if (!p) return null
   return s.online ? (
-    <External className="btn" href={pathFor(p, s.options.port)}>
-      OpenTV 画布 <ArrowUpRight size={15} />
-    </External>
+    <External className="btn" href={pathFor(p, s.options.port)}>OpenTV 画布 <ArrowUpRight size={15} /></External>
   ) : (
     <small>OpenTV 未启动 · 端口 {s.options.port}</small>
   )
@@ -175,10 +162,10 @@ export function Fold({ title, tool, children, ...props }) {
   )
 }
 
-export function Heading({ title, children }) {
+export function Heading({ title, count = null, children }) {
   return (
     <Section>
-      <h2>{title}</h2>
+      <h2>{title}{count != null && <> <span className="count">{count}</span></>}</h2>
       {children}
     </Section>
   )
@@ -186,9 +173,7 @@ export function Heading({ title, children }) {
 
 export function Alert({ children }) {
   return children ? (
-    <p role="alert" className="warn">
-      {children}
-    </p>
+    <p role="alert" className="warn">{children}</p>
   ) : null
 }
 
@@ -221,9 +206,7 @@ export function Tabs({ options, value, change, label, children, className = 'tab
 export function NewTopicButton({ primary = true }) {
   const { edit } = useApp()
   return (
-    <Action primary={primary} icon={Plus} onClick={() => edit({})}>
-      新建选题
-    </Action>
+    <Action primary={primary} icon={Plus} onClick={() => edit({})}>新建选题</Action>
   )
 }
 export function Modal({ title, close, children, wide, onSubmit, formClass, submit }) {
@@ -255,9 +238,7 @@ export function Modal({ title, close, children, wide, onSubmit, formClass, submi
           <form onSubmit={onSubmit} className={formClass}>
             {children}
             {submit && (
-              <footer>
-                <Submit>{submit}</Submit>
-              </footer>
+              <footer><Submit>{submit}</Submit></footer>
             )}
           </form>
         ) : (
@@ -267,15 +248,23 @@ export function Modal({ title, close, children, wide, onSubmit, formClass, submi
     </dialog>
   )
 }
+// Copy the browser-owned list before clearing it so the same file can be selected again.
+export function usePicker(accept, select, multiple = false) {
+  const ref = useRef()
+  function change({ target }) {
+    const files = Array.from(target.files)
+    target.value = ''
+    if (files.length) select(multiple ? files : files[0])
+  }
+  return {
+    input: <input hidden type="file" ref={ref} accept={accept} multiple={multiple} onChange={change} />,
+    open: () => ref.current.click(),
+  }
+}
+
 export function SearchBox({ label, value, change, ...props }) {
   return (
-    <input
-      type="search"
-      aria-label={label}
-      value={value}
-      onChange={(e) => change(e.target.value)}
-      {...props}
-    />
+    <input type="search" aria-label={label} value={value} onChange={(e) => change(e.target.value)} {...props} />
   )
 }
 
@@ -294,9 +283,7 @@ export function Select({ options, empty, onValue, onChange, ...props }) {
         if (typeof item === 'string') return <option key={item}>{item}</option>
         const [value, label, key = value] = Array.isArray(item) ? item : [item.id, item.title]
         return (
-          <option key={key} value={value}>
-            {label}
-          </option>
+          <option key={key} value={value}>{label}</option>
         )
       })}
     </select>
@@ -361,16 +348,10 @@ export function CostLine({ e }) {
   const { spent, held, planned, total } = totals(forEpisode(s.fees, e.id))
   return (
     <div className="costline">
-      <span>
-        已结算 <b>{money(spent, s.options.currency)}</b>
-      </span>
-      <span>
-        在途 / 待对账 <b>{money(held, s.options.currency)}</b>
-      </span>
+      <span>已结算 <b>{money(spent, s.options.currency)}</b></span>
+      <span>在途 / 待对账 <b>{money(held, s.options.currency)}</b></span>
       {planned > 0 && (
-        <span>
-          计划 <b>{money(planned, s.options.currency)}</b>
-        </span>
+        <span>计划 <b>{money(planned, s.options.currency)}</b></span>
       )}
       {e.budget != null && (
         <span>
@@ -384,9 +365,7 @@ export function CostLine({ e }) {
 }
 export function Source({ value }) {
   return /^https?:\/\/[^\s]+$/i.test(value) ? (
-    <External href={value}>
-      {value} <SquareArrowOutUpRight size={13} />
-    </External>
+    <External href={value}>{value} <SquareArrowOutUpRight size={13} /></External>
   ) : (
     value || '待核实'
   )
@@ -418,9 +397,7 @@ export function Brief({ t }) {
         <>
           <dt>拆解记录</dt>
           <dd>
-            <a className="textlink" href={'#breakdowns/' + t.reference}>
-              查看口播时间轴 <ArrowUpRight size={14} />
-            </a>
+            <a className="textlink" href={'#breakdowns/' + t.reference}>查看口播时间轴 <ArrowUpRight size={14} /></a>
           </dd>
         </>
       )}
@@ -434,8 +411,6 @@ export function Brief({ t }) {
 export function Submit({ children = '保存' }) {
   const { busy } = useApp()
   return (
-    <Action primary type="submit" disabled={busy} icon={Check}>
-      {children}
-    </Action>
+    <Action primary type="submit" disabled={busy} icon={Check}>{children}</Action>
   )
 }

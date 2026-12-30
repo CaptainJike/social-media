@@ -2,48 +2,14 @@ import { Batch } from './collections'
 import { useTask, useLoad } from './task'
 import { useEffect, useState, useMemo, useRef } from 'react'
 import {
-  BookOpen,
-  Orbit,
-  Shuffle,
-  ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
-  Star,
-  Plus,
-  AudioLines,
-  Clapperboard,
-  Lightbulb,
-  LibraryBig,
-  MonitorPlay,
-  ChartNoAxesCombined,
-  MessageSquare,
-  Users,
-  Film,
-  Pencil,
-  RotateCw,
-  X,
-  Sparkles,
-  Wallet,
+  BookOpen, Orbit, Shuffle, ArrowUpRight, ChevronLeft, ChevronRight, Star, Plus,
+  AudioLines, Clapperboard, Lightbulb, LibraryBig, MonitorPlay, ChartNoAxesCombined,
+  MessageSquare, Users, Film, Pencil, RotateCw, X, Sparkles, Wallet,
 } from 'lucide-react'
 import { scope } from './scope'
 import {
-  Actions,
-  Link,
-  Section,
-  Panel,
-  SearchBox,
-  textMatch,
-  Action,
-  Select,
-  useApp,
-  Field,
-  Modal,
-  IconButton,
-  Empty,
-  clock,
-  Fold,
-  Hint,
-  Tabs,
+  Actions, Link, Section, Panel, SearchBox, textMatch, Action, Select, useApp, Field,
+  Modal, IconButton, Empty, clock, Fold, Hint, Tabs,
 } from './ui'
 import { Analyze, ModelSettings, Report, topicFrom, request } from './distill'
 import { Galaxy } from './galaxy'
@@ -217,14 +183,7 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
         onChange={(e) => setKind(e.target.value)}
       />
       <Field name="title" label="卡片标题" required maxLength={120} value={title} onValue={setTitle} />
-      <Field
-        name="tags"
-        label="标签"
-        maxLength={160}
-        placeholder="用空格分隔"
-        value={tags}
-        onValue={setTags}
-      />
+      <Field name="tags" label="标签" maxLength={160} placeholder="用空格分隔" value={tags} onValue={setTags} />
       <fieldset className="source-box" disabled={analyzing || !!initial.analysis}>
         <strong>来源 · {sources.length}</strong>
         <Hint>{help}</Hint>
@@ -251,9 +210,7 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
                 search('')
               }}
             >
-              <option value="" disabled>
-                {list.length ? '选择要关联的资料' : '暂无匹配资料'}
-              </option>
+              <option value="" disabled>{list.length ? '选择要关联的资料' : '暂无匹配资料'}</option>
               {list.map((n) => (
                 <option key={n.key} value={n.key}>
                   {n.sample?.author || n.kind} · {n.title}
@@ -264,14 +221,10 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
           </>
         )}
         {distill && !list.length && !valid && (
-          <Link href="#breakdowns" text>
-            前往爆款拆解提取口播 <ArrowUpRight />
-          </Link>
+          <Link href="#breakdowns" text>前往爆款拆解提取口播 <ArrowUpRight /></Link>
         )}
         {summary && (
-          <Fold title="口播样本对照" open>
-            <p>{summary}</p>
-          </Fold>
+          <Fold title="口播样本对照" open><p>{summary}</p></Fold>
         )}
       </fieldset>
       {distill && !initial.key && (
@@ -312,9 +265,7 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
             插入样本摘要
           </Action>
         )}
-        <button className="primary" disabled={busy || analyzing || !valid}>
-          {busy ? '保存中…' : '保存知识卡'}
-        </button>
+        <button className="primary" disabled={busy || analyzing || !valid}>{busy ? '保存中…' : '保存知识卡'}</button>
       </footer>
     </Modal>
   )
@@ -351,6 +302,21 @@ function Sky({ node, links, open }) {
     const a = ((i - 1) * Math.PI * 2) / Math.max(1, neighbors.length) + angle
     return { n, x: i ? 50 + 34 * Math.cos(a) : 50, y: i ? 50 + 35 * Math.sin(a) : 50 }
   })
+  const renderStar = ({ n, x, y }, i) => (
+    <button
+      key={n.key}
+      className="star-node"
+      data-tone={color(n)}
+      style={{ '--node-x': x + '%', '--node-y': y + '%' }}
+      onClick={() => open(n)}
+      aria-pressed={i === 0}
+      title={n.title}
+      aria-label={n.kind + ' · ' + n.title}
+    >
+      <b><SymbolIcon node={n} /></b>
+      <span>{n.title}</span>
+    </button>
+  )
   return (
     <div className="sky-map">
       <Galaxy cloud={cloud} />
@@ -371,28 +337,10 @@ function Sky({ node, links, open }) {
             <line key={n.key} data-tone={color(n)} x1="50%" y1="50%" x2={x + '%'} y2={y + '%'} />
           ))}
         </svg>
-        {positions.map(({ n, x, y }, i) => (
-          <button
-            key={n.key}
-            className="star-node"
-            data-tone={color(n)}
-            style={{ '--node-x': x + '%', '--node-y': y + '%' }}
-            onClick={() => open(n)}
-            aria-pressed={i === 0}
-            title={n.title}
-            aria-label={n.kind + ' · ' + n.title}
-          >
-            <b>
-              <SymbolIcon node={n} />
-            </b>
-            <span>{n.title}</span>
-          </button>
-        ))}
+        {positions.map(renderStar)}
       </div>
       <div className="map-controls">
-        <Action link onClick={() => toggle(!cloud)} icon={Orbit}>
-          {cloud ? '切换星系' : '切换星云'}
-        </Action>
+        <Action link onClick={() => toggle(!cloud)} icon={Orbit}>{cloud ? '切换星系' : '切换星云'}</Action>
         <IconButton label="旋转星图" onClick={() => turn(angle + Math.PI / 3)} icon={RotateCw} />
         {links.length > 6 ? (
           <Action link onClick={() => show(skip + 6 >= links.length ? 0 : page + 1)}>
@@ -419,22 +367,12 @@ function Deck({ list, node, open }) {
         ))}
       </div>
       <div className="map-controls">
-        <IconButton
-          label="上一张"
-          disabled={list.length < 2}
-          onClick={() => open(at(-1))}
-          icon={ChevronLeft}
-        />
+        <IconButton label="上一张" disabled={list.length < 2} onClick={() => open(at(-1))} icon={ChevronLeft} />
         <a className="jump" href={path(true, node)}>
           <Orbit />
           定位到星图
         </a>
-        <IconButton
-          label="下一张"
-          disabled={list.length < 2}
-          onClick={() => open(at(1))}
-          icon={ChevronRight}
-        />
+        <IconButton label="下一张" disabled={list.length < 2} onClick={() => open(at(1))} icon={ChevronRight} />
       </div>
     </div>
   )
@@ -496,9 +434,7 @@ function Inspector({ node, links, open, save, busy, form, index }) {
           </button>
         )}
         {(s || node.kind === video) && (
-          <button onClick={() => form({ kind: author, sources: s ? [node.key] : node.sources })}>
-            加入博主对照
-          </button>
+          <button onClick={() => form({ kind: author, sources: s ? [node.key] : node.sources })}>加入博主对照</button>
         )}
         {node.route ? (
           <Link href={'#' + node.route}>
@@ -511,9 +447,7 @@ function Inspector({ node, links, open, save, busy, form, index }) {
             编辑知识卡
           </button>
         )}
-        <Action primary onClick={draft}>
-          用于新选题
-        </Action>
+        <Action primary onClick={draft}>用于新选题</Action>
       </Actions>
     </section>
   )
@@ -607,11 +541,7 @@ export function Knowledge({ atlas = false, id, action }) {
   }
   if (error)
     return (
-      <Panel>
-        <Empty text={error}>
-          <button onClick={() => reload((x) => x + 1)}>重新加载</button>
-        </Empty>
-      </Panel>
+      <Panel><Empty text={error}><button onClick={() => reload((x) => x + 1)}>重新加载</button></Empty></Panel>
     )
   if (!data) return <p role="status">正在整理当前账号的资料…</p>
   const draw = () => {
@@ -636,9 +566,7 @@ export function Knowledge({ atlas = false, id, action }) {
     <div className="knowledge">
       <div className="section toolbar">
         <Actions>
-          <Link
-            href={atlas ? '#knowledge' : '#atlas' + (node ? '/' + encodeURIComponent(node.key) : '')}
-          >
+          <Link href={atlas ? '#knowledge' : '#atlas' + (node ? '/' + encodeURIComponent(node.key) : '')}>
             {atlas ? <BookOpen /> : <Orbit />}
             {atlas ? '浏览知识库' : '探索星图'}
           </Link>
@@ -648,9 +576,7 @@ export function Knowledge({ atlas = false, id, action }) {
             抽灵感
           </button>
         </Actions>
-        <Action primary onClick={() => edit({})} icon={Plus}>
-          新建知识卡
-        </Action>
+        <Action primary onClick={() => edit({})} icon={Plus}>新建知识卡</Action>
       </div>
       {!atlas && (
         <div className="pair labs">
@@ -689,12 +615,7 @@ export function Knowledge({ atlas = false, id, action }) {
       )}
       <Tabs options={['全部', '我的卡片', '收藏']} value={tab} change={select} />
       <div className="section toolbar lookup">
-        <SearchBox
-          label="搜索知识库"
-          value={query}
-          placeholder="搜索标题、内容、作者或标签"
-          change={search}
-        />
+        <SearchBox label="搜索知识库" value={query} placeholder="搜索标题、内容、作者或标签" change={search} />
         <Select
           aria-label="筛选知识类型"
           value={kind}

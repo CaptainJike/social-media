@@ -5,27 +5,11 @@ import { byStatus, latestScoreFor } from './versions.mjs'
 import { api } from './scope'
 import { useMemo, useState } from 'react'
 import {
-  Link,
-  Actions,
-  Brief,
-  Modal,
-  SearchBox,
-  textMatch,
-  Badge,
-  Field,
-  Select,
-  Action,
-  External,
-  useApp,
-  Fold,
-  Hint,
+  Link, Actions, Brief, Modal, SearchBox, textMatch, Badge, Field, Select, Action,
+  External, useApp, Fold, Hint,
 } from './ui'
 import {
-  evaluateCandidate,
-  legacyLabels,
-  localDay,
-  rankedCandidates,
-  topicDimensions,
+  evaluateCandidate, legacyLabels, localDay, rankedCandidates, topicDimensions,
 } from '../../modules/topics/preflight.mjs'
 import './catalog.css?lazy'
 import './production.css?lazy'
@@ -60,15 +44,11 @@ export function Research({ children }) {
   const [opened, open] = useState(false)
   return (
     <>
-      <Imported view="topics">
-        <Samples />
-      </Imported>
+      <Imported view="topics"><Samples /></Imported>
       {children}
       <Fold tool title="候选评分与证据核对（V2）" onToggle={(e) => e.currentTarget.open && open(true)}>
         {opened && (
-          <Imported view="topics">
-            <Screening />
-          </Imported>
+          <Imported view="topics"><Screening /></Imported>
         )}
       </Fold>
     </>
@@ -91,6 +71,35 @@ function Samples() {
   const term = query.trim().toLowerCase()
   const list =
     filter || term ? rows.filter((r) => (!filter || r.batch === filter) && matchRow(r, term)) : rows
+  const renderSample = (r) => {
+    const url = /^https?:\/\//i.test(r.source_url || '') ? r.source_url : ''
+    const meta = [r.collected, r.batch, r.author, r.platform_id].filter(Boolean).join(' · ')
+    const title = r.title || '原始记录无标题'
+    return (
+      <article key={r.asset + '-' + r.position}>
+        <small>{meta}</small>
+        <strong>{title}</strong>
+        <Hint>{evidence(r)}</Hint>
+        <Actions>
+          <Action
+            soft
+            onClick={() =>
+              edit({
+                ...reference(r),
+                source: url || meta,
+                timing: r.collected + ' 历史采样，需重新核实',
+                evidence: [meta, evidence(r), title].join('\n').slice(0, 1500),
+              })
+            }
+          >
+            引用为新选题
+          </Action>
+          <Link text href={'#assets/' + r.asset}>查看采集原文</Link>
+          {url && <External href={url}>原始链接</External>}
+        </Actions>
+      </article>
+    )
+  }
   return (
     <Fold
       className="panel history"
@@ -102,53 +111,12 @@ function Samples() {
     >
       <Hint>以下为采集当日的记录，可能含跨榜重复作品。使用前请核实来源、当前热度与额度。</Hint>
       <div className="catalog-bar">
-        <SearchBox
-          label="搜索历史选题"
-          placeholder="搜标题、作者、作品 ID 或日期"
-          value={query}
-          change={search}
-        />
-        <Select
-          aria-label="选择采样来源"
-          value={filter}
-          onValue={select}
-          empty="全部来源"
-          options={batches}
-        />
+        <SearchBox label="搜索历史选题" placeholder="搜标题、作者、作品 ID 或日期" value={query} change={search} />
+        <Select aria-label="选择采样来源" value={filter} onValue={select} empty="全部来源" options={batches} />
         <small>{list.length} 条</small>
       </div>
       <Batch scroll className="history-items" rows={list} key={JSON.stringify([query, filter])}>
-        {(r) => {
-          const url = /^https?:\/\//i.test(r.source_url || '') ? r.source_url : ''
-          const meta = [r.collected, r.batch, r.author, r.platform_id].filter(Boolean).join(' · ')
-          const title = r.title || '原始记录无标题'
-          return (
-            <article key={r.asset + '-' + r.position}>
-              <small>{meta}</small>
-              <strong>{title}</strong>
-              <Hint>{evidence(r)}</Hint>
-              <Actions>
-                <Action
-                  soft
-                  onClick={() =>
-                    edit({
-                      ...reference(r),
-                      source: url || meta,
-                      timing: r.collected + ' 历史采样，需重新核实',
-                      evidence: [meta, evidence(r), title].join('\n').slice(0, 1500),
-                    })
-                  }
-                >
-                  引用为新选题
-                </Action>
-                <Link text href={'#assets/' + r.asset}>
-                  查看采集原文
-                </Link>
-                {url && <External href={url}>原始链接</External>}
-              </Actions>
-            </article>
-          )
-        }}
+        {renderSample}
       </Batch>
     </Fold>
   )
@@ -229,50 +197,42 @@ function scoreLabel({ score, flags, grade, label }) {
 }
 
 function RubricGuide() {
+  const renderGuide = (d) => (
+    <div key={d.key}>
+      <strong>{d.label} · {d.weight}%{d.min != null ? ' · 门槛 ≥' + d.min : ''}</strong>
+      <small>{d.question}</small>
+      <ul>
+        {d.rubric.map(([range, desc]) => (
+          <li key={range}><b>{range}</b>：{desc}</li>
+        ))}
+      </ul>
+    </div>
+  )
   return (
     <Fold className="rubric-guide" title="查看各维度评分标准（V2 试行）">
-      <div className="rubric-list">
-        {topicDimensions.map((d) => (
-          <div key={d.key}>
-            <strong>
-              {d.label} · {d.weight}%{d.min != null ? ' · 门槛 ≥' + d.min : ''}
-            </strong>
-            <small>{d.question}</small>
-            <ul>
-              {d.rubric.map(([range, desc]) => (
-                <li key={range}>
-                  <b>{range}</b>：{desc}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
+      <div className="rubric-list">{topicDimensions.map(renderGuide)}</div>
     </Fold>
   )
 }
 
 function Dimensions({ values, change }) {
+  const renderDimension = (d) => (
+    <label key={d.key} title={d.question}>
+      <span>
+        {d.label}
+        <small className="dim-meta">{d.weight}%{d.min != null ? ' · ≥' + d.min : ''}</small>
+      </span>
+      <input
+        type="number"
+        min="0"
+        max="100"
+        value={values[d.key] ?? ''}
+        onChange={(e) => change(d.key, e.target.value)}
+      />
+    </label>
+  )
   return (
-    <div className="dimensions">
-      {topicDimensions.map((d) => (
-        <label key={d.key} title={d.question}>
-          <span>
-            {d.label}
-            <small className="dim-meta">
-              {d.weight}%{d.min != null ? ' · ≥' + d.min : ''}
-            </small>
-          </span>
-          <input
-            type="number"
-            min="0"
-            max="100"
-            value={values[d.key] ?? ''}
-            onChange={(e) => change(d.key, e.target.value)}
-          />
-        </label>
-      ))}
-    </div>
+    <div className="dimensions">{topicDimensions.map(renderDimension)}</div>
   )
 }
 
@@ -292,9 +252,7 @@ export function TopicDetail({ topic, act, close, linked }) {
       <Brief t={topic} />
       {candidate && (
         <>
-          <Imported view={topic.researchAsset && 'topics'}>
-            <TopicScorePanel key={id} topic={topic} />
-          </Imported>
+          <Imported view={topic.researchAsset && 'topics'}><TopicScorePanel key={id} topic={topic} /></Imported>
           <div className="info">
             确认后在本机创建制作项目，即可添加视频与字幕。
             {s.options.codex && '也可复制项目说明交给 Codex 接续。'}
@@ -313,17 +271,11 @@ export function TopicDetail({ topic, act, close, linked }) {
             >
               编辑
             </Action>
-            <Action icon={SkipForward} disabled={busy} onClick={() => act('skip', id)}>
-              跳过
-            </Action>
-            <Action primary icon={Check} disabled={busy} onClick={() => act('choose', id)}>
-              确认选题
-            </Action>
+            <Action icon={SkipForward} disabled={busy} onClick={() => act('skip', id)}>跳过</Action>
+            <Action primary icon={Check} disabled={busy} onClick={() => act('choose', id)}>确认选题</Action>
           </>
         ) : status === '已跳过' ? (
-          <Action icon={RotateCcw} onClick={() => act('restore', id)}>
-            恢复到候选
-          </Action>
+          <Action icon={RotateCcw} onClick={() => act('restore', id)}>恢复到候选</Action>
         ) : (
           <Link href={'#projects/' + s.episodes.find((e) => e.topic === id)?.id}>
             查看制作项目 <ArrowRight size={16} />
@@ -440,9 +392,7 @@ function TopicScorePanel({ topic, seed, clearSeed, open, onToggle }) {
           <div className="score-result">
             <strong>V2 加权分 {scoreLabel(result)}</strong>
             {result.gateFailures.length > 0 && (
-              <small className="warn-text">
-                未过核心门槛：{result.gateFailures.join('、')}（即使总分高也需先处理）
-              </small>
+              <small className="warn-text">未过核心门槛：{result.gateFailures.join('、')}（即使总分高也需先处理）</small>
             )}
           </div>
         )}
@@ -510,6 +460,51 @@ function Screening() {
     [sample, examples, s.research, today],
   )
 
+  const renderCandidate = ({ row, score, grade, label, manual, legacy, eligible, flags }, i) => (
+    <article className="screening" key={row.asset + '-' + row.position}>
+      <div className="screening-head">
+        <strong>{row.title}</strong>
+        <Badge tone={eligible ? 'green' : 'amber'}>
+          {manual ? '预置分' : legacy ? '旧口径' : 'V2'}
+          {grade ? ' · ' + grade : ''}
+        </Badge>
+      </div>
+      <p>{manual ? '原表预置分' : legacy ? '历史加权分' : 'V2 加权分'} {score ?? '—'} · {label}</p>
+      <small>{row.collected || '演示'} · 证据 {row.grade || '未知'}</small>
+      <Actions>
+        <Action
+          soft
+          onClick={() => {
+            setSeed({ ...row, demo: sample })
+            setCardOpen(true)
+          }}
+        >
+          按 V2 补评
+        </Action>
+        {!sample && eligible && flags.length === 0 && i < 3 && (
+          <Action
+            soft
+            onClick={() =>
+              edit({
+                ...reference(row),
+                budget: 0,
+                source: row.source_url,
+                evidence:
+                  (row.collected || '') +
+                  ' 评分 ' +
+                  score +
+                  '（' +
+                  grade +
+                  ' 级），使用前需重新核实热度和来源',
+              })
+            }
+          >
+            引用待复核选题
+          </Action>
+        )}
+      </Actions>
+    </article>
+  )
   return (
     <>
       <Hint>
@@ -542,57 +537,7 @@ function Screening() {
       )}
       {sample && !rows.length && <p>没有样例</p>}
       {!sample && rows.length > 0 && <h4>历史候选 · 需按 V2 补评并核实</h4>}
-      <Batch scroll className="history-items" rows={rows} key={sample}>
-        {({ row, score, grade, label, manual, legacy, eligible, flags }, i) => (
-          <article className="screening" key={row.asset + '-' + row.position}>
-            <div className="screening-head">
-              <strong>{row.title}</strong>
-              <Badge tone={eligible ? 'green' : 'amber'}>
-                {manual ? '预置分' : legacy ? '旧口径' : 'V2'}
-                {grade ? ' · ' + grade : ''}
-              </Badge>
-            </div>
-            <p>
-              {manual ? '原表预置分' : legacy ? '历史加权分' : 'V2 加权分'} {score ?? '—'} · {label}
-            </p>
-            <small>
-              {row.collected || '演示'} · 证据 {row.grade || '未知'}
-            </small>
-            <Actions>
-              <Action
-                soft
-                onClick={() => {
-                  setSeed({ ...row, demo: sample })
-                  setCardOpen(true)
-                }}
-              >
-                按 V2 补评
-              </Action>
-              {!sample && eligible && flags.length === 0 && i < 3 && (
-                <Action
-                  soft
-                  onClick={() =>
-                    edit({
-                      ...reference(row),
-                      budget: 0,
-                      source: row.source_url,
-                      evidence:
-                        (row.collected || '') +
-                        ' 评分 ' +
-                        score +
-                        '（' +
-                        grade +
-                        ' 级），使用前需重新核实热度和来源',
-                    })
-                  }
-                >
-                  引用待复核选题
-                </Action>
-              )}
-            </Actions>
-          </article>
-        )}
-      </Batch>
+      <Batch scroll className="history-items" rows={rows} key={sample}>{renderCandidate}</Batch>
     </>
   )
 }

@@ -1,24 +1,15 @@
+import { VideoThumb } from './collections'
 import { useLoad } from './task'
 import { findId, sourceVideos } from './versions.mjs'
 import { RuntimeTools } from './runtime'
 import { ratios, languages, aspectRatios } from '../../modules/topics/preferences.mjs'
 import { scope, request } from './scope'
-import { memo, useEffect, useRef, useState, useMemo } from 'react'
+import { memo, useEffect, useState, useMemo } from 'react'
 import {
-  UploadCloud,
-  FileVideo,
-  ChevronRight,
-  Captions,
-  Download,
-  ShieldCheck,
-  ScanLine,
-  Play,
-  FolderOpen,
-  X,
-  ArrowRight,
-  Film,
+  UploadCloud, FileVideo, ChevronRight, Captions, Download, ShieldCheck, ScanLine, Play,
+  FolderOpen, X, ArrowRight, Film,
 } from 'lucide-react'
-import { Link, Action, IconButton, Tabs, clock, useApp, Modal, topicVideo, Fold, Field, Heading, Hint } from './ui'
+import { Link, Action, IconButton, Tabs, clock, useApp, Modal, topicVideo, Fold, Field, Heading, Hint, usePicker } from './ui'
 import './captions.css?lazy'
 
 const base = scope + '/api/captions'
@@ -43,9 +34,7 @@ function AssignVersion({ v }) {
     )
   return (
     <>
-      <Action soft onClick={() => toggle(true)}>
-        归入项目
-      </Action>
+      <Action soft onClick={() => toggle(true)}>归入项目</Action>
       {open && (
         <Modal
           title="归入项目并审片"
@@ -61,11 +50,7 @@ function AssignVersion({ v }) {
         >
           <Field label="选择制作项目" required name="owner" options={s.episodes} />
           <Hint>直接使用已导出的成片，无需再次转码。请先确认项目归属。</Hint>
-          <footer>
-            <button type="submit" className="primary" disabled={busy}>
-              归入并审片
-            </button>
-          </footer>
+          <footer><button type="submit" className="primary" disabled={busy}>归入并审片</button></footer>
         </Modal>
       )}
     </>
@@ -109,9 +94,7 @@ function SourceFormat({ file, ratio, change }) {
       {padded && (
         <>
           <span>当前画幅会在{aspect > target ? '上下' : '左右'}补黑边</span>
-          <Action link onClick={() => change('source')}>
-            改为跟随原片
-          </Action>
+          <Action link onClick={() => change('source')}>改为跟随原片</Action>
         </>
       )}
     </div>
@@ -157,11 +140,38 @@ function ProcessingSteps({ hailuo, branded, ratio }) {
 function Thumbnail({ src }) {
   return (
     <>
-      <video muted playsInline preload="metadata" src={src + '#t=0.4'} />
+      <VideoThumb src={src} />
       <Play size={16} fill="white" />
     </>
   )
 }
+
+function History({ title, rows, action, empty, children }) {
+  return (
+    <section className="panel">
+      <Heading title={title} count={rows?.length ?? '…'}>{action}</Heading>
+      {rows?.length === 0 ? <Hint>{empty}</Hint> : rows?.map(children)}
+    </section>
+  )
+}
+
+const Draft = memo(function Draft({ draft: d, owner }) {
+  const url = editUrl(d.id, owner)
+  const video = base + '/drafts/' + d.id + '/video'
+  return (
+    <div className="caption-item">
+      <a href={url} className="caption-thumb" aria-label={'打开 ' + d.name}><Thumbnail src={video} /></a>
+      <div className="grow">
+        <a href={url}><strong>{d.name}</strong></a>
+        <small>{clock(d.duration)}　·　{d.count} 句字幕　·　{date(d.updated)} 修改</small>
+      </div>
+      <a className="textlink clean-download" href={video} download={d.name.replace(/\.mp4$/i, '_无字幕底片.mp4')}>
+        <Download size={15} /> 无字幕底片
+      </a>
+      <Link soft href={url}>编辑字幕 <ChevronRight size={15} /></Link>
+    </div>
+  )
+})
 
 const Output = memo(function Output({ v, repair, preview, episode }) {
   const play = () => preview(v)
@@ -210,9 +220,7 @@ const Output = memo(function Output({ v, repair, preview, episode }) {
             ),
         )}
         {repair ? (
-          <Action soft onClick={play}>
-            预览修复版
-          </Action>
+          <Action soft onClick={play}>预览修复版</Action>
         ) : v.episodeId ? (
           <Link soft href={'#review/' + v.key}>去审片</Link>
         ) : (
@@ -270,7 +278,7 @@ export function CaptionStudio({ episodeId }) {
   }, [linked?.id])
   const repairs = useMemo(() => s.assets.filter((a) => a.preset === 'moli-hailuo'), [s.assets])
   const repaired = job?.asset && findId(repairs, job.asset)
-  const fileInput = useRef()
+  const fileInput = usePicker('video/mp4,.mp4', pick)
   const owner = episode?.id || ''
   const cards = useMemo(
     () => s.captionVersions.filter((v) => !v.returned && (!owner || v.episodeId === owner)),
@@ -378,161 +386,144 @@ export function CaptionStudio({ episodeId }) {
         <RuntimeTools part="captions" />
       </section>
     )
+  const videoOptions = () => (
+    <div className="section video-options">
+      {!!originals.length && (
+        <Field
+          plain
+          label="素材库"
+          aria-label="选用素材库视频"
+          disabled={!!processing}
+          value={file?.asset || ''}
+          onValue={(id) => take(findId(originals, id))}
+          empty="选择已有 MP4"
+          options={originals}
+        />
+      )}
+      {!hailuo && !branded && (
+        <Field plain label="输出画幅" disabled={!!processing} value={ratio} onValue={setRatio} options={ratios} />
+      )}
+      {!hailuo && (
+        <Field
+          plain
+          label="识别语言"
+          disabled={!!processing}
+          value={language}
+          onValue={setLanguage}
+          options={languages}
+        />
+      )}
+    </div>
+  )
+  const presets = () => (
+    <Heading title="视频与字幕">
+      {(enhancement || repair) && (
+        <Tabs
+          className="studio-presets"
+          role="group"
+          aria-label="处理预设"
+          options={[
+            ['standard', '通用处理'],
+            ...(enhancement ? [['moli', '480P 增强与字幕']] : []),
+            ...(repair ? [['moli-hailuo', '海螺 · 母图修复']] : []),
+          ]}
+          value={mode}
+          disabled={!!processing}
+          change={(key) => {
+            setMode(key)
+            update(null)
+            warn('')
+          }}
+        />
+      )}
+      {!hailuo && (
+        <Field
+          plain
+          label="成片归属"
+          aria-label="成片归属"
+          disabled={!!processing}
+          value={owner}
+          onValue={(id) => {
+            location.hash = 'captions' + (id ? '/' + id : '')
+          }}
+          empty="独立成片"
+          options={s.episodes}
+        />
+      )}
+    </Heading>
+  )
+  const importArea = () => (
+    <div className="caption-grid">
+      {fileInput.input}
+      {processing ? (
+        <div className="caption-drop running">
+          <Film size={26} />
+          <strong>{job?.filename || file?.name}</strong>
+          <progress max={100} value={job?.progress || undefined} />
+          <span>{job?.message || '正在读取本地视频'} {job?.frame_total > 0 && ' · ' + job.progress + '%'}</span>
+          {job?.id && (
+            <Action link onClick={cancel}>取消处理</Action>
+          )}
+        </div>
+      ) : file ? (
+        <div className="caption-drop">
+          <IconButton label="移除文件" className="unstage" onClick={() => choose(null)} icon={X} />
+          <FileVideo size={26} />
+          <strong>{file.name}</strong>
+          <span>
+            {file.asset ? '本账号素材' : (file.size / 1024 ** 2).toFixed(1) + ' MiB'} ·
+            同一原片和处理设置会复用草稿
+          </span>
+          {!branded && !hailuo && <SourceFormat file={file} ratio={ratio} change={setRatio} />}
+          <Action primary onClick={start}>{hailuo ? '开始母图修复' : '准备底片并编辑字幕'} <ArrowRight size={16} /></Action>
+        </div>
+      ) : (
+        <button
+          className={'caption-drop' + (drag ? ' hover' : '')}
+          onClick={fileInput.open}
+          onDragOver={(e) => {
+            e.preventDefault()
+            over(true)
+          }}
+          onDragLeave={() => over(false)}
+          onDrop={(e) => {
+            e.preventDefault()
+            pick(e.dataTransfer.files[0])
+          }}
+        >
+          <UploadCloud size={28} />
+          <strong>{hailuo ? '上传海螺 H3 原片' : branded ? '上传 480P 原片' : '上传 MP4 原片'}</strong>
+          <span>
+            {hailuo
+              ? '点击或拖入 MP4 · 768 × 1344 · 24 fps'
+              : branded
+                ? '点击选择或拖入 MP4 · 固定机位竖片'
+                : 'MP4 · 4 GiB 以内 · 最长 30 分钟 · 最高 60 fps'}
+          </span>
+        </button>
+      )}
+      <ProcessingSteps hailuo={hailuo} branded={branded} ratio={ratio} />
+    </div>
+  )
   return (
     <div className="caption-workspace">
       <section className="panel caption-import">
-        <Heading title="视频与字幕">
-          {(enhancement || repair) && (
-            <Tabs
-              className="studio-presets"
-              role="group"
-              aria-label="处理预设"
-              options={[
-                ['standard', '通用处理'],
-                ...(enhancement ? [['moli', '480P 增强与字幕']] : []),
-                ...(repair ? [['moli-hailuo', '海螺 · 母图修复']] : []),
-              ]}
-              value={mode}
-              disabled={!!processing}
-              change={(key) => {
-                setMode(key)
-                update(null)
-                warn('')
-              }}
-            />
-          )}
-          {!hailuo && (
-            <Field
-              plain
-              label="成片归属"
-              aria-label="成片归属"
-              disabled={!!processing}
-              value={owner}
-              onValue={(id) => {
-                location.hash = 'captions' + (id ? '/' + id : '')
-              }}
-              empty="独立成片"
-              options={s.episodes}
-            />
-          )}
-        </Heading>
-        <div className="section video-options">
-          {!!originals.length && (
-            <Field
-              plain
-              label="素材库"
-              aria-label="选用素材库视频"
-              disabled={!!processing}
-              value={file?.asset || ''}
-              onValue={(id) => take(findId(originals, id))}
-              empty="选择已有 MP4"
-              options={originals}
-            />
-          )}
-          {!hailuo && !branded && (
-            <Field
-              plain
-              label="输出画幅"
-              disabled={!!processing}
-              value={ratio}
-              onValue={setRatio}
-              options={ratios}
-            />
-          )}
-          {!hailuo && (
-            <Field
-              plain
-              label="识别语言"
-              disabled={!!processing}
-              value={language}
-              onValue={setLanguage}
-              options={languages}
-            />
-          )}
-        </div>
+        {presets()}
+        {videoOptions()}
         {branded && !s.runtime.enhancement && <RuntimeTools part="enhancement" />}
         {(branded || hailuo) && !s.runtime.plate && !s.options.plateAsset && (
           <p className="warn">请在创作规则中选择固定机位母图，或切换通用处理。</p>
         )}
         {branded && !s.runtime.weights && <p className="warn">请按模型清单准备固定机位增强权重。</p>}
         {!hailuo && (!s.runtime.model || !s.runtime.recognition) && (
-          <Fold className="recognition-info" title="可使用手动字幕 · 准备自动识别">
-            <RuntimeTools part="speech" />
-          </Fold>
+          <Fold className="recognition-info" title="可使用手动字幕 · 准备自动识别"><RuntimeTools part="speech" /></Fold>
         )}
-        <div className="caption-grid">
-          <input
-            ref={fileInput}
-            hidden
-            type="file"
-            accept="video/mp4,.mp4"
-            onChange={(e) => {
-              pick(e.target.files[0])
-              e.target.value = ''
-            }}
-          />
-          {processing ? (
-            <div className="caption-drop running">
-              <Film size={26} />
-              <strong>{job?.filename || file?.name}</strong>
-              <progress max={100} value={job?.progress || undefined} />
-              <span>
-                {job?.message || '正在读取本地视频'} {job?.frame_total > 0 && ' · ' + job.progress + '%'}
-              </span>
-              {job?.id && (
-                <Action link onClick={cancel}>
-                  取消处理
-                </Action>
-              )}
-            </div>
-          ) : file ? (
-            <div className="caption-drop">
-              <IconButton label="移除文件" className="unstage" onClick={() => choose(null)} icon={X} />
-              <FileVideo size={26} />
-              <strong>{file.name}</strong>
-              <span>
-                {file.asset ? '本账号素材' : (file.size / 1024 ** 2).toFixed(1) + ' MiB'} ·
-                同一原片和处理设置会复用草稿
-              </span>
-              {!branded && !hailuo && <SourceFormat file={file} ratio={ratio} change={setRatio} />}
-              <Action primary onClick={start}>
-                {hailuo ? '开始母图修复' : '准备底片并编辑字幕'} <ArrowRight size={16} />
-              </Action>
-            </div>
-          ) : (
-            <button
-              className={'caption-drop' + (drag ? ' hover' : '')}
-              onClick={() => fileInput.current.click()}
-              onDragOver={(e) => {
-                e.preventDefault()
-                over(true)
-              }}
-              onDragLeave={() => over(false)}
-              onDrop={(e) => {
-                e.preventDefault()
-                pick(e.dataTransfer.files[0])
-              }}
-            >
-              <UploadCloud size={28} />
-              <strong>{hailuo ? '上传海螺 H3 原片' : branded ? '上传 480P 原片' : '上传 MP4 原片'}</strong>
-              <span>
-                {hailuo
-                  ? '点击或拖入 MP4 · 768 × 1344 · 24 fps'
-                  : branded
-                    ? '点击选择或拖入 MP4 · 固定机位竖片'
-                    : 'MP4 · 4 GiB 以内 · 最长 30 分钟 · 最高 60 fps'}
-              </span>
-            </button>
-          )}
-          <ProcessingSteps hailuo={hailuo} branded={branded} ratio={ratio} />
-        </div>
+        {importArea()}
         {job?.status === 'done' && job.asset && (
           <p className="info" role="status">
             {job.cached ? '已复用相同原片的修复版' : '修复完成，已另存至素材库'}
             {repaired && (
-              <Action link onClick={() => setPreview(repaired)}>
-                预览本次修复
-              </Action>
+              <Action link onClick={() => setPreview(repaired)}>预览本次修复</Action>
             )}
           </p>
         )}
@@ -562,95 +553,22 @@ export function CaptionStudio({ episodeId }) {
           </div>
         )}
       </section>
-      {hailuo && (
-        <section className="panel">
-          <Heading
-            title={
-              <>
-                海螺修复记录 <span className="count">{repairs.length}</span>
-              </>
-            }
-          >
-            <Link text href="#assets">
-              打开素材库 <ChevronRight size={15} />
-            </Link>
-          </Heading>
-          {!repairs.length && <Hint>修复完成后可在这里预览和下载无字幕底片。</Hint>}
-          {repairs.map((v) => (
-            <Output key={v.id} v={v} repair preview={setPreview} />
-          ))}
-        </section>
-      )}
-      {!hailuo && (
+      {hailuo ? (
+        <History title="海螺修复记录" rows={repairs} empty="修复完成后可在这里预览和下载无字幕底片。"
+          action={<Link text href="#assets">打开素材库 <ChevronRight size={15} /></Link>}>
+          {v => <Output key={v.id} v={v} repair preview={setPreview} />}
+        </History>
+      ) : (
         <>
-          <section className="panel">
-            <Heading
-              title={
-                <>
-                  字幕草稿 <span className="count">{drafts?.length ?? '…'}</span>
-                </>
-              }
-            >
-              <small>共用本机底片 · 修改自动保存</small>
-            </Heading>
-            {drafts?.length === 0 && <Hint>准备底片后，手写和自动识别的字幕都会保存在这里。</Hint>}
-            {drafts?.map((d) => (
-              <div className="caption-item" key={d.id}>
-                <a href={editUrl(d.id, owner)} className="caption-thumb" aria-label={'打开 ' + d.name}>
-                  <Thumbnail src={base + '/drafts/' + d.id + '/video'} />
-                </a>
-                <div className="grow">
-                  <a href={editUrl(d.id, owner)}>
-                    <strong>{d.name}</strong>
-                  </a>
-                  <small>
-                    {clock(d.duration)}　·　{d.count} 句字幕　·　{date(d.updated)} 修改
-                  </small>
-                </div>
-                <a
-                  className="textlink clean-download"
-                  href={base + '/drafts/' + d.id + '/video'}
-                  download={d.name.replace(/\.mp4$/i, '_无字幕底片.mp4')}
-                >
-                  <Download size={15} /> 无字幕底片
-                </a>
-                <Link soft href={editUrl(d.id, owner)}>
-                  编辑字幕 <ChevronRight size={15} />
-                </Link>
-              </div>
-            ))}
-          </section>
-          <section className="panel">
-            <Heading
-              title={
-                <>
-                  导出记录 <span className="count">{cards.length}</span>
-                </>
-              }
-            >
-              {episode && (
-                <Link href={'#projects/' + owner} text>
-                  <FolderOpen size={16} />
-                  {episode.title}
-                </Link>
-              )}
-            </Heading>
-            {!cards.length && (
-              <Hint>
-                {episode
-                  ? '确认导出后，成片会同步到本期的审片室。'
-                  : '独立成片保存在这里。选择制作项目后导出，成片也会进入审片室。'}
-              </Hint>
-            )}
-            {cards.map((v) => (
-              <Output
-                key={v.key}
-                v={v}
-                episode={findId(s.episodes, v.episodeId)?.title}
-                preview={setPreview}
-              />
-            ))}
-          </section>
+          <History title="字幕草稿" rows={drafts} empty="准备底片后，手写和自动识别的字幕都会保存在这里。"
+            action={<small>共用本机底片 · 修改自动保存</small>}>
+            {d => <Draft key={d.id} draft={d} owner={owner} />}
+          </History>
+          <History title="导出记录" rows={cards}
+            empty={episode ? '确认导出后，成片会同步到本期的审片室。' : '独立成片保存在这里。选择制作项目后导出，成片也会进入审片室。'}
+            action={episode && <Link href={'#projects/' + owner} text><FolderOpen size={16} />{episode.title}</Link>}>
+            {v => <Output key={v.key} v={v} episode={findId(s.episodes, v.episodeId)?.title} preview={setPreview} />}
+          </History>
         </>
       )}
       {preview && (

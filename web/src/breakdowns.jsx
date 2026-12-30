@@ -1,35 +1,14 @@
 import { useTask, useLoad } from './task'
 import { RuntimeTools } from './runtime'
 import { scope, request as send, asJson, fileUpload } from './scope'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
-  ArrowUpRight,
-  AudioLines,
-  Bookmark,
-  Check,
-  Copy,
-  Download,
-  FileAudio,
-  History,
-  Link2,
-  LoaderCircle,
-  PencilLine,
-  Plus,
-  Search,
+  ArrowUpRight, AudioLines, Bookmark, Check, Copy, Download, FileAudio, History, Link2,
+  LoaderCircle, PencilLine, Plus, Search,
 } from 'lucide-react'
 import {
-  Link,
-  SearchBox,
-  textMatch,
-  Action,
-  External,
-  IconButton,
-  Badge,
-  clock,
-  day,
-  Empty,
-  useApp,
-  Fold,
+  Link, SearchBox, textMatch, Action, External, IconButton, Badge, clock, day, Empty,
+  useApp, Fold, usePicker,
 } from './ui'
 import './breakdowns.css?lazy'
 
@@ -65,7 +44,7 @@ function download(record, srt) {
 }
 
 function Intake({ busy, submit }) {
-  const picker = useRef(null)
+  const picker = usePicker('.mp4,.mov,.m4a,.mp3,.wav,.mkv,.webm,.aac,.flac,.ogg', file => submit(fileUpload(file)))
   const [value, setValue] = useState('')
   return (
     <form
@@ -91,20 +70,8 @@ function Intake({ busy, submit }) {
           <AudioLines size={17} />
           提取口播
         </button>
-        <Action disabled={busy} onClick={() => picker.current.click()} icon={FileAudio}>
-          本地音视频
-        </Action>
-        <input
-          type="file"
-          hidden
-          ref={picker}
-          accept=".mp4,.mov,.m4a,.mp3,.wav,.mkv,.webm,.aac,.flac,.ogg"
-          onChange={(e) => {
-            const file = e.target.files[0]
-            e.target.value = ''
-            if (file) submit(fileUpload(file))
-          }}
-        />
+        <Action disabled={busy} onClick={picker.open} icon={FileAudio}>本地音视频</Action>
+        {picker.input}
       </div>
       <p>公开作品或已获授权的本地文件 · 中文语音识别 · 512 MiB / 30 分钟以内 · 无需 API 密钥</p>
     </form>
@@ -146,26 +113,16 @@ function SpeechLine({ cue, index, item, marked, mark, onSave }) {
             onChange={(e) => change(e.target.value)}
           />
           <div className="ref-row">
-            <button className="soft" disabled={saving || !draft.trim()}>
-              保存校对
-            </button>
-            <Action soft disabled={saving} onClick={() => change(null)}>
-              取消
-            </Action>
+            <button className="soft" disabled={saving || !draft.trim()}>保存校对</button>
+            <Action soft disabled={saving} onClick={() => change(null)}>取消</Action>
             {cue.original && (
-              <Action soft onClick={() => change(cue.original)}>
-                填回原文
-              </Action>
+              <Action soft onClick={() => change(cue.original)}>填回原文</Action>
             )}
           </div>
         </form>
       )}
       {draft === null && <IconButton onClick={() => change(cue.text)} label="校对这句话" icon={PencilLine} />}
-      <IconButton
-        aria-pressed={marked}
-        label={marked ? '移除标记' : '标记为拆解证据'}
-        onClick={() => mark(index)}
-      >
+      <IconButton aria-pressed={marked} label={marked ? '移除标记' : '标记为拆解证据'} onClick={() => mark(index)}>
         <Bookmark fill={marked ? 'currentColor' : 'none'} />
       </IconButton>
     </li>
@@ -238,15 +195,16 @@ function Result({ item, onSave }) {
       notify('无法访问剪贴板，可下载 TXT', true)
     }
   }
+  const renderCue = ({ cue, i }) => (
+    <SpeechLine key={i} cue={cue} index={i} item={item} marked={selected.has(i)} mark={mark} onSave={onSave} />
+  )
   return (
     <>
       <section className="panel ref-result">
         <div className="ref-row ref-meta">
           <Badge tone="blue">{platform}</Badge>
           {author && <strong>{author}</strong>}
-          <span>
-            {clock(Math.round(item.sourceDuration || item.duration))} · {segments.length} 段
-          </span>
+          <span>{clock(Math.round(item.sourceDuration || item.duration))} · {segments.length} 段</span>
           {source && (
             <External href={source} className="">
               查看原作
@@ -273,15 +231,9 @@ function Result({ item, onSave }) {
         )}
         <div className="ref-row ref-tools">
           <h3>口播时间轴</h3>
-          <Action soft onClick={copy} icon={Copy}>
-            复制口播
-          </Action>
-          <Action soft onClick={() => download(item, false)} icon={Download}>
-            TXT
-          </Action>
-          <Action soft onClick={() => download(item, true)} icon={Download}>
-            SRT
-          </Action>
+          <Action soft onClick={copy} icon={Copy}>复制口播</Action>
+          <Action soft onClick={() => download(item, false)} icon={Download}>TXT</Action>
+          <Action soft onClick={() => download(item, true)} icon={Download}>SRT</Action>
         </div>
         <div className="ref-row ref-search">
           <label>
@@ -299,17 +251,7 @@ function Result({ item, onSave }) {
           </button>
         </div>
         <ol className="ref-list">
-          {rows.map(({ cue, i }) => (
-            <SpeechLine
-              key={i}
-              cue={cue}
-              index={i}
-              item={item}
-              marked={selected.has(i)}
-              mark={mark}
-              onSave={onSave}
-            />
-          ))}
+          {rows.map(renderCue)}
           {!rows.length && <li>没有匹配的口播，试试其他关键词。</li>}
         </ol>
         <p className="ref-tip">
@@ -321,9 +263,7 @@ function Result({ item, onSave }) {
         <h2>转成 {s.account.name} 选题</h2>
         <div className="ref-angles">
           {Object.keys(directions).map((d) => (
-            <button key={d} aria-pressed={angle === d} onClick={() => choose(d)}>
-              {d}
-            </button>
+            <button key={d} aria-pressed={angle === d} onClick={() => choose(d)}>{d}</button>
           ))}
         </div>
         <textarea
@@ -339,9 +279,7 @@ function Result({ item, onSave }) {
             ? '已标记 ' + picked.length + ' 段，将连同出处和笔记带入草稿。'
             : '点时间轴右侧的书签，把关键句和时间点带入草稿。'}
         </p>
-        <Action primary onClick={propose} icon={Plus}>
-          拟选题
-        </Action>
+        <Action primary onClick={propose} icon={Plus}>拟选题</Action>
       </section>
     </>
   )
@@ -406,6 +344,15 @@ export function Breakdowns({ id }) {
   }
   const busy = pending || !!job?.stage
   const active = item && selected === item.id
+  const renderImport = (row) => (
+    <a key={row.id} href={'#breakdowns/' + row.id} aria-current={selected === row.id ? 'page' : undefined}>
+      <strong>{row.title}</strong>
+      <span>
+        {row.author || row.platform} · {clock(Math.round(row.duration))} · {day(row.created)}{' '}
+        {selected === row.id && <Check size={15} />}
+      </span>
+    </a>
+  )
   return (
     <div className="ref-page">
       {(!s.runtime.model || !s.runtime.recognition) && (
@@ -436,11 +383,7 @@ export function Breakdowns({ id }) {
           />
         ) : (
           <section className="panel ref-result">
-            <Empty
-              text={
-                selected && !error ? '正在读取口播…' : '从一个公开链接或本地文件开始，提取带时间码的口播。'
-              }
-            />
+            <Empty text={ selected && !error ? '正在读取口播…' : '从一个公开链接或本地文件开始，提取带时间码的口播。' } />
           </section>
         )}
         <section className="panel ref-history">
@@ -451,19 +394,7 @@ export function Breakdowns({ id }) {
           {items.length === 0 && (
             <p className="ref-tip">只保存文案、时间轴和来源，处理完成后清理临时音视频。</p>
           )}
-          {items.map((row) => (
-            <a
-              key={row.id}
-              href={'#breakdowns/' + row.id}
-              aria-current={selected === row.id ? 'page' : undefined}
-            >
-              <strong>{row.title}</strong>
-              <span>
-                {row.author || row.platform} · {clock(Math.round(row.duration))} · {day(row.created)}{' '}
-                {selected === row.id && <Check size={15} />}
-              </span>
-            </a>
-          ))}
+          {items.map(renderImport)}
         </section>
       </div>
     </div>

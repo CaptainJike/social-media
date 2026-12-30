@@ -3,7 +3,7 @@ import re
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from configs.general_constants import USER_AGENT_M
-from src.parsers.base_parser import strings_in, TextTitleParser
+from src.parsers.base_parser import strings_in, TextTitleParser, page_value
 
 
 class QianwenParser(TextTitleParser):
@@ -41,14 +41,13 @@ class QianwenParser(TextTitleParser):
                 pass
 
         body = self.fetch_html_content(10) or ""
-        _, marker, tail = body.partition("window.__INITIAL_PROPS__")
-        if not marker:
+        if "window.__INITIAL_PROPS__" not in body:
             for field, name in (("title", "title"), ("cover_url", "image")):
                 if tag := re.search(fr'<meta property="og:{name}" content="([^"]+)"', body):
                     setattr(self, field, tag[1])
             return
         try:
-            raw = json.loads(tail.lstrip(" =").partition("</script>")[0].rstrip().rstrip(";"))
+            raw = page_value(body, "__INITIAL_PROPS__")
             data = raw.get("initialData", {})
             if isinstance(data, str):
                 data = json.loads(unquote(data) if data.startswith("%") else data)

@@ -10,7 +10,6 @@ const packages = {
   captions: ['flask', 'numpy', 'opencv-python-headless', 'pillow'],
   recognition: ['jieba', 'opencc-python-reimplemented', 'faster-whisper', 'numpy'],
   enhancement: ['torch'],
-  douyin: ['playwright'],
 }
 function installParts(parts) {
   const requested = new Set(parts.flatMap((k) => packages[k]))
@@ -78,6 +77,7 @@ function prepare(mode) {
     !existsSync(python) ||
     !existsSync('node_modules/esbuild/bin/esbuild') ||
     !existsSync('node_modules/react/package.json') ||
+    !existsSync('node_modules/playwright-core/index.mjs') ||
     !existsSync('node_modules/saxes/package.json') ||
     stamp(installStamp) !== installKey
   const html = stamp('dist/index.html')
@@ -123,7 +123,7 @@ export async function ready(mode) {
   } catch {
     throw Error('请先安装 FFmpeg（含 FFprobe）并加入 PATH')
   }
-  const finish = ['setup', 'ensure'].includes(mode) && prepare(mode)
+  const finish = (['setup', 'ensure'].includes(mode) || (mode === 'douyin' && !capabilities().douyin)) && prepare(mode)
   if (mode === 'ensure' && !finish) return
   if (!existsSync(python) || !existsSync('dist/index.html'))
     throw Error('请在项目根目录运行 npm run setup')
@@ -155,17 +155,20 @@ export async function ready(mode) {
         ((statfsSync('.').bavail * statfsSync('.').bsize) / 1024 ** 3).toFixed(1) +
         ' GiB',
     )
+  if (['doctor', 'full', 'douyin'].includes(mode)) {
+    const driver = await import('playwright-core').catch(() => null)
+    if (!driver?.chromium) throw Error('浏览器组件不完整，请运行 npm run setup')
+    console.log('抖音上传助手 · 共享浏览器组件正常，另需 Chrome 或 Edge')
+  }
   const checks = {
     captions: 'import cv2, flask, numpy, PIL',
     recognition: 'import jieba, opencc, faster_whisper',
     enhancement: 'import torch',
-    douyin: 'import playwright.sync_api',
   }
   const labels = {
     captions: '视频与字幕',
     recognition: '语音识别',
     enhancement: '固定机位增强',
-    douyin: '抖音上传助手',
   }
   for (const key of Object.keys(packages)) {
     const command = key === 'recognition' ? 'speech' : key

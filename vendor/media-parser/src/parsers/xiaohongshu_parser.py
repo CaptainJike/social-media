@@ -1,6 +1,6 @@
 import re
 import json
-from src.parsers.base_parser import BaseParser
+from src.parsers.base_parser import BaseParser, page_value
 from configs.general_constants import USER_AGENT_PC, USER_AGENT_M
 
 
@@ -30,26 +30,9 @@ class XiaohongshuParser(BaseParser):
                 continue
 
     def _extract_note_from_html(self, html_content):
-        if not html_content:
+        full_data = page_value(html_content, "__INITIAL_STATE__", javascript=True)
+        if not isinstance(full_data, dict):
             return None
-        pattern = re.compile(r'window\.__INITIAL_STATE__\s*=\s*(\{.*?\})</script>', re.DOTALL)
-        match = pattern.search(html_content)
-        if not match:
-            pattern = re.compile(r'window\.__INITIAL_STATE__\s*=\s*(\{.*\})', re.DOTALL)
-            match = pattern.search(html_content)
-        if not match:
-            return None
-
-        json_str = match.group(1)
-        json_str = re.sub(r'\bundefined\b', 'null', json_str)
-        json_str = re.sub(r'new\s+Map\s*\([^)]*\)', '{}', json_str)
-        json_str = re.sub(r'new\s+Set\s*\([^)]*\)', '[]', json_str)
-        json_str = re.sub(r'new\s+Date\s*\([^)]*\)', 'null', json_str)
-        try:
-            full_data = json.loads(json_str)
-        except json.JSONDecodeError:
-            return None
-
         desktop = full_data.get("note", {})
         mobile = full_data.get("noteData", {})
         if first := desktop.get("firstNoteId"):

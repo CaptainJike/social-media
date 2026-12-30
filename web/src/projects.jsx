@@ -1,35 +1,11 @@
+import { VideoThumb } from './collections'
 import { projectStages } from '../../modules/topics/records.mjs'
 import { findId, forEpisode, projectVersions } from './versions.mjs'
 import {
-  Actions,
-  Panel,
-  Link,
-  Section,
-  formValues,
-  Action,
-  External,
-  useApp,
-  projectFor,
-  CanvasLink,
-  Brief,
-  CostLine,
-  Jump,
-  Field,
-  Badge,
-  Modal,
-  Submit,
-  Empty,
-  day,
-  versions,
-  versionLabel,
-  latestExports,
-  deliveryStage,
-  reviewLabel,
-  topicVideo,
-  clock,
-  Fold,
-  Heading,
-  Hint,
+  Actions, Panel, Link, Section, formValues, Action, External, useApp, projectFor,
+  CanvasLink, Brief, CostLine, Jump, Field, Badge, Modal, Submit, Empty, day, versions,
+  versionLabel, latestExports, deliveryStage, reviewLabel, topicVideo, clock, Fold,
+  Heading, Hint, usePicker,
 } from './ui'
 import { useTask, useLoad } from './task'
 import { WorkClock, Markers, ScriptCheck } from './production'
@@ -38,16 +14,8 @@ import { AssetActions, CatalogTools, previewUrl } from './catalog'
 import { scope, api, uploadAsset } from './scope'
 import React, { useState } from 'react'
 import {
-  ExternalLink,
-  ArrowUpRight,
-  Copy,
-  ChevronRight,
-  FileText,
-  Headphones,
-  ImageIcon,
-  Play,
-  Layers3,
-  Captions,
+  ExternalLink, ArrowUpRight, Copy, ChevronRight, FileText, Headphones, ImageIcon, Play,
+  Layers3, Captions,
 } from 'lucide-react'
 function Destinations({ episode }) {
   const { s, refresh, notify } = useApp()
@@ -79,16 +47,12 @@ function Destinations({ episode }) {
       {linked.map((r) => (
         <Actions key={r.path}>
           <span title={r.path}>Concat · {s.connections.find((c) => c.path === r.path)?.name}</span>
-          <Action link disabled={saving} onClick={() => route(r.path, true)}>
-            停止回传
-          </Action>
+          <Action link disabled={saving} onClick={() => route(r.path, true)}>停止回传</Action>
         </Actions>
       ))}
       {available.length > 0 && (
         <Fold title="关联已有 Concat 工程">
-          <Hint>
-            仅选择属于本项目的工程。将接收工程目录中已有及后续导出的 MP4、MOV 和 WebM，跳过素材箱引用的源片。
-          </Hint>
+          <Hint>仅选择属于本项目的工程。将接收工程目录中已有及后续导出的 MP4、MOV 和 WebM，跳过素材箱引用的源片。</Hint>
           <form
             className="actions"
             onSubmit={(ev) => {
@@ -102,17 +66,13 @@ function Destinations({ episode }) {
               required
               options={[['', '选择工程'], ...available.map((c) => [c.path, c.name + ' · ' + c.path])]}
             />
-            <button disabled={saving} type="submit">
-              关联并自动回传
-            </button>
+            <button disabled={saving} type="submit">关联并自动回传</button>
           </form>
         </Fold>
       )}
       {status.pending.includes(episode.id) && <Hint>等待导出完成并核对文件…</Hint>}
       {(status.failed || status.issues.includes(episode.id)) && (
-        <p className="warn">
-          部分回传未完成，请检查工程位置、成片完整性、磁盘空间和 FFprobe。工作台会自动重试。
-        </p>
+        <p className="warn">部分回传未完成，请检查工程位置、成片完整性、磁盘空间和 FFprobe。工作台会自动重试。</p>
       )}
     </>
   )
@@ -128,13 +88,7 @@ function ProjectBrief({ episode }) {
           run({ type: 'brief', episode, body: new FormData(ev.currentTarget).get('body') }, '制作简报已保存')
         }}
       >
-        <Field
-          name="body"
-          label="补充开场、受众、时效或画面证据，保留立项原稿和评分"
-          multi
-          maxLength={3000}
-          value={current?.body}
-        />
+        <Field name="body" label="补充开场、受众、时效或画面证据，保留立项原稿和评分" multi maxLength={3000} value={current?.body} />
         <Submit>保存简报</Submit>
       </form>
     </Fold>
@@ -152,13 +106,9 @@ export function Projects({ id }) {
     return (
       <Panel>
         {id ? (
-          <Empty text="当前账号没有这个项目">
-            <Jump to="projects">返回项目列表</Jump>
-          </Empty>
+          <Empty text="当前账号没有这个项目"><Jump to="projects">返回项目列表</Jump></Empty>
         ) : (
-          <Empty text="尚未选定题目">
-            <Jump to="topics">去选题</Jump>
-          </Empty>
+          <Empty text="尚未选定题目"><Jump to="topics">去选题</Jump></Empty>
         )}
       </Panel>
     )
@@ -181,15 +131,73 @@ export function Projects({ id }) {
       set({ brief })
     }
   }
+  const renderNode = (x) => (
+    <div key={x.id} className="assetrow">
+      <span className="tile">
+        {x.type === 'audio' ? (
+          <Headphones size={18} />
+        ) : x.type === 'image' ? (
+          <ImageIcon size={18} />
+        ) : (
+          <Layers3 size={18} />
+        )}
+      </span>
+      <div className="grow">
+        <strong>{x.label?.replace(/ · 待确认$/, '') || x.type}</strong>
+        <small>
+          {[x.model, x.duration ? x.duration + ' 秒' : '', x.takes ? x.takes + ' 个版本' : '']
+            .filter(Boolean)
+            .join(' · ') || '参考素材'}
+        </small>
+      </div>
+      <Badge tone={x.status === 'completed' ? 'green' : ''}>
+        {x.status === 'completed' ? '已完成' : x.status || '未运行'}
+      </Badge>
+      {x.media && (
+        <External href={x.media}>原件 <ArrowUpRight size={15} /></External>
+      )}
+    </div>
+  )
+  const projectBinding = () => (
+    <div className="info">
+      {!current &&
+        (video
+          ? '已选用「' + video.title + '」，点击「带入选题视频」继续，可随时换片。'
+          : '有脚本或多段素材，进入「脚本与分镜」编排。已有整条 MP4 可直接选「视频增强与字幕」。')}
+      {!current && s.options.codex && ' 如需 Codex 辅助，可复制接续说明到本机会话。'}
+      {e.project && (
+        <Action link onClick={() => run({ type: 'unbind', episode: e.id, project: e.project }, '已解除该项目的画布绑定') }>
+          解除失效画布绑定
+        </Action>
+      )}
+      {!e.project && free.length > 0 && (
+        <form
+          className="actions"
+          onSubmit={(ev) => {
+            ev.preventDefault()
+            run(
+              {
+                type: 'bind',
+                episode: e.id,
+                project: new FormData(ev.currentTarget).get('project'),
+              },
+              '已关联画布',
+            )
+          }}
+        >
+          <Field name="project" label="未关联画布" options={free.map((x) => [x.id, x.name])} />
+          <Submit>关联 OpenTV</Submit>
+        </form>
+      )}
+    </div>
+  )
   return (
     <div className="projectgrid">
       <div className="panel projectlist">
         {s.episodes.map((x) => (
           <a className={e.id === x.id ? 'selected' : ''} key={x.id} href={'#projects/' + x.id}>
             <strong>{x.title}</strong>
-            <small>
-              {day(x.created)} · {deliveryStage(x, latest.get(x.id))}
-            </small>
+            <small>{day(x.created)} · {deliveryStage(x, latest.get(x.id))}</small>
           </a>
         ))}
       </div>
@@ -209,9 +217,7 @@ export function Projects({ id }) {
               {current.result === '通过' ? '查看已定稿成片' : '审看最新版'}
             </Link>
           )}
-          <Link soft href={'#captions/' + e.id}>
-            <Captions size={16} /> {video ? '带入选题视频' : '视频增强与字幕'}
-          </Link>
+          <Link soft href={'#captions/' + e.id}><Captions size={16} /> {video ? '带入选题视频' : '视频增强与字幕'}</Link>
           {s.options.codex && (
             <button onClick={copy}>
               <Copy size={15} />
@@ -221,48 +227,9 @@ export function Projects({ id }) {
           <button onClick={() => set('stage')}>更新进度</button>
         </Actions>
         {(e.progress || (current && e.stage !== '待编排')) && (
-          <div className="info">
-            制作进度 · {e.stage}　{e.progress}
-          </div>
+          <div className="info">制作进度 · {e.stage}　{e.progress}</div>
         )}
-        {!p && (!current || e.project || free.length > 0) && (
-          <div className="info">
-            {!current &&
-              (video
-                ? '已选用「' + video.title + '」，点击「带入选题视频」继续，可随时换片。'
-                : '有脚本或多段素材，进入「脚本与分镜」编排。已有整条 MP4 可直接选「视频增强与字幕」。')}
-            {!current && s.options.codex && ' 如需 Codex 辅助，可复制接续说明到本机会话。'}
-            {e.project && (
-              <Action
-                link
-                onClick={() =>
-                  run({ type: 'unbind', episode: e.id, project: e.project }, '已解除该项目的画布绑定')
-                }
-              >
-                解除失效画布绑定
-              </Action>
-            )}
-            {!e.project && free.length > 0 && (
-              <form
-                className="actions"
-                onSubmit={(ev) => {
-                  ev.preventDefault()
-                  run(
-                    {
-                      type: 'bind',
-                      episode: e.id,
-                      project: new FormData(ev.currentTarget).get('project'),
-                    },
-                    '已关联画布',
-                  )
-                }}
-              >
-                <Field name="project" label="未关联画布" options={free.map((x) => [x.id, x.name])} />
-                <Submit>关联 OpenTV</Submit>
-              </form>
-            )}
-          </div>
-        )}
+        {!p && (!current || e.project || free.length > 0) && projectBinding()}
         {t ? <Brief t={t} /> : <Hint>{s.profile.style || '请在账号设置中填写本账号的创作要求。'}</Hint>}
         <ProjectBrief key={'brief-' + e.id} episode={e.id} />
         {s.production && <WorkClock key={e.id} episode={e} />}
@@ -274,9 +241,7 @@ export function Projects({ id }) {
         {p && (
           <>
             <Section>
-              <h3>
-                画布素材与任务 <span className="count">{p.nodes.length}</span>
-              </h3>
+              <h3>画布素材与任务 <span className="count">{p.nodes.length}</span></h3>
               <Action
                 link
                 onClick={() =>
@@ -289,39 +254,9 @@ export function Projects({ id }) {
                 解除画布绑定
               </Action>
             </Section>
-            {p.nodes.map((x) => (
-              <div key={x.id} className="assetrow">
-                <span className="tile">
-                  {x.type === 'audio' ? (
-                    <Headphones size={18} />
-                  ) : x.type === 'image' ? (
-                    <ImageIcon size={18} />
-                  ) : (
-                    <Layers3 size={18} />
-                  )}
-                </span>
-                <div className="grow">
-                  <strong>{x.label?.replace(/ · 待确认$/, '') || x.type}</strong>
-                  <small>
-                    {[x.model, x.duration ? x.duration + ' 秒' : '', x.takes ? x.takes + ' 个版本' : '']
-                      .filter(Boolean)
-                      .join(' · ') || '参考素材'}
-                  </small>
-                </div>
-                <Badge tone={x.status === 'completed' ? 'green' : ''}>
-                  {x.status === 'completed' ? '已完成' : x.status || '未运行'}
-                </Badge>
-                {x.media && (
-                  <External href={x.media}>
-                    原件 <ArrowUpRight size={15} />
-                  </External>
-                )}
-              </div>
-            ))}
+            {p.nodes.map(renderNode)}
             {p.orders.map((o) => (
-              <Hint key={o.id}>
-                订单 {o.id} · {o.status === 'saved' ? '已保存' : o.status}
-              </Hint>
+              <Hint key={o.id}>订单 {o.id} · {o.status === 'saved' ? '已保存' : o.status}</Hint>
             ))}
           </>
         )}
@@ -331,9 +266,7 @@ export function Projects({ id }) {
           {list.map((v) => (
             <a key={v.key} href={'#review/' + v.key} className="assetrow">
               <Play size={17} />
-              <span className="grow">
-                {versionLabel(v)} · {clock(v.duration)}
-              </span>
+              <span className="grow">{versionLabel(v)} · {clock(v.duration)}</span>
               <Badge>{reviewLabel(v.result)}</Badge>
               <ChevronRight size={16} />
             </a>
@@ -366,19 +299,11 @@ export function Projects({ id }) {
             submit="保存"
           >
             <Field label="当前环节" name="stage" value={e.stage} options={projectStages} />
-            <Field
-              label="做到哪了，下一步要做什么？"
-              name="progress"
-              value={e.progress}
-              multi
-              maxLength={1000}
-            />
+            <Field label="做到哪了，下一步要做什么？" name="progress" value={e.progress} multi maxLength={1000} />
           </Modal>
         )}
         {modal?.brief && (
-          <Modal title="接续说明" close={() => set(null)}>
-            <textarea readOnly rows={7} value={modal.brief} />
-          </Modal>
+          <Modal title="接续说明" close={() => set(null)}><textarea readOnly rows={7} value={modal.brief} /></Modal>
         )}
       </section>
     </div>
@@ -386,12 +311,9 @@ export function Projects({ id }) {
 }
 export function Assets({ id }) {
   const { s, refresh, notify } = useApp()
-  const picker = React.useRef()
+  const picker = usePicker('.mp4,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a', upload)
   const { busy: pending, run: importFile } = useTask({ notify })
-  function upload(event) {
-    const file = event.target.files[0]
-    event.target.value = ''
-    if (!file) return
+  function upload(file) {
     if (file.size > 512 * 1024 ** 2)
       return notify('素材库单个文件上限 512 MiB。较大 MP4 可直接在视频增强与字幕中处理。', true)
     return importFile(async () => {
@@ -426,123 +348,97 @@ export function Assets({ id }) {
     ],
     [s.assets, s.projects],
   )
+  const renderProject = (project, i) => (
+    <div key={i} className="panel assetrow linked-project">
+      <span className="project-mark" aria-hidden="true"><Layers3 size={19} /></span>
+      <div>
+        <strong>{project.name}</strong>
+        <small>
+          {project.unavailable
+            ? '请检查外部工程目录'
+            : project.width +
+              ' × ' +
+              project.height +
+              ' · ' +
+              project.tracks +
+              ' 条轨道 · ' +
+              project.items +
+              ' 个片段 · 只读'}
+        </small>
+      </div>
+    </div>
+  )
+  const renderAsset = (a) => (
+    <button className="panel asset" key={a.id} onClick={() => show(a)}>
+      <span className={'thumb ' + a.id}>
+        {a.type === 'image' ? (
+          <img loading="lazy" src={a.url} alt="" />
+        ) : a.type === 'video' ? (
+          <VideoThumb src={previewUrl(a)} time={0.2} manual={a.format === 'mov'} />
+        ) : a.type === 'audio' ? (
+          <Headphones size={38} />
+        ) : (
+          <FileText size={36} />
+        )}
+        {a.usage === 'overlay' && <b>透明 · MOV</b>}
+      </span>
+      <strong>{a.title}</strong>
+      {a.collections?.length > 0 && <small>{a.collections.join(' · ')}</small>}
+      <small>
+        {[a.categories?.join(' · ') || a.desc, a.format?.toUpperCase()].filter(Boolean).join(' · ')}
+      </small>
+    </button>
+  )
+  const assetViewer = () => (
+    <Modal title={asset.title} close={close}>
+      <div className="viewer">
+        {asset.type === 'image' ? (
+          <img src={asset.url} />
+        ) : asset.type === 'video' ? (
+          <video controls playsInline ref={player} src={previewUrl(asset)} />
+        ) : asset.type === 'audio' ? (
+          <audio controls src={asset.url} />
+        ) : asset.hasMarkers ? (
+          <Fold title="查看时间线原文"><Document key={asset.id} url={asset.url} /></Fold>
+        ) : (
+          <Document item={asset} key={asset.id} url={asset.url} word={asset.format === 'docx' && asset.id} />
+        )}
+      </div>
+      {asset.type === 'video' && (!asset.format || asset.format === 'mp4') && (
+        <Footage key={'check' + asset.id} source={asset} player={player} />
+      )}
+      {asset.hasMarkers && <Markers key={'markers-' + asset.id} asset={asset} />}
+      {asset.related?.length > 0 && (
+        <Fold tool title={<>文内关联素材 · {asset.related.length}</>}>
+          <Actions>
+            {asset.related
+              .map((key) => findId(s.assets, key))
+              .filter(Boolean)
+              .map((a) => (
+                <Action soft key={a.id} onClick={() => show(a)}>{a.title}</Action>
+              ))}
+          </Actions>
+        </Fold>
+      )}
+      <AssetActions key={asset.id} asset={asset} close={close} show={show} />
+      <External href={asset.url}>打开原件 <ExternalLink size={15} /></External>
+    </Modal>
+  )
   return (
     <>
       <Heading title={<>{s.account.name} · 专属素材</>}>
-        <input
-          hidden
-          ref={picker}
-          type="file"
-          accept=".mp4,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a"
-          onChange={upload}
-        />
-        <Action primary disabled={pending} onClick={() => picker.current.click()}>
-          {pending ? '正在导入' : '导入素材'}
-        </Action>
+        {picker.input}
+        <Action primary disabled={pending} onClick={picker.open}>{pending ? '正在导入' : '导入素材'}</Action>
       </Heading>
       {!items.length && <Empty text="这个账号还没有素材。可导入图片、音频或 MP4，单个文件不超过 512 MiB。" />}
-      <CatalogTools items={items}>
-        {(a) => (
-          <button className="panel asset" key={a.id} onClick={() => show(a)}>
-            <span className={'thumb ' + a.id}>
-              {a.type === 'image' ? (
-                <img loading="lazy" src={a.url} alt="" />
-              ) : a.type === 'video' ? (
-                <video
-                  muted
-                  data-thumbnail={a.format === 'mov' ? undefined : ''}
-                  preload={a.format === 'mov' || window.IntersectionObserver ? 'none' : 'metadata'}
-                  playsInline
-                  src={previewUrl(a) + '#t=0.2'}
-                />
-              ) : a.type === 'audio' ? (
-                <Headphones size={38} />
-              ) : (
-                <FileText size={36} />
-              )}
-              {a.usage === 'overlay' && <b>透明 · MOV</b>}
-            </span>
-            <strong>{a.title}</strong>
-            {a.collections?.length > 0 && <small>{a.collections.join(' · ')}</small>}
-            <small>
-              {[a.categories?.join(' · ') || a.desc, a.format?.toUpperCase()].filter(Boolean).join(' · ')}
-            </small>
-          </button>
-        )}
-      </CatalogTools>
+      <CatalogTools items={items}>{renderAsset}</CatalogTools>
       {s.concat?.length > 0 && (
         <>
           <h3>Concat · 已关联的外部工程</h3>
-          {s.concat.map((project, i) => (
-            <div key={i} className="panel assetrow linked-project">
-              <span className="project-mark" aria-hidden="true">
-                <Layers3 size={19} />
-              </span>
-              <div>
-                <strong>{project.name}</strong>
-                <small>
-                  {project.unavailable
-                    ? '请检查外部工程目录'
-                    : project.width +
-                      ' × ' +
-                      project.height +
-                      ' · ' +
-                      project.tracks +
-                      ' 条轨道 · ' +
-                      project.items +
-                      ' 个片段 · 只读'}
-                </small>
-              </div>
-            </div>
-          ))}
+          {s.concat.map(renderProject)}
         </>
       )}
-      {asset && (
-        <Modal title={asset.title} close={close}>
-          <div className="viewer">
-            {asset.type === 'image' ? (
-              <img src={asset.url} />
-            ) : asset.type === 'video' ? (
-              <video controls playsInline ref={player} src={previewUrl(asset)} />
-            ) : asset.type === 'audio' ? (
-              <audio controls src={asset.url} />
-            ) : asset.hasMarkers ? (
-              <Fold title="查看时间线原文">
-                <Document key={asset.id} url={asset.url} />
-              </Fold>
-            ) : (
-              <Document
-                item={asset}
-                key={asset.id}
-                url={asset.url}
-                word={asset.format === 'docx' && asset.id}
-              />
-            )}
-          </div>
-          {asset.type === 'video' && (!asset.format || asset.format === 'mp4') && (
-            <Footage key={'check' + asset.id} source={asset} player={player} />
-          )}
-          {asset.hasMarkers && <Markers key={'markers-' + asset.id} asset={asset} />}
-          {asset.related?.length > 0 && (
-            <Fold tool title={<>文内关联素材 · {asset.related.length}</>}>
-              <Actions>
-                {asset.related
-                  .map((key) => findId(s.assets, key))
-                  .filter(Boolean)
-                  .map((a) => (
-                    <Action soft key={a.id} onClick={() => show(a)}>
-                      {a.title}
-                    </Action>
-                  ))}
-              </Actions>
-            </Fold>
-          )}
-          <AssetActions key={asset.id} asset={asset} close={close} show={show} />
-          <External href={asset.url}>
-            打开原件 <ExternalLink size={15} />
-          </External>
-        </Modal>
-      )}
+      {asset && assetViewer()}
     </>
   )
 }

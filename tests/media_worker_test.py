@@ -65,6 +65,15 @@ class MediaWorkerTest(unittest.TestCase):
         self.assertEqual(parser.video_list, [CDN])
         self.assertEqual(NeteaseMusicParser._extract_nested_video_urls(data), [CDN])
 
+    def test_assigned_data(self):
+        from src.parsers.base_parser import page_value
+
+        script = 'window.state = {"title":"undefined }", "more":new Map(), "a":undefined}; extra()'
+        self.assertIsNone(page_value(script, "state"))
+        self.assertEqual(page_value(script, "state", javascript=True), {"title": "undefined }", "more": {}, "a": None})
+        self.assertIsNone(page_value("window.state = run()", "state"))
+        self.assertEqual(page_value('window.Vise.initState={"x":[1]};window.y={}', "Vise.initState"), {"x": [1]})
+
     def test_multipart(self):
         from src.parsers.bilibili_parser import BilibiliParser
 

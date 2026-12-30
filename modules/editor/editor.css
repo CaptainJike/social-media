@@ -1,4 +1,4 @@
-:root {
+:host {
   color-scheme: dark;
   --bg: #0d1016;
   --panel: #151921;
@@ -7,11 +7,6 @@
   --muted: #9aa7bb;
   --a: #74e6f8;
   --ice: #132e3b;
-}
-* {
-  box-sizing: border-box;
-}
-body {
   display: block;
   min-height: 100dvh;
   margin: 0;
@@ -22,6 +17,9 @@ body {
     BlinkMacSystemFont,
     'PingFang SC',
     sans-serif;
+}
+* {
+  box-sizing: border-box;
 }
 main,
 header,

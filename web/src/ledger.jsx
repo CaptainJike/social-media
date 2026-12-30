@@ -2,28 +2,8 @@ import { Batch, Imported } from './collections'
 import { feeStates, metricFields, addGroup } from '../../modules/topics/records.mjs'
 import { forEpisode, findId, versionIndex } from './versions.mjs'
 import {
-  Panel,
-  Link,
-  Pair,
-  Section,
-  Actions,
-  DateField,
-  formValues,
-  Select,
-  Action,
-  External,
-  versions,
-  useApp,
-  Badge,
-  day,
-  money,
-  totals,
-  Field,
-  Empty,
-  Submit,
-  Modal,
-  Fold,
-  Hint,
+  Panel, Link, Pair, Section, Actions, DateField, formValues, Select, Action, External,
+  versions, useApp, Badge, day, money, totals, Field, Empty, Submit, Modal, Fold, Hint,
 } from './ui'
 import { Windows, watchState } from './publish'
 import { duration } from '../../modules/analytics/duration.mjs'
@@ -68,9 +48,7 @@ function PossibleDuplicates({ rows }) {
   return (
     <Fold tool title={<>相同指标的不同链接 · {matches.length} 组待核对</>}>
       {matches.map((items) => (
-        <p key={items[0].id}>
-          {items[0].window} · {items[0].plays} 播放 · {items.map((x) => x.url).join(' / ')}
-        </p>
+        <p key={items[0].id}>{items[0].window} · {items[0].plays} 播放 · {items.map((x) => x.url).join(' / ')}</p>
       ))}
     </Fold>
   )
@@ -178,6 +156,107 @@ export function Ledger({ id, detail, report = false }) {
     }
     if (await run({ type, id: copy ? undefined : modal.id, ...fields }, '已保存到本机')) close()
   }
+  const renderEntry = (x) => (
+    <tr key={x.id}>
+      <td>
+        <strong>{findId(s.episodes, x.episode)?.title}</strong>
+        {report ? (
+          <External href={x.url}>
+            {x.platform} {x.window}
+            <ArrowUpRight size={14} />
+          </External>
+        ) : (
+          <>
+            <small>{x.title}</small>
+            <small>{x.task}</small>
+          </>
+        )}
+      </td>
+      {columns.map(([label, render]) => (
+        <td key={label} data-title={report ? label : undefined}>{render(x) ?? '—'}</td>
+      ))}
+      <td>
+        {!report && x.status === '已结算' ? (
+          '已核实'
+        ) : (
+          <Action link onClick={() => update(x)}>{report ? '更新' : '对账'}</Action>
+        )}
+      </td>
+    </tr>
+  )
+  const entries = () => (
+    <table>
+      <thead>
+        <tr>
+          <th>{report ? '作品 / 窗口' : '项目与任务'}</th>
+          {columns.map(([label]) => (
+            <th key={label}>{label}</th>
+          ))}
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody>{rows.map(renderEntry)}</tbody>
+    </table>
+  )
+  const entryForm = () => (
+    <Modal
+      title={
+        report
+          ? '记录' + (modal.platform || s.profile.platform || '作品') + '表现'
+          : modal.id
+            ? '核对实际账单'
+            : '登记费用'
+      }
+      close={close}
+      onSubmit={submit}
+    >
+      {modal.watch && (
+        <>
+          <p>{findId(s.episodes, modal.episode)?.title} · {modal.platform} · {modal.window}</p>
+          <small>发布于 {new Date(modal.published).toLocaleString()} · {modal.url}</small>
+          {modal.association && <Hint>已有同链接同窗口的观察。请核对数据和采集时间，保存后关联。</Hint>}
+          <DateField name="captured" required label="实际采集时间（本地）" value={modal.captured} />
+          <small>
+            已结束的计时可带入新观察，请核实工时。
+            {modal.short ? '本片不足 5 秒，五秒留存不适用。' : ''}
+          </small>
+        </>
+      )}
+      {!modal.watch && (report || !modal.id) && (
+        <Field
+          name="episode"
+          disabled={!!modal.id}
+          label="制作项目"
+          options={s.episodes}
+          value={modal.episode || e?.id}
+        />
+      )}
+      {report ? (
+        <ObservationFields modal={modal} />
+      ) : modal.id ? (
+        <>
+          <p>{modal.title} · 预估 {money(modal.estimate, s.options.currency)}</p>
+          <Amount name="actual" label="账单实付" />
+        </>
+      ) : (
+        <>
+          <Field name="title" label="费用说明" required placeholder="模型、时长、规格或返工原因" />
+          <Field name="task" label="任务编号（如有）" />
+          <Pair>
+            <Amount name="estimate" label="预估" />
+            <Field name="status" label="状态" options={feeStates} value={status} onValue={change} />
+          </Pair>
+          {status === '已结算' && <Amount name="actual" label="账单实付" />}
+        </>
+      )}
+      <footer>
+        {report && modal.id && !modal.watch && (
+          <button type="submit" value="copy" disabled={busy}>另存观察</button>
+        )}
+        <Submit />
+      </footer>
+    </Modal>
+  )
   return (
     <>
       <div className="section toolbar">
@@ -234,57 +313,9 @@ export function Ledger({ id, detail, report = false }) {
       {report && <PossibleDuplicates rows={rows} />}
       <div className={report ? 'panel table metrics-list' : 'panel table'}>
         {rows.length ? (
-          <table>
-            <thead>
-              <tr>
-                <th>{report ? '作品 / 窗口' : '项目与任务'}</th>
-                {columns.map(([label]) => (
-                  <th key={label}>{label}</th>
-                ))}
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((x) => (
-                <tr key={x.id}>
-                  <td>
-                    <strong>{findId(s.episodes, x.episode)?.title}</strong>
-                    {report ? (
-                      <External href={x.url}>
-                        {x.platform} {x.window}
-                        <ArrowUpRight size={14} />
-                      </External>
-                    ) : (
-                      <>
-                        <small>{x.title}</small>
-                        <small>{x.task}</small>
-                      </>
-                    )}
-                  </td>
-                  {columns.map(([label, render]) => (
-                    <td key={label} data-title={report ? label : undefined}>
-                      {render(x) ?? '—'}
-                    </td>
-                  ))}
-                  <td>
-                    {!report && x.status === '已结算' ? (
-                      '已核实'
-                    ) : (
-                      <Action link onClick={() => update(x)}>
-                        {report ? '更新' : '对账'}
-                      </Action>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          entries()
         ) : (
-          <Empty
-            text={
-              report ? '暂无项目复盘。可按 ' + s.options.windows.join('、') + ' 记录数据。' : '暂无费用记录'
-            }
-          />
+          <Empty text={ report ? '暂无项目复盘。可按 ' + s.options.windows.join('、') + ' 记录数据。' : '暂无费用记录' } />
         )}
       </div>
       <Hint>
@@ -292,89 +323,44 @@ export function Ledger({ id, detail, report = false }) {
           ? '按作品链接和观察窗口保存。账号净增按期末减期初计算，不能跨作品相加。缺失数据留空。'
           : '台账只记录费用，不会扣款。订单不明先查原单，每次付费生成及返工都需单独确认。'}
       </Hint>
-      {modal && (
-        <Modal
-          title={
-            report
-              ? '记录' + (modal.platform || s.profile.platform || '作品') + '表现'
-              : modal.id
-                ? '核对实际账单'
-                : '登记费用'
-          }
-          close={close}
-          onSubmit={submit}
-        >
-          {modal.watch && (
-            <>
-              <p>
-                {findId(s.episodes, modal.episode)?.title} · {modal.platform} · {modal.window}
-              </p>
-              <small>
-                发布于 {new Date(modal.published).toLocaleString()} · {modal.url}
-              </small>
-              {modal.association && <Hint>已有同链接同窗口的观察。请核对数据和采集时间，保存后关联。</Hint>}
-              <DateField name="captured" required label="实际采集时间（本地）" value={modal.captured} />
-              <small>
-                已结束的计时可带入新观察，请核实工时。
-                {modal.short ? '本片不足 5 秒，五秒留存不适用。' : ''}
-              </small>
-            </>
-          )}
-          {!modal.watch && (report || !modal.id) && (
-            <Field
-              name="episode"
-              disabled={!!modal.id}
-              label="制作项目"
-              options={s.episodes}
-              value={modal.episode || e?.id}
-            />
-          )}
-          {report ? (
-            <ObservationFields modal={modal} />
-          ) : modal.id ? (
-            <>
-              <p>
-                {modal.title} · 预估 {money(modal.estimate, s.options.currency)}
-              </p>
-              <Amount name="actual" label="账单实付" />
-            </>
-          ) : (
-            <>
-              <Field name="title" label="费用说明" required placeholder="模型、时长、规格或返工原因" />
-              <Field name="task" label="任务编号（如有）" />
-              <Pair>
-                <Amount name="estimate" label="预估" />
-                <Field name="status" label="状态" options={feeStates} value={status} onValue={change} />
-              </Pair>
-              {status === '已结算' && <Amount name="actual" label="账单实付" />}
-            </>
-          )}
-          <footer>
-            {report && modal.id && !modal.watch && (
-              <button type="submit" value="copy" disabled={busy}>
-                另存观察
-              </button>
-            )}
-            <Submit />
-          </footer>
-        </Modal>
-      )}
+      {modal && entryForm()}
     </>
   )
 }
 
 function ObservationFields({ modal }) {
   const { s } = useApp()
+  const renderMetric = ([name, label, unit]) =>
+    name === 'retention' && modal.short && modal.retention == null ? null : (
+      <Field
+        key={name}
+        name={name}
+        label={unit ? label + '（' + unit + '）' : label}
+        type="number"
+        min="0"
+        step={unit ? 0.01 : 1}
+        max={unit === '%' ? 100 : undefined}
+        value={modal[name]}
+      />
+    )
+  const renderRange = (key, i) => (
+    <Pair key={key}>
+      <Field
+        name={key + 'Total'}
+        type="number"
+        min="0"
+        step="1"
+        label={(i ? '期末' : '期初') + '粉丝数'}
+        value={modal[key + 'Total']}
+      />
+      <DateField name={key + 'At'} label={(i ? '期末' : '期初') + '采集时间'} value={modal[key + 'At']} />
+    </Pair>
+  )
   return (
     <>
       {!modal.watch && (
         <>
-          <Field
-            name="platform"
-            maxLength={60}
-            label="发布平台"
-            value={modal.platform || s.profile.platform}
-          />
+          <Field name="platform" maxLength={60} label="发布平台" value={modal.platform || s.profile.platform} />
           <Field name="url" type="url" required label="已发布作品链接" value={modal.url} />
           <Field
             name="window"
@@ -384,41 +370,10 @@ function ObservationFields({ modal }) {
           />
         </>
       )}
-      <Pair>
-        {metricFields.map(([name, label, unit]) =>
-          name === 'retention' && modal.short && modal.retention == null ? null : (
-            <Field
-              key={name}
-              name={name}
-              label={unit ? label + '（' + unit + '）' : label}
-              type="number"
-              min="0"
-              step={unit ? 0.01 : 1}
-              max={unit === '%' ? 100 : undefined}
-              value={modal[name]}
-            />
-          ),
-        )}
-      </Pair>
+      <Pair>{metricFields.map(renderMetric)}</Pair>
       <Fold title="账号粉丝总数" open={modal.startTotal != null || modal.endTotal != null}>
         <Hint>可选。填写真实采集时间，不知道的数值留空。</Hint>
-        {['start', 'end'].map((key, i) => (
-          <Pair key={key}>
-            <Field
-              name={key + 'Total'}
-              type="number"
-              min="0"
-              step="1"
-              label={(i ? '期末' : '期初') + '粉丝数'}
-              value={modal[key + 'Total']}
-            />
-            <DateField
-              name={key + 'At'}
-              label={(i ? '期末' : '期初') + '采集时间'}
-              value={modal[key + 'At']}
-            />
-          </Pair>
-        ))}
+        {['start', 'end'].map(renderRange)}
       </Fold>
     </>
   )
@@ -427,6 +382,42 @@ function ObservationFields({ modal }) {
 function CalibrationPanel() {
   const { s } = useApp()
   const report = React.useMemo(() => buildCalibration(s), [s.topics, s.episodes, s.topicScores, s.metrics])
+  const renderWindow = (w) => (
+    <div className="calibration-window" key={w.window}>
+      <div className="screening-head">
+        <strong>窗口 {w.window}</strong>
+        <Badge tone={w.sufficient ? 'green' : 'amber'}>
+          {w.sampleCount} 条作品 · {w.sufficient ? '有指标达标' : '样本不足'}
+        </Badge>
+      </div>
+      <small>
+        有效样本 · 播放 {w.validCounts.plays} · 完播 {w.validCounts.finish} · 千播涨粉{' '}
+        {w.validCounts.per1k}
+      </small>
+      <div className="score-dims">
+        {[
+          ['S/A 高分', w.highTier],
+          ['B/C/D', w.restTier],
+        ].map(([label, t]) => (
+          <span key={label}>
+            {label}（{t.count} 条）均播 <b>{t.avgPlays ?? '—'}</b> · 完播{' '}
+            <b>{t.avgFinish != null ? t.avgFinish + '%' : '—'}</b> · 千播涨粉{' '}
+            <b>{t.avgPer1k ?? '—'}</b>
+          </span>
+        ))}
+      </div>
+      {w.highPlayLowFollow.length > 0 && (
+        <small>高播放低涨粉：{w.highPlayLowFollow.map((x) => x.title).join('、')}</small>
+      )}
+      {w.sufficient && w.correlations.length > 0 && (
+        <div className="corr-grid">
+          {w.correlations.map((c) => (
+            <span key={c.key}>{c.label}：播放 {c.plays ?? '—'} / 完播 {c.finish ?? '—'} / 涨粉 {c.per1k ?? '—'}</span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
   return (
     <Fold
       tool
@@ -442,50 +433,9 @@ function CalibrationPanel() {
         个有效样本才能计算相关性。
       </Hint>
       {!report.windows.length ? (
-        <small>
-          暂无可回测数据。先为候选选题保存 V2 评分，并在作品发布后按相同观察窗口记录播放与新增关注。
-        </small>
+        <small>暂无可回测数据。先为候选选题保存 V2 评分，并在作品发布后按相同观察窗口记录播放与新增关注。</small>
       ) : (
-        <div className="calibration-list">
-          {report.windows.map((w) => (
-            <div className="calibration-window" key={w.window}>
-              <div className="screening-head">
-                <strong>窗口 {w.window}</strong>
-                <Badge tone={w.sufficient ? 'green' : 'amber'}>
-                  {w.sampleCount} 条作品 · {w.sufficient ? '有指标达标' : '样本不足'}
-                </Badge>
-              </div>
-              <small>
-                有效样本 · 播放 {w.validCounts.plays} · 完播 {w.validCounts.finish} · 千播涨粉{' '}
-                {w.validCounts.per1k}
-              </small>
-              <div className="score-dims">
-                {[
-                  ['S/A 高分', w.highTier],
-                  ['B/C/D', w.restTier],
-                ].map(([label, t]) => (
-                  <span key={label}>
-                    {label}（{t.count} 条）均播 <b>{t.avgPlays ?? '—'}</b> · 完播{' '}
-                    <b>{t.avgFinish != null ? t.avgFinish + '%' : '—'}</b> · 千播涨粉{' '}
-                    <b>{t.avgPer1k ?? '—'}</b>
-                  </span>
-                ))}
-              </div>
-              {w.highPlayLowFollow.length > 0 && (
-                <small>高播放低涨粉：{w.highPlayLowFollow.map((x) => x.title).join('、')}</small>
-              )}
-              {w.sufficient && w.correlations.length > 0 && (
-                <div className="corr-grid">
-                  {w.correlations.map((c) => (
-                    <span key={c.key}>
-                      {c.label}：播放 {c.plays ?? '—'} / 完播 {c.finish ?? '—'} / 涨粉 {c.per1k ?? '—'}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
+        <div className="calibration-list">{report.windows.map(renderWindow)}</div>
       )}
     </Fold>
   )

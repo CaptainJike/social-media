@@ -1,3 +1,4 @@
+import { cueIndex } from '../modules/editor/frame.mjs'
 import test from 'node:test'
 import { deepEqual, equal, notEqual } from 'node:assert/strict'
 import {
@@ -82,4 +83,13 @@ test('素材和项目记录以各账号的列表为界，同名同 ID 互不覆�
   deepEqual(forEpisode(b, 'y'), [])
   equal(findId([...b, photo], 'a'), clip)
   equal(findId(a, 'a'), photo)
+})
+
+test('playback keeps file order through gaps, nested cues and exact boundaries', () => {
+  const cues = [[1, 5], [2, 3], [2, 6], [7, 8], [8, 9]].map(([start, end]) => ({ start, end }))
+  for (const list of [[], cues, [...cues].reverse()]) {
+    const at = cueIndex(list)
+    for (let t = 0; t <= 10; t += 0.25)
+      equal(at(t), list.findIndex(c => c.start <= t && t < c.end))
+  }
 })

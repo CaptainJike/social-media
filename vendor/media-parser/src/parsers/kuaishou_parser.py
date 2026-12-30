@@ -26,18 +26,19 @@ class KuaishouParser(BaseParser):
 
         self.client = self.structured_data.get("defaultClient", {}) if self.page_type == "VIDEO" else {}
 
-    @staticmethod
-    def _is_blocked_payload(html_content):
-        if not html_content:
+    def _blocked(self, text):
+        if not text or not text.lstrip().startswith("{"):
             return False
         try:
-            payload = json.loads(html_content)
-            result = payload.get("result") or payload.get("data", {}).get("result")
-            if result in (2, 400002) or payload.get("bizName") == "ANTICRAWL_DEFAULT":
-                return True
-        except (TypeError, json.JSONDecodeError):
+            payload = json.loads(text)
+        except ValueError:
             return False
-        return False
+        result = payload.get("result") or (payload.get("data") or {}).get("result")
+        if result not in (2, 400002) and payload.get("bizName") != "ANTICRAWL_DEFAULT":
+            return False
+        self.cookie_required = True
+        report_cookie_required()
+        return True
 
     def _candidate_urls(self):
         candidates = [self.real_url]
@@ -47,15 +48,6 @@ class KuaishouParser(BaseParser):
             candidates.append(f"https://www.kuaishou.com/short-video/{self.video_id}")
 
         return self._unique(candidates)
-
-    def _build_mobile_headers(self):
-        return self.html_headers(random.choice(USER_AGENT_M), "https://v.m.chenzhongtech.com/")
-
-    def _fetch_html_with_headers(self, url, headers):
-        try:
-            return self.get(url, headers=headers, timeout=5).text
-        except Exception:
-            return None
 
     def _is_valid_video_state(self, page_type, structured_data):
         if not structured_data:
@@ -75,12 +67,12 @@ class KuaishouParser(BaseParser):
 
     def _try_parse_candidate(self, candidate_url, headers):
         self.real_url = candidate_url
-        self.html_content = self._fetch_html_with_headers(candidate_url, headers)
-        if self._is_blocked_payload(self.html_content):
-            self.cookie_required = True
-            report_cookie_required()
+        try:
+            self.html_content = self.get(candidate_url, headers=headers, timeout=5).text
+        except Exception:
             return False
-
+        if self._blocked(self.html_content):
+            return False
         page_type, structured_data = self._identify_and_parse_data()
         if page_type == "UNKNOWN" or not self._is_valid_video_state(page_type, structured_data):
             return False
@@ -92,76 +84,39 @@ class KuaishouParser(BaseParser):
     def _try_graphql_api(self, video_id):
         if not video_id:
             return False
-        graphql_url = "https://www.kuaishou.com/graphql"
-        headers = dict(self.headers)
-        headers["Referer"] = f"https://www.kuaishou.com/short-video/{video_id}"
         payload = {
             "operationName": "visionVideoDetail",
             "variables": {"photoId": video_id, "page": "detail"},
             "query": """query visionVideoDetail($photoId: String, $type: String, $page: String, $webPageArea: String) {
-  visionVideoDetail(photoId: $photoId, type: $type, page: $page, webPageArea: $webPageArea) {
-    status
-    type
-    author {
-      id
-      name
-      headerUrl
-    }
-    photo {
-      id
-      caption
-      coverUrl
-      photoUrl
-      mainMvUrls {
-        url
-      }
-      manifest {
-        adaptationSet {
-          representation {
-            url
-            backupUrl
-          }
+              visionVideoDetail(photoId: $photoId, type: $type, page: $page, webPageArea: $webPageArea) {
+                status type author { id name headerUrl }
+                photo {
+                  id caption coverUrl photoUrl mainMvUrls { url }
+                  manifest { adaptationSet { representation { url backupUrl } } }
+                  atlas { cdn cdnList list }
+                }
+              }
+            }""",
         }
-      }
-      atlas {
-        cdn
-        cdnList
-        list
-      }
-    }
-  }
-}"""
-        }
+        headers = dict(self.headers, Referer=f"https://www.kuaishou.com/short-video/{video_id}")
         try:
-            resp = self.session.post(graphql_url, json=payload, headers=headers, timeout=5)
-            if resp.status_code == 200:
-                if self._is_blocked_payload(resp.text):
-                    self.cookie_required = True
-                    report_cookie_required()
-                    return False
-                data = resp.json()
-                detail = data.get("data", {}).get("visionVideoDetail")
+            resp = self.session.post("https://www.kuaishou.com/graphql", json=payload, headers=headers, timeout=5)
+            if resp.status_code == 200 and not self._blocked(resp.text):
+                detail = resp.json().get("data", {}).get("visionVideoDetail")
                 if isinstance(detail, dict) and detail.get("photo"):
-                    self.page_type = "GRAPHQL"
-                    self.structured_data = detail
+                    self.page_type, self.structured_data = "GRAPHQL", detail
                     return True
         except Exception:
             pass
         return False
 
     def _load_page_with_fallbacks(self):
-        for candidate_url in self._candidate_urls():
-            # 快手移动端页面优先返回完整的 INIT_STATE；桌面端页面仅作为兼容兜底。
-            if self._try_parse_candidate(candidate_url, self._build_mobile_headers()):
+        for url in self._candidate_urls():
+            mobile = self.html_headers(random.choice(USER_AGENT_M), "https://v.m.chenzhongtech.com/")
+            if self._try_parse_candidate(url, mobile) or self._try_parse_candidate(url, self.headers):
                 return
-            if self._try_parse_candidate(candidate_url, self.headers):
-                return
-
-        if self.video_id and self._try_graphql_api(self.video_id):
-            return
-
-        self.page_type = "UNKNOWN"
-        self.structured_data = {}
+        if self.video_id:
+            self._try_graphql_api(self.video_id)
 
     def _find_nested_dict(self, data, required_keys):
         """在快手扁平状态里查找同时具备指定字段的节点。"""
@@ -244,15 +199,10 @@ class KuaishouParser(BaseParser):
         path = self._normalize_url(path)
         if not path:
             return None
-        if path.startswith("http://") or path.startswith("https://"):
+        if path.startswith(("http://", "https://")) or not cdn:
             return path
-        if path.startswith("//"):
-            return f"https:{path}"
-        if not cdn:
-            return path
-
         cdn = self._normalize_url(cdn).rstrip("/")
-        if not cdn.startswith("http://") and not cdn.startswith("https://"):
+        if not cdn.startswith(("http://", "https://")):
             cdn = f"https://{cdn}"
         return f"{cdn}/{path.lstrip('/')}"
 

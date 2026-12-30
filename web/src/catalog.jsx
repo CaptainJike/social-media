@@ -60,16 +60,8 @@ export function CatalogTools({ items, children }) {
             options={collections}
           />
         )}
-        <Select
-          aria-label="筛选素材分类"
-          value={category}
-          onValue={pick}
-          empty="全部分类"
-          options={options}
-        />
-        <small>
-          {filtered.length} / {items.length} 项
-        </small>
+        <Select aria-label="筛选素材分类" value={category} onValue={pick} empty="全部分类" options={options} />
+        <small>{filtered.length} / {items.length} 项</small>
         {(query || category || collection) && (
           <button
             onClick={() => {
@@ -100,6 +92,18 @@ export function AssetActions({ asset: a, close, show }) {
   const face = a.parts || []
   const render = () => run('overlay', { target, asset: a.id })
   const indexed = !!findId(s.assets, a.id)
+  const renderPart = (p) => {
+    const full = p.full === a.id
+    const other = findId(s.assets, full ? p.layer : p.full)
+    return (
+      <div key={p.kind + p.number} className="catalog-pair">
+        <span>{[p.kind, p.label, p.use_case].filter(Boolean).join(' · ')}</span>
+        {other && (
+          <Action link onClick={() => show(other)}>查看{full ? '透明层' : '完整图'}</Action>
+        )}
+      </div>
+    )
+  }
   return (
     <div className="asset-actions">
       <Hint>
@@ -112,20 +116,7 @@ export function AssetActions({ asset: a, close, show }) {
           .filter(Boolean)
           .join(' · ')}
       </Hint>
-      {face.map((p) => {
-        const full = p.full === a.id
-        const other = findId(s.assets, full ? p.layer : p.full)
-        return (
-          <div key={p.kind + p.number} className="catalog-pair">
-            <span>{[p.kind, p.label, p.use_case].filter(Boolean).join(' · ')}</span>
-            {other && (
-              <Action link onClick={() => show(other)}>
-                查看{full ? '透明层' : '完整图'}
-              </Action>
-            )}
-          </div>
-        )
-      })}
+      {face.map(renderPart)}
       <Actions>
         {indexed && (
           <Action
@@ -168,9 +159,7 @@ export function AssetActions({ asset: a, close, show }) {
               empty="选择本账号的视频"
               options={sources}
             />
-            <Action primary disabled={busy || !target} onClick={render}>
-              {busy ? '正在合成…' : '合成预览'}
-            </Action>
+            <Action primary disabled={busy || !target} onClick={render}>{busy ? '正在合成…' : '合成预览'}</Action>
           </div>
           <Alert>{error}</Alert>
           <VideoResult url={url} />

@@ -38,29 +38,30 @@ export function AccountPicker({ page, items, close }) {
       notify('当前账号的创作设置已保存')
     })
   }
+  const renderAccount = (a) => (
+    <a
+      key={a.id}
+      href={'/w/' + a.id + '/' + (page === 'home' ? '' : '#' + page)}
+      onClick={(ev) => {
+        const dirty = [
+          ...document.querySelectorAll(
+            'main form textarea,main form input:not([type=hidden]):not([type=file])',
+          ),
+        ].some((x) => x.value !== x.defaultValue)
+        if (dirty && !window.confirm('页面上有未保存的输入。切换会离开此页，是否继续？'))
+          ev.preventDefault()
+      }}
+      aria-current={a.id === s.account.id ? 'page' : undefined}
+    >
+      <UserRound size={17} />
+      {a.name}
+      {a.id === s.account.id && <Check size={16} />}
+    </a>
+  )
   return (
     <Modal title="切换或管理账号" close={close}>
       <div className="account-options">
-        {items.map((a) => (
-          <a
-            key={a.id}
-            href={'/w/' + a.id + '/' + (page === 'home' ? '' : '#' + page)}
-            onClick={(ev) => {
-              const dirty = [
-                ...document.querySelectorAll(
-                  'main form textarea,main form input:not([type=hidden]):not([type=file])',
-                ),
-              ].some((x) => x.value !== x.defaultValue)
-              if (dirty && !window.confirm('页面上有未保存的输入。切换会离开此页，是否继续？'))
-                ev.preventDefault()
-            }}
-            aria-current={a.id === s.account.id ? 'page' : undefined}
-          >
-            <UserRound size={17} />
-            {a.name}
-            {a.id === s.account.id && <Check size={16} />}
-          </a>
-        ))}
+        {items.map(renderAccount)}
         <Action
           soft
           onClick={() => {
@@ -79,21 +80,12 @@ export function AccountPicker({ page, items, close }) {
         </Action>
       </div>
       {!create && (
-        <Tabs
-          className="tabs account-tabs"
-          options={['账号资料', '创作规则', '集成管理']}
-          value={tab}
-          change={selectTab}
-        />
+        <Tabs className="tabs account-tabs" options={['账号资料', '创作规则', '集成管理']} value={tab} change={selectTab} />
       )}
       {!create && (
         <>
-          <div hidden={tab !== '创作规则'}>
-            <Preferences />
-          </div>
-          <div hidden={tab !== '集成管理'}>
-            <Integrations />
-          </div>
+          <div hidden={tab !== '创作规则'}><Preferences /></div>
+          <div hidden={tab !== '集成管理'}><Integrations /></div>
         </>
       )}
       <form hidden={!create && tab !== '账号资料'} key={String(create)} onSubmit={submit}>
@@ -140,9 +132,7 @@ export function AccountPicker({ page, items, close }) {
         <Alert>{issue}</Alert>
         <footer>
           <Action onClick={close}>取消</Action>
-          <button disabled={busy} className="primary">
-            {create ? '创建并切换' : '保存账号设置'}
-          </button>
+          <button disabled={busy} className="primary">{create ? '创建并切换' : '保存账号设置'}</button>
         </footer>
       </form>
     </Modal>

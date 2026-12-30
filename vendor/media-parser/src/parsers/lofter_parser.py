@@ -1,8 +1,7 @@
-import json
 import re
 from utils.page import document, attr, meta
 from configs.general_constants import USER_AGENT_M
-from src.parsers.base_parser import TextTitleParser
+from src.parsers.base_parser import TextTitleParser, page_value
 
 
 class LofterParser(TextTitleParser):
@@ -22,7 +21,7 @@ class LofterParser(TextTitleParser):
             return
 
         try:
-            parsed_data = self._extract_initialize_data(html)
+            parsed_data = page_value(html, "__initialize_data__")
             if parsed_data:
                 self._parse_from_init_data(parsed_data)
             else:
@@ -33,82 +32,36 @@ class LofterParser(TextTitleParser):
         if self.title:
             self.title = re.sub(r'<[^>]+>', '', self.title).strip()
 
-    def _extract_initialize_data(self, html):
-        """从页面提取 window.__initialize_data__ JSON 对象"""
-        idx = html.find("window.__initialize_data__")
-        if idx != -1:
-            start = html.find("{", idx)
-            end = html.find("</script>", start)
-            if start != -1 and end != -1:
-                json_str = html[start:end].rstrip(";").strip()
-                try:
-                    return json.loads(json_str)
-                except json.JSONDecodeError:
-                    pass
-
-        match = re.search(r'window\.__initialize_data__\s*=\s*(\{.*?\})\s*(?:;|</script>)', html, re.DOTALL)
-        if match:
-            try:
-                return json.loads(match.group(1))
-            except json.JSONDecodeError:
-                pass
-        return None
-
     def _parse_from_init_data(self, data):
-        # 1. 兼容问答/标签讨论详情 (answerDetailData)
-        if "answerDetailData" in data:
-            ans = data.get("answerDetailData", {}) or {}
-            blog_info = ans.get("blogInfo", {}) or {}
-            self.author = blog_info.get("blogNickName") or blog_info.get("blogName")
-            self.title = ans.get("barrage") or ans.get("answer") or ""
-            for img in ans.get("images", []):
-                if isinstance(img, dict):
-                    img_url = img.get("orign") or img.get("raw")
-                    if img_url:
-                        self.image_list.append(img_url)
+        def images(items, primary, alternate):
+            self.image_list.extend(url for item in items if isinstance(item, dict)
+                                   and (url := item.get(primary) or item.get(alternate)))
+
+        answer = "answerDetailData" in data
+        bundle = (data.get("answerDetailData") if answer else data.get("postData", {}).get("data")) or {}
+        blog = bundle.get("blogInfo") or {}
+        self.author = blog.get("blogNickName") or blog.get("blogName")
+        if answer:
+            self.title = bundle.get("barrage") or bundle.get("answer") or ""
+            images(bundle.get("images") or [], "orign", "raw")
             return
 
-        # 2. 标准博客文章详情 (postData)
-        post_bundle = data.get("postData", {}).get("data", {})
-        blog_info = post_bundle.get("blogInfo", {}) or {}
-        post_view = post_bundle.get("postData", {}).get("postView", {}) or {}
-
-        # 提取作者信息
-        self.author = blog_info.get("blogNickName") or blog_info.get("blogName")
-
-        # 提取标题与文案
-        title = post_view.get("title") or post_view.get("digest") or ""
+        post = bundle.get("postData", {}).get("postView") or {}
+        self.title = (post.get("title") or post.get("digest") or "").strip()
+        video, photo = post.get("videoPostView"), post.get("photoPostView")
         caption = ""
-
-        # 处理视频贴 (type: 4 或包含 videoPostView)
-        video_post_view = post_view.get("videoPostView")
-        if video_post_view and isinstance(video_post_view, dict):
-            video_info = video_post_view.get("videoInfo") or {}
-            self.video_url = video_info.get("originUrl") or video_info.get("flashurl")
-            self.cover_url = video_info.get("video_img_url") or video_info.get("video_first_img")
-            caption = video_post_view.get("caption") or ""
-
-        # 处理图文贴 (type: 2 或包含 photoPostView)
-        photo_post_view = post_view.get("photoPostView")
-        if photo_post_view and isinstance(photo_post_view, dict):
-            photo_links = photo_post_view.get("photoLinks") or []
-            for item in photo_links:
-                if isinstance(item, dict):
-                    img_url = item.get("raw") or item.get("orign")
-                    if img_url:
-                        self.image_list.append(img_url)
-
-            first_img = photo_post_view.get("firstImage") or post_view.get("firstImage")
-            if isinstance(first_img, dict):
-                self.cover_url = first_img.get("raw") or first_img.get("orign")
-
-            if not caption:
-                caption = photo_post_view.get("caption") or ""
-
-        # 标题整理
+        if isinstance(video, dict):
+            info = video.get("videoInfo") or {}
+            self.video_url = info.get("originUrl") or info.get("flashurl")
+            self.cover_url = info.get("video_img_url") or info.get("video_first_img")
+            caption = video.get("caption") or ""
+        if photo and isinstance(photo, dict):
+            images(photo.get("photoLinks") or [], "raw", "orign")
+            first = photo.get("firstImage") or post.get("firstImage")
+            if isinstance(first, dict):
+                self.cover_url = first.get("raw") or first.get("orign")
+            caption = caption or photo.get("caption") or ""
         self.description = re.sub(r'<[^>]+>', '', caption).strip() or None
-
-        self.title = title.strip()
 
     def _fallback_html_parse(self, html):
         """备用 HTML 解析（针对老版或未渲染出初始化数据的页面）"""

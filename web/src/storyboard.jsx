@@ -1,41 +1,17 @@
 import { useTask, useLoad } from './task'
-import { findId } from './versions.mjs'
+import { findId, projectVersions } from './versions.mjs'
 import { TemplatePicker } from './distill'
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  ArrowLeft,
-  ArrowDown,
-  ArrowUp,
-  Plus,
-  Trash2,
-  Upload,
-  Film,
-  Play,
-  Save,
-  FolderOpen,
-  Copy,
-  Undo2,
+  ArrowLeft, ArrowDown, ArrowUp, Plus, Trash2, Upload, Film, Play, Save, FolderOpen,
+  Copy, Undo2,
 } from 'lucide-react'
 import { ratios } from '../../modules/topics/preferences.mjs'
 import { preflight } from '../../modules/topics/preflight.mjs'
 import { api, uploadAsset } from './scope'
 import {
-  Panel,
-  Link,
-  Section,
-  Actions,
-  Pair,
-  SearchBox,
-  textMatch,
-  Action,
-  Select,
-  IconButton,
-  useApp,
-  versions,
-  versionLabel,
-  Fold,
-  Field,
-  Hint,
+  Panel, Link, Section, Actions, Pair, SearchBox, textMatch, Action, Select, IconButton,
+  useApp, versions, versionLabel, Fold, Field, Hint, usePicker,
 } from './ui'
 import { RuntimeTools } from './runtime'
 import './storyboard.css?lazy'
@@ -113,14 +89,20 @@ function Board({ episode: e, initial }) {
   const [search, filter] = useState('')
   const [duration, limit] = useState(null)
   const leaving = useRef(false)
-  const upload = useRef(),
-    player = useRef()
+  const upload = usePicker('.mp4,.png,.webp,.jpeg,.jpg', importMedia, true)
+  const player = useRef()
   const { script, shots, ratio, revision } = board
   const shot = shots[selected]
   const byId = React.useMemo(() => new Map(sources.map((a) => [a.id, a])), [sources])
   const media = byId.get(shot?.asset)
-  const frames = shots.reduce((n, x) => n + x.frames, 0)
-  const missing = shots.filter((x) => !byId.has(x.asset)).length
+  const { ends, frames, missing } = React.useMemo(() => {
+    let frames = 0, missing = 0
+    const ends = shots.map(x => {
+      if (!byId.has(x.asset)) missing++
+      return (frames += x.frames)
+    })
+    return { ends, frames, missing }
+  }, [shots, byId])
   const changed = script !== scriptOf(shots)
   const check = React.useMemo(
     () => preflight({ title: e.title, text: script, tags: '', options: s.options }),
@@ -128,11 +110,11 @@ function Board({ episode: e, initial }) {
   )
   const locked = !!busy
   const selectedVideo = media?.video
-  const current = outputs.filter((o) => o.revision === revision && o.available && !dirty)
+  const current = !dirty && outputs.some(o => o.kind === 'local' && o.revision === revision && o.available)
   const canCut = shots.length && !changed && !missing
   const own = e.id
-  const returned = versions(s).filter((v) => v.returned && v.episode.id === own)
-  const bound = sources.some((a) => a.group !== '素材库')
+  const returned = projectVersions(versions(s)).get(own)?.find(v => v.returned)
+  const bound = React.useMemo(() => sources.some(a => a.group !== '素材库'), [sources])
   useEffect(() => {
     if (!dirty && !locked) return
     const warn = (ev) => {
@@ -228,10 +210,7 @@ function Board({ episode: e, initial }) {
       }
     })
   }
-  function importMedia(event) {
-    const files = Array.from(event.target.files)
-    event.target.value = ''
-    if (!files.length) return
+  function importMedia(files) {
     task('正在导入素材…', async () => {
       const ids = []
       try {
@@ -264,13 +243,326 @@ function Board({ episode: e, initial }) {
       sources
         .filter((a) => a.id === shot?.asset || matchSource(a, term))
         .map((a) => (
-          <option key={a.id} value={a.id}>
-            {a.group} · {a.title}
-          </option>
+          <option key={a.id} value={a.id}>{a.group} · {a.title}</option>
         )),
     [sources, term, shot?.asset],
   )
-  let at = 0
+  const renderShot = (x, i) => {
+    const src = byId.get(x.asset)
+    const end = ends[i]
+    return (
+      <button key={i} aria-pressed={i === selected} aria-label={'镜头 ' + (i + 1)} onClick={() => choose(i)}>
+        <b>{String(i + 1).padStart(2, '0')}</b>
+        <span>
+          <strong>{x.line || x.visual || '空镜头'}</strong>
+          <small>{seconds(end - x.frames)}–{seconds(end)} 秒 · {src?.title || '待选素材'}</small>
+        </span>
+      </button>
+    )
+  }
+  const renderOutput = (o) => (
+    <div key={o.id}>
+      <span>{kinds[o.kind]} · 第 {o.revision} 版 {o.version && ' · v' + o.version}</span>
+      {!o.available ? (
+        <small>文件已移走，可重新生成</small>
+      ) : o.kind === 'local' ? (
+        <Link text href={'#captions/' + own + '/' + o.target + '/board'}>打开字幕草稿</Link>
+      ) : (
+        <span className="story-links">
+          <Action
+            link
+            disabled={locked}
+            onClick={() =>
+              task('正在显示工程…', () => api('reveal-edit', { episode: own, id: o.id }))
+            }
+            icon={FolderOpen}
+          >
+            在访达中显示
+          </Action>
+          <Action
+            link
+            aria-label={'复制' + kinds[o.kind] + '第' + o.revision + '版目录'}
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(o.folder)
+                notify('已复制工程目录，在对应应用中打开文件夹即可')
+              } catch {
+                fail(o.folder)
+              }
+            }}
+            icon={Copy}
+          >
+            复制工程目录
+          </Action>
+        </span>
+      )}
+    </div>
+  )
+  const shotPanel = () => (
+    <section className="panel story-edit">
+      <Section>
+        <h3>镜头 {selected + 1}</h3>
+        <small>30 帧/秒 · 最短 0.2 秒</small>
+      </Section>
+      <Field
+        label="台词与字幕"
+        value={shot.line}
+        maxLength={24}
+        placeholder="留空可保留纯画面"
+        onValue={(line) => edit({ line })}
+      />
+      <Field
+        label="画面说明"
+        multi
+        value={shot.visual}
+        rows={2}
+        maxLength={500}
+        placeholder="景别、动作、运镜或转场要求"
+        onValue={(visual) => edit({ visual })}
+      />
+      <Pair key={selected + '-' + shot.asset}>
+        <TimeField
+          label="素材入点（秒）"
+          value={shot.offsetFrames}
+          disabled={!selectedVideo}
+          change={(offsetFrames) => edit({ offsetFrames })}
+        />
+        <TimeField label="镜头时长（秒）" min={0.2} value={shot.frames} change={(frames) => edit({ frames })} />
+      </Pair>
+      {duration && (
+        <small>
+          原片 {duration.toFixed(2)} 秒　
+          <Action
+            link
+            onClick={() =>
+              edit({ frames: Math.max(6, Math.round(duration * 30) - shot.offsetFrames) })
+            }
+          >
+            用到片尾
+          </Action>
+        </small>
+      )}
+      {duration && shot.offsetFrames + shot.frames > Math.round(duration * 30) ? (
+        <p className="warn">入点和时长超出素材，请缩短本镜。</p>
+      ) : null}
+    </section>
+  )
+  const sequencePanel = () => (
+    <section className="panel story-list">
+      <Section>
+        <h3>镜头顺序</h3>
+        <small>{shots.length} 镜 · {seconds(frames)} 秒</small>
+      </Section>
+      <div className="shot-list">{shots.map(renderShot)}</div>
+      <Actions>
+        <button disabled={!selected} onClick={() => move(-1)}>
+          <ArrowUp size={14} />
+          上移
+        </button>
+        <button disabled={selected === shots.length - 1} onClick={() => move(1)}>
+          <ArrowDown size={14} />
+          下移
+        </button>
+        <IconButton
+          label="移除本镜"
+          onClick={() =>
+            replace(
+              shots.filter((_, i) => i !== selected),
+              selected,
+            )
+          }
+          icon={Trash2}
+        />
+      </Actions>
+    </section>
+  )
+  const scriptPanel = () => (
+    <section className="panel story-script">
+      <Section>
+        <h3>脚本</h3>
+        <small>{check.chars} 字 · 每镜最多 24 字</small>
+      </Section>
+      <TemplatePicker topic={e.topic} script={script} apply={(value) => update({ script: value })} />
+      <textarea
+        aria-label="脚本正文"
+        rows={shots.length ? 2 : 5}
+        maxLength={6000}
+        value={script}
+        placeholder="写下台词，每行一镜。也可以直接添加空镜头。"
+        onChange={(ev) => update({ script: ev.target.value })}
+      />
+      <Actions>
+        <Action soft onClick={split} disabled={!script.trim() || !changed}>
+          {shots.length ? '更新分镜' : '拆成分镜'}
+        </Action>
+        <button
+          onClick={() => replace([...shots, blank()], shots.length)}
+          disabled={changed || shots.length >= 40}
+        >
+          <Plus size={15} />
+          添加空镜头
+        </button>
+        {changed && shots.length > 0 && (
+          <Action link onClick={() => update({ script: scriptOf(shots) })}>还原镜头台词</Action>
+        )}
+        {last && (
+          <Action
+            link
+            onClick={() => {
+              set({ ...last.board, revision })
+              choose(last.selected)
+              mark(true)
+              remember(null)
+              fail('')
+            }}
+            icon={Undo2}
+          >
+            撤销编排
+          </Action>
+        )}
+        <small>
+          {changed && shots.length
+            ? '脚本已修改，请更新分镜后继续编排。'
+            : '按换行和句末标点拆分。长句自动分段，空镜头不显示字幕。'}
+        </small>
+      </Actions>
+      {!!check.issues.length && (
+        <Fold title={<>口播预检 · {check.issues.length} 条提示</>}>
+          {check.issues.map((x) => (
+            <p key={x}>{x}</p>
+          ))}
+        </Fold>
+      )}
+    </section>
+  )
+  const sourcePanel = () => (
+    <section className="panel story-media">
+      <Section>
+        <h3>画面素材</h3>
+        <Action link onClick={upload.open} icon={Upload}>批量导入</Action>
+        {upload.input}
+      </Section>
+      <div className={'story-preview ' + ratio}>
+        {selectedVideo ? (
+          <video
+            key={media.url}
+            ref={player}
+            controls
+            playsInline
+            preload="metadata"
+            src={media.url}
+            onLoadedMetadata={(ev) => {
+              limit(ev.target.duration)
+              ev.target.currentTime = seconds(shot.offsetFrames)
+            }}
+            onTimeUpdate={(ev) => {
+              if (
+                !ev.target.paused &&
+                ev.target.currentTime >= seconds(shot.offsetFrames + shot.frames)
+              )
+                ev.target.pause()
+            }}
+          />
+        ) : media ? (
+          <img src={media.url} alt={media.title} />
+        ) : (
+          <button onClick={upload.open}>导入 MP4 或图片</button>
+        )}
+      </div>
+      {selectedVideo && (
+        <Action link onClick={preview} icon={Play}>从入点试看</Action>
+      )}
+      {sources.length > 6 && (
+        <SearchBox type="text" label="搜索画面素材" value={search} change={filter} placeholder="搜索名称或工程" />
+      )}
+      <select
+        aria-label="选择画面素材"
+        value={shot.asset}
+        onChange={(ev) => edit({ asset: ev.target.value, offsetFrames: 0 })}
+      >
+        <option value="">选择素材</option>
+        {shot.asset && !media && <option value={shot.asset}>素材已失效，请重新选择</option>}
+        {options}
+      </select>
+      <small>
+        从本镜起依次填入空位，已有素材保留。
+        {bound && '可直接选择已关联的 OpenTV 素材。'}
+      </small>
+    </section>
+  )
+  const outputPanel = () => (
+    <section className="panel story-output">
+      <Actions>
+        <h3>剪辑工程</h3>
+        <Select
+          aria-label="剪辑画幅"
+          disabled={locked}
+          value={ratio}
+          onValue={(ratio) => update({ ratio })}
+          options={ratios.map(([key, label]) => [key, key === 'source' ? '跟随首镜' : label])}
+        />
+        <small>{missing ? '还有 ' + missing + ' 镜未配图或视频' : seconds(frames) + ' 秒 · 素材已配齐'}</small>
+        <Action
+          primary
+          disabled={locked || !canCut || !s.runtime.captions}
+          onClick={() => build('local')}
+          icon={Film}
+        >
+          {current ? '继续编辑字幕' : '生成剪辑并校对字幕'}
+        </Action>
+      </Actions>
+      <Hint>自动保存分镜后按顺序剪辑，保留视频原声，静图段留静音。台词生成可编辑字幕。画面说明仅供分镜参考。</Hint>
+      <RuntimeTools part="captions" />
+      <Fold
+        title="可选联动 · OpenTV 与 Concat"
+        onToggle={(ev) => {
+          if (ev.currentTarget.open && !editors)
+            api('editors')
+              .then(show)
+              .catch((x) => fail(x.message))
+        }}
+      >
+        <Hint>在当前账号下创建独立工程，已关联的工程保持只读。同一版重复生成会复用已有工程。不会调用付费模型。</Hint>
+        {editors && (
+          <Actions>
+            {editors.opentv ? (
+              <button disabled={locked || changed} onClick={() => build('opentv')}>生成 OpenTV 画布</button>
+            ) : (
+              <small>OpenTV 未配置，可在启动前指定 SOCIAL_MEDIA_OPENTV_MCP。</small>
+            )}
+            {editors.concat ? (
+              <button disabled={locked || !canCut} onClick={() => build('concat')}>生成 Concat 工程</button>
+            ) : (
+              <small>Concat 未检测到，可指定 SOCIAL_MEDIA_CONCAT_BIN。</small>
+            )}
+            <Action link disabled={locked} onClick={() => task('正在同步…', load)}>刷新画布素材</Action>
+          </Actions>
+        )}
+      </Fold>
+      {outputs.length > 0 && (
+        <div className="story-history">
+          {outputs.some((o) => o.kind !== 'local') && (
+            <>
+              <Hint>
+                成片会自动进入审片室。Concat 导出到工程根目录，OpenTV 使用成片导出。也可将 MP4
+                存到工程内的「导出」目录。
+              </Hint>
+              {(s.returns?.status.failed || s.returns?.status.issues.includes(own)) && (
+                <Link text href={'#projects/' + own}>部分回传未完成，查看详情</Link>
+              )}
+              {s.returns?.status.pending.includes(own) && <small>正在检查成片…</small>}
+              {returned && (
+                <Link text href={'#review/' + returned.key}>
+                  查看回传 · {versionLabel(returned)} · {returned.result}
+                </Link>
+              )}
+            </>
+          )}
+          {outputs.map(renderOutput)}
+        </div>
+      )}
+    </section>
+  )
   return (
     <div className="story">
       <div className="story-head toolbar">
@@ -295,367 +587,16 @@ function Board({ episode: e, initial }) {
         </Action>
       </div>
       <fieldset disabled={locked}>
-        <section className="panel story-script">
-          <Section>
-            <h3>脚本</h3>
-            <small>{check.chars} 字 · 每镜最多 24 字</small>
-          </Section>
-          <TemplatePicker topic={e.topic} script={script} apply={(value) => update({ script: value })} />
-          <textarea
-            aria-label="脚本正文"
-            rows={shots.length ? 2 : 5}
-            maxLength={6000}
-            value={script}
-            placeholder="写下台词，每行一镜。也可以直接添加空镜头。"
-            onChange={(ev) => update({ script: ev.target.value })}
-          />
-          <Actions>
-            <Action soft onClick={split} disabled={!script.trim() || !changed}>
-              {shots.length ? '更新分镜' : '拆成分镜'}
-            </Action>
-            <button
-              onClick={() => replace([...shots, blank()], shots.length)}
-              disabled={changed || shots.length >= 40}
-            >
-              <Plus size={15} />
-              添加空镜头
-            </button>
-            {changed && shots.length > 0 && (
-              <Action link onClick={() => update({ script: scriptOf(shots) })}>
-                还原镜头台词
-              </Action>
-            )}
-            {last && (
-              <Action
-                link
-                onClick={() => {
-                  set({ ...last.board, revision })
-                  choose(last.selected)
-                  mark(true)
-                  remember(null)
-                  fail('')
-                }}
-                icon={Undo2}
-              >
-                撤销编排
-              </Action>
-            )}
-            <small>
-              {changed && shots.length
-                ? '脚本已修改，请更新分镜后继续编排。'
-                : '按换行和句末标点拆分。长句自动分段，空镜头不显示字幕。'}
-            </small>
-          </Actions>
-          {!!check.issues.length && (
-            <Fold title={<>口播预检 · {check.issues.length} 条提示</>}>
-              {check.issues.map((x) => (
-                <p key={x}>{x}</p>
-              ))}
-            </Fold>
-          )}
-        </section>
+        {scriptPanel()}
         {shots.length > 0 && (
           <fieldset className="story-grid" disabled={changed}>
-            <section className="panel story-list">
-              <Section>
-                <h3>镜头顺序</h3>
-                <small>
-                  {shots.length} 镜 · {seconds(frames)} 秒
-                </small>
-              </Section>
-              <div className="shot-list">
-                {shots.map((x, i) => {
-                  const src = byId.get(x.asset)
-                  const start = seconds(at)
-                  at += x.frames
-                  return (
-                    <button
-                      key={i}
-                      aria-pressed={i === selected}
-                      aria-label={'镜头 ' + (i + 1)}
-                      onClick={() => choose(i)}
-                    >
-                      <b>{String(i + 1).padStart(2, '0')}</b>
-                      <span>
-                        <strong>{x.line || x.visual || '空镜头'}</strong>
-                        <small>
-                          {start}–{seconds(at)} 秒 · {src?.title || '待选素材'}
-                        </small>
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-              <Actions>
-                <button disabled={!selected} onClick={() => move(-1)}>
-                  <ArrowUp size={14} />
-                  上移
-                </button>
-                <button disabled={selected === shots.length - 1} onClick={() => move(1)}>
-                  <ArrowDown size={14} />
-                  下移
-                </button>
-                <IconButton
-                  label="移除本镜"
-                  onClick={() =>
-                    replace(
-                      shots.filter((_, i) => i !== selected),
-                      selected,
-                    )
-                  }
-                  icon={Trash2}
-                />
-              </Actions>
-            </section>
-            <section className="panel story-edit">
-              <Section>
-                <h3>镜头 {selected + 1}</h3>
-                <small>30 帧/秒 · 最短 0.2 秒</small>
-              </Section>
-              <Field
-                label="台词与字幕"
-                value={shot.line}
-                maxLength={24}
-                placeholder="留空可保留纯画面"
-                onValue={(line) => edit({ line })}
-              />
-              <Field
-                label="画面说明"
-                multi
-                value={shot.visual}
-                rows={2}
-                maxLength={500}
-                placeholder="景别、动作、运镜或转场要求"
-                onValue={(visual) => edit({ visual })}
-              />
-              <Pair key={selected + '-' + shot.asset}>
-                <TimeField
-                  label="素材入点（秒）"
-                  value={shot.offsetFrames}
-                  disabled={!selectedVideo}
-                  change={(offsetFrames) => edit({ offsetFrames })}
-                />
-                <TimeField
-                  label="镜头时长（秒）"
-                  min={0.2}
-                  value={shot.frames}
-                  change={(frames) => edit({ frames })}
-                />
-              </Pair>
-              {duration && (
-                <small>
-                  原片 {duration.toFixed(2)} 秒　
-                  <Action
-                    link
-                    onClick={() =>
-                      edit({ frames: Math.max(6, Math.round(duration * 30) - shot.offsetFrames) })
-                    }
-                  >
-                    用到片尾
-                  </Action>
-                </small>
-              )}
-              {duration && shot.offsetFrames + shot.frames > Math.round(duration * 30) ? (
-                <p className="warn">入点和时长超出素材，请缩短本镜。</p>
-              ) : null}
-            </section>
-            <section className="panel story-media">
-              <Section>
-                <h3>画面素材</h3>
-                <Action link onClick={() => upload.current.click()} icon={Upload}>
-                  批量导入
-                </Action>
-                <input
-                  hidden
-                  ref={upload}
-                  type="file"
-                  multiple
-                  accept=".mp4,.png,.webp,.jpeg,.jpg"
-                  onChange={importMedia}
-                />
-              </Section>
-              <div className={'story-preview ' + ratio}>
-                {selectedVideo ? (
-                  <video
-                    key={media.url}
-                    ref={player}
-                    controls
-                    playsInline
-                    preload="metadata"
-                    src={media.url}
-                    onLoadedMetadata={(ev) => {
-                      limit(ev.target.duration)
-                      ev.target.currentTime = seconds(shot.offsetFrames)
-                    }}
-                    onTimeUpdate={(ev) => {
-                      if (
-                        !ev.target.paused &&
-                        ev.target.currentTime >= seconds(shot.offsetFrames + shot.frames)
-                      )
-                        ev.target.pause()
-                    }}
-                  />
-                ) : media ? (
-                  <img src={media.url} alt={media.title} />
-                ) : (
-                  <button onClick={() => upload.current.click()}>导入 MP4 或图片</button>
-                )}
-              </div>
-              {selectedVideo && (
-                <Action link onClick={preview} icon={Play}>
-                  从入点试看
-                </Action>
-              )}
-              {sources.length > 6 && (
-                <SearchBox
-                  type="text"
-                  label="搜索画面素材"
-                  value={search}
-                  change={filter}
-                  placeholder="搜索名称或工程"
-                />
-              )}
-              <select
-                aria-label="选择画面素材"
-                value={shot.asset}
-                onChange={(ev) => edit({ asset: ev.target.value, offsetFrames: 0 })}
-              >
-                <option value="">选择素材</option>
-                {shot.asset && !media && <option value={shot.asset}>素材已失效，请重新选择</option>}
-                {options}
-              </select>
-              <small>
-                从本镜起依次填入空位，已有素材保留。
-                {bound && '可直接选择已关联的 OpenTV 素材。'}
-              </small>
-            </section>
+            {sequencePanel()}
+            {shotPanel()}
+            {sourcePanel()}
           </fieldset>
         )}
       </fieldset>
-      {shots.length > 0 && (
-        <section className="panel story-output">
-          <Actions>
-            <h3>剪辑工程</h3>
-            <Select
-              aria-label="剪辑画幅"
-              disabled={locked}
-              value={ratio}
-              onValue={(ratio) => update({ ratio })}
-              options={ratios.map(([key, label]) => [key, key === 'source' ? '跟随首镜' : label])}
-            />
-            <small>
-              {missing ? '还有 ' + missing + ' 镜未配图或视频' : seconds(frames) + ' 秒 · 素材已配齐'}
-            </small>
-            <Action
-              primary
-              disabled={locked || !canCut || !s.runtime.captions}
-              onClick={() => build('local')}
-              icon={Film}
-            >
-              {current.some((x) => x.kind === 'local') ? '继续编辑字幕' : '生成剪辑并校对字幕'}
-            </Action>
-          </Actions>
-          <Hint>
-            自动保存分镜后按顺序剪辑，保留视频原声，静图段留静音。台词生成可编辑字幕。画面说明仅供分镜参考。
-          </Hint>
-          <RuntimeTools part="captions" />
-          <Fold
-            title="可选联动 · OpenTV 与 Concat"
-            onToggle={(ev) => {
-              if (ev.currentTarget.open && !editors)
-                api('editors')
-                  .then(show)
-                  .catch((x) => fail(x.message))
-            }}
-          >
-            <Hint>
-              在当前账号下创建独立工程，已关联的工程保持只读。同一版重复生成会复用已有工程。不会调用付费模型。
-            </Hint>
-            {editors && (
-              <Actions>
-                {editors.opentv ? (
-                  <button disabled={locked || changed} onClick={() => build('opentv')}>
-                    生成 OpenTV 画布
-                  </button>
-                ) : (
-                  <small>OpenTV 未配置，可在启动前指定 SOCIAL_MEDIA_OPENTV_MCP。</small>
-                )}
-                {editors.concat ? (
-                  <button disabled={locked || !canCut} onClick={() => build('concat')}>
-                    生成 Concat 工程
-                  </button>
-                ) : (
-                  <small>Concat 未检测到，可指定 SOCIAL_MEDIA_CONCAT_BIN。</small>
-                )}
-                <Action link disabled={locked} onClick={() => task('正在同步…', load)}>
-                  刷新画布素材
-                </Action>
-              </Actions>
-            )}
-          </Fold>
-          {outputs.length > 0 && (
-            <div className="story-history">
-              {outputs.some((o) => o.kind !== 'local') && (
-                <>
-                  <Hint>
-                    成片会自动进入审片室。Concat 导出到工程根目录，OpenTV 使用成片导出。也可将 MP4
-                    存到工程内的「导出」目录。
-                  </Hint>
-                  {(s.returns?.status.failed || s.returns?.status.issues.includes(own)) && (
-                    <Link text href={'#projects/' + own}>部分回传未完成，查看详情</Link>
-                  )}
-                  {s.returns?.status.pending.includes(own) && <small>正在检查成片…</small>}
-                  {!!returned.length && (
-                    <Link text href={'#review/' + returned[0].key}>
-                      查看回传 · {versionLabel(returned[0])} · {returned[0].result}
-                    </Link>
-                  )}
-                </>
-              )}
-              {outputs.map((o) => (
-                <div key={o.id}>
-                  <span>
-                    {kinds[o.kind]} · 第 {o.revision} 版 {o.version && ' · v' + o.version}
-                  </span>
-                  {!o.available ? (
-                    <small>文件已移走，可重新生成</small>
-                  ) : o.kind === 'local' ? (
-                    <Link text href={'#captions/' + own + '/' + o.target + '/board'}>打开字幕草稿</Link>
-                  ) : (
-                    <span className="story-links">
-                      <Action
-                        link
-                        disabled={locked}
-                        onClick={() =>
-                          task('正在显示工程…', () => api('reveal-edit', { episode: own, id: o.id }))
-                        }
-                        icon={FolderOpen}
-                      >
-                        在访达中显示
-                      </Action>
-                      <Action
-                        link
-                        aria-label={'复制' + kinds[o.kind] + '第' + o.revision + '版目录'}
-                        onClick={async () => {
-                          try {
-                            await navigator.clipboard.writeText(o.folder)
-                            notify('已复制工程目录，在对应应用中打开文件夹即可')
-                          } catch {
-                            fail(o.folder)
-                          }
-                        }}
-                        icon={Copy}
-                      >
-                        复制工程目录
-                      </Action>
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
+      {shots.length > 0 && outputPanel()}
       {(busy || error) && (
         <div className="story-status" role="status">
           {error || busy}

@@ -1,48 +1,21 @@
+import { cueIndex } from '../../modules/editor/frame.mjs'
 import { wrongRatio } from '../../modules/topics/preferences.mjs'
 import { findId, forEpisode, versionIndex, latestExports } from './versions.mjs'
 import { Douyin } from './douyin'
 import { ScriptCheck, DeliveryCheck } from './production'
 import { Footage } from './footage'
 import { Composer } from './composer'
-import { scope } from './scope'
-import { useState, useRef, useEffect, useMemo } from 'react'
+import { request } from './scope'
+import { useLoad, useObjectUrl } from './task'
+import { memo, useCallback, useState, useRef, useEffect, useMemo } from 'react'
 import {
-  Download,
-  Upload,
-  Check,
-  MessageSquarePlus,
-  CornerDownLeft,
-  Captions,
-  Undo2,
-  Play,
-  Image as ImageIcon,
-  MoveRight,
+  Download, Upload, Check, MessageSquarePlus, CornerDownLeft, Captions, Undo2, Play,
+  Image as ImageIcon, MoveRight,
 } from 'lucide-react'
 import {
-  Link,
-  Panel,
-  Section,
-  Select,
-  Action,
-  IconButton,
-  useApp,
-  versions,
-  nextReview,
-  reviewLabel,
-  versionLabel,
-  projectFor,
-  Badge,
-  clock,
-  stamp,
-  CanvasLink,
-  CostLine,
-  Empty,
-  Modal,
-  Brief,
-  Fold,
-  Heading,
-  Hint,
-  Tabs,
+  Link, Panel, Section, Select, Action, IconButton, useApp, versions, nextReview,
+  reviewLabel, versionLabel, projectFor, Badge, clock, stamp, CanvasLink, CostLine,
+  Empty, Modal, Brief, Fold, Heading, Hint, Tabs,
 } from './ui'
 const seconds = (ts) =>
   ts
@@ -73,29 +46,17 @@ export function Review({ id }) {
   const latest = latestExports(list).get(v?.episode.id)
   if (id && !v)
     return (
-      <Panel>
-        <Empty text="这个版本已移动或发生变化。">
-          <Link href="#review">返回审片室</Link>
-        </Empty>
-      </Panel>
+      <Panel><Empty text="这个版本已移动或发生变化。"><Link href="#review">返回审片室</Link></Empty></Panel>
     )
   if (!v)
     return (
       <Panel>
-        <Empty
-          text={
-            s.episodes.length
-              ? '为制作项目导出成片，即可在这里按时间点审片。'
-              : '确认选题创建项目，再将本地视频导出到该项目。'
-          }
-        >
+        <Empty text={ s.episodes.length ? '为制作项目导出成片，即可在这里按时间点审片。' : '确认选题创建项目，再将本地视频导出到该项目。' }>
           <Link primary href={s.episodes.length ? '#projects' : '#topics'}>
             {s.episodes.length ? '选择制作项目' : '去选题池'}
           </Link>
           {s.captionVersions.some((v) => !v.episodeId) && (
-            <Link soft href="#captions">
-              归入独立成片
-            </Link>
+            <Link soft href="#captions">归入独立成片</Link>
           )}
         </Empty>
       </Panel>
@@ -118,15 +79,56 @@ export function Review({ id }) {
       {latest?.returned && latest.key !== v.key && (
         <div className="info">
           当前仍在查看「{versionLabel(v)}」。　
-          <Link text href={'#review/' + latest.key}>
-            查看新版 · {versionLabel(latest)}
-          </Link>
+          <Link text href={'#review/' + latest.key}>查看新版 · {versionLabel(latest)}</Link>
         </div>
       )}
       <Player key={v.key} v={v} list={list} />
     </>
   )
 }
+// Playback ticks need only update the active cue. Notes change with the account snapshot.
+const Timeline = memo(function Timeline({ cues, range, seek }) {
+  return (
+    <div className="scrollnotes">
+      {cues.map((c, i) => (
+        <button key={i} className={'cue ' + (range === c ? 'current' : '')} onClick={() => seek(c.start)}>
+          <Play size={14} />{stamp(c.start)}　{c.text}
+        </button>
+      ))}
+      {!cues.length && <p>未找到同名 SRT。</p>}
+    </div>
+  )
+})
+
+const Notes = memo(function Notes({ notes, history, available, seek, episode }) {
+  const { run, busy } = useApp()
+  const row = (n, past) => (
+    <div className={'note ' + (n.resolved ? 'done' : '')} key={n.id}>
+      {!past && <Action link onClick={() => seek(n.time)}>{stamp(n.time)}</Action>}
+      <span className="grow">
+        {past && <small>{n.file} · {stamp(n.time)} · {n.resolved ? '已处理' : '未处理'}</small>}
+        {n.text}
+      </span>
+      {past && available.get(n.version)?.episode.id === episode && (
+        <Link text href={'#review/' + n.version}>查看原版</Link>
+      )}
+      <IconButton label={n.resolved ? '恢复笔记' : '标为已处理'} disabled={busy} icon={n.resolved ? Undo2 : Check}
+        onClick={() => run({ type: 'resolve', id: n.id }, n.resolved ? '已恢复' : '已处理')} />
+    </div>
+  )
+  return (
+    <div className="scrollnotes">
+      {!notes.length && <Hint>本版还没有笔记。暂停视频，记下想改的地方。</Hint>}
+      {notes.map(n => row(n, false))}
+      {history.length > 0 && (
+        <Fold className="past-notes" title={<>其他版本的笔记（{history.length}）</>}>
+          {history.map(n => row(n, true))}
+        </Fold>
+      )}
+    </div>
+  )
+})
+
 function Player({ v, list }) {
   const { s, run, busy } = useApp()
   const [publishing, publish] = useState(false)
@@ -150,7 +152,7 @@ function Player({ v, list }) {
   const available = versionIndex(list)
   const format = v.format || 'mp4'
   const [fallback, playback] = useState(false)
-  const [previewUrl, showPreview] = useState('')
+  const [previewUrl, showPreview] = useObjectUrl()
   const [previewError, failPreview] = useState(false)
   function incompatible(ev) {
     if (!v.returned) return
@@ -158,50 +160,22 @@ function Player({ v, list }) {
     if (ev.currentTarget.currentSrc.startsWith('blob:')) failPreview(true)
     else playback(true)
   }
-  useEffect(() => {
-    if (!fallback) return
-    const ctrl = new AbortController()
-    let url
-    async function convert() {
-      try {
-        const r = await fetch(scope + '/api/returns/' + v.url.split('/').pop() + '/preview', {
-          signal: ctrl.signal,
-        })
-        if (!r.ok) throw Error()
-        const blob = await r.blob()
-        if (ctrl.signal.aborted) return
-        url = URL.createObjectURL(blob)
-        showPreview(url)
-      } catch {
-        if (!ctrl.signal.aborted) failPreview(true)
-      }
-    }
-    convert()
-    return () => {
-      ctrl.abort()
-      if (url) URL.revokeObjectURL(url)
-    }
-  }, [v.url, fallback])
+  useLoad(
+    [v.url, fallback],
+    fallback && (signal => request('returns/' + v.url.split('/').pop() + '/preview', { signal, responseType: 'blob' })),
+    showPreview,
+    () => failPreview(true),
+  )
   const wide = v.width >= v.height && v.height > 0
-  function resolveButton(n) {
-    return (
-      <IconButton
-        label={n.resolved ? '恢复笔记' : '标为已处理'}
-        disabled={busy}
-        onClick={() => run({ type: 'resolve', id: n.id }, n.resolved ? '已恢复' : '已处理')}
-      >
-        {n.resolved ? <Undo2 /> : <Check />}
-      </IconButton>
-    )
-  }
   const cues = useMemo(() => parseSrt(v.cues), [v.cues])
   const script = useMemo(() => cues.map((c) => c.text).join('\n'), [cues])
-  const range = cues.find((c) => time >= c.start && time < c.end)
-  function seek(sec) {
+  const at = useMemo(() => cueIndex(cues), [cues])
+  const range = cues[at(time)]
+  const seek = useCallback(sec => {
     video.current.pause()
     video.current.currentTime = sec
     tick(sec)
-  }
+  }, [])
   async function comment(ev) {
     ev.preventDefault()
     if (!text.trim()) return
@@ -249,11 +223,7 @@ function Player({ v, list }) {
           </Hint>
         )}
         <div className="controls">
-          <button
-            onClick={() => show(!sub)}
-            disabled={v.burned || !cues.length}
-            className={sub ? 'ison' : ''}
-          >
+          <button onClick={() => show(!sub)} disabled={v.burned || !cues.length} className={sub ? 'ison' : ''}>
             <Captions size={18} />
             {v.burned ? '已嵌入 HUD 字幕' : !cues.length ? '无字幕' : sub ? '字幕已开' : '字幕已关'}
           </button>
@@ -304,13 +274,9 @@ function Player({ v, list }) {
             </Action>
           )}
           <div className="export-files">
-            <a download={v.title + '.' + format} href={v.url}>
-              <Download size={15} /> {format.toUpperCase()}
-            </a>
+            <a download={v.title + '.' + format} href={v.url}><Download size={15} /> {format.toUpperCase()}</a>
             {v.srt && (
-              <a download={v.title + '.srt'} href={v.srt}>
-                <Download size={15} /> SRT
-              </a>
+              <a download={v.title + '.srt'} href={v.srt}><Download size={15} /> SRT</a>
             )}
             {v.csv && (
               <a download={v.title + '.csv'} href={v.csv} aria-label="关键词 CSV" title="关键词 CSV">
@@ -319,9 +285,7 @@ function Player({ v, list }) {
             )}
           </div>
           {v.cover && (
-            <Action link onClick={() => preview(true)} icon={ImageIcon}>
-              封面裁切
-            </Action>
+            <Action link onClick={() => preview(true)} icon={ImageIcon}>封面裁切</Action>
           )}
         </div>
         <Tabs
@@ -348,53 +312,10 @@ function Player({ v, list }) {
                 </button>
               </Section>
             </form>
-            <div className="scrollnotes">
-              {!notes.length && <Hint>本版还没有笔记。暂停视频，记下想改的地方。</Hint>}
-              {notes.map((n) => (
-                <div className={'note ' + (n.resolved ? 'done' : '')} key={n.id}>
-                  <Action link onClick={() => seek(n.time)}>
-                    {stamp(n.time)}
-                  </Action>
-                  <span className="grow">{n.text}</span>
-                  {resolveButton(n)}
-                </div>
-              ))}
-              {history.length > 0 && (
-                <Fold className="past-notes" title={<>其他版本的笔记（{history.length}）</>}>
-                  {history.map((n) => (
-                    <div key={n.id} className={'note ' + (n.resolved ? 'done' : '')}>
-                      <span className="grow">
-                        <small>
-                          {n.file} · {stamp(n.time)} · {n.resolved ? '已处理' : '未处理'}
-                        </small>
-                        {n.text}
-                      </span>
-                      {available.get(n.version)?.episode.id === e.id && (
-                        <Link text href={'#review/' + n.version}>
-                          查看原版
-                        </Link>
-                      )}
-                      {resolveButton(n)}
-                    </div>
-                  ))}
-                </Fold>
-              )}
-            </div>
+            <Notes {...{ notes, history, available, seek, episode: e.id }} />
           </>
         ) : section === '字幕时间轴' ? (
-          <div className="scrollnotes">
-            {cues.map((c, i) => (
-              <button
-                key={i}
-                className={'cue ' + (range === c ? 'current' : '')}
-                onClick={() => seek(c.start)}
-              >
-                <Play size={14} />
-                {stamp(c.start)}　{c.text}
-              </button>
-            ))}
-            {!cues.length && <p>未找到同名 SRT。</p>}
-          </div>
+          <Timeline cues={cues} range={range} seek={seek} />
         ) : (
           <div className="scrollnotes">
             <CostLine e={e} />
@@ -406,13 +327,9 @@ function Player({ v, list }) {
         )}
         <footer>
           {v.result !== '待审核' && (
-            <Action link disabled={busy} onClick={() => review('待审核')}>
-              重新审片
-            </Action>
+            <Action link disabled={busy} onClick={() => review('待审核')}>重新审片</Action>
           )}
-          <button disabled={busy || v.result === '需修改'} onClick={() => review('需修改')}>
-            需修改
-          </button>
+          <button disabled={busy || v.result === '需修改'} onClick={() => review('需修改')}>需修改</button>
           {v.result === '通过' && format === 'mp4' && s.account.id ? (
             <Action
               primary
@@ -453,9 +370,7 @@ function Player({ v, list }) {
               <img src={v.cover} />
               <img src={v.cover} />
             </div>
-            <a href={v.cover} download>
-              下载封面
-            </a>
+            <a href={v.cover} download>下载封面</a>
           </Modal>
         )}
       </section>

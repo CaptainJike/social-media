@@ -141,7 +141,7 @@ npm start
 
 ## 发布到抖音
 
-1. 在「审片室」选择已定稿的 MP4，点 **发布到抖音**。独立成片先归入项目。OpenTV 和 Concat 回传的 MP4 也可使用，MOV、WebM 请先导出 MP4 并审片。首次可在弹窗里安装抖音上传助手，另需桌面 Chrome 或 Edge。
+1. 在「审片室」选择已定稿的 MP4，点 **发布到抖音**。独立成片先归入项目。OpenTV 和 Concat 回传的 MP4 也可使用，MOV、WebM 请先导出 MP4 并审片。助手随基础环境安装，另需桌面 Chrome 或 Edge。
 2. 标题默认取自项目，简介和话题单独填写。话题用空格或逗号分开。可用本版封面、从素材库选一张 JPG 或 PNG，或在抖音里手动设置。仅在符合时选择「内容由 AI 生成」。**保存并预检**只检查本地文件、参数和选片记录，并按版本保存文案。
 3. **打开抖音查重**会先预检，再打开本账号的独立浏览器，向抖音提交标题搜索。首次使用请自行登录，必要时回工作台点「已登录，继续查重」。等结果稳定，核对实际登录账号、同名作品、续编、在审和定时记录。
 4. 确定无重复后，在工作台点 **账号正确、无重复，确认上传**。此时才会选片，文件可能立即传到抖音。助手填写并核对文案、封面及所选声明，停在编辑页。请检查上传进度、预览、裁切、声明、可见范围和发布时间，在抖音决定是否发布。工作台不会替你提交、暂存或定时。发布后在「发布」登记实际时间和链接，再从「复盘」查看观察窗口。
@@ -160,7 +160,7 @@ npm start
 | 首次准备语音模型 | `npm run model:speech` | 安装识别组件并从 Hugging Face 下载 Whisper small，约 460 MB |
 | 可选离线蒸馏 | `npm run model:distill` | 下载并校验 llama.cpp 与 Qwen3 4B，共约 2.52 GB，仅 Apple Silicon Mac |
 | 固定机位增强 | `npm run setup:enhancement` | 字幕组件及 Torch。另需自备匹配的[权重](models/manifest.json)，在「创作规则」选择本账号 PNG 母图 |
-| 抖音上传助手 | `npm run setup:douyin` | 安装 Playwright 和 greenlet，不下载浏览器。仅本地预检可使用基础环境 |
+| 抖音上传助手 | `npm run setup:douyin` | 核验共享浏览器驱动，不下载浏览器。仅本地预检无需浏览器 |
 | 全部开发依赖 | `npm run setup:full` | 以上全部组件，不下载模型或母图 |
 
 在 Apple Silicon Mac 上分步安装，Python 环境从基础约 24 MB 增至装好字幕约 148 MB、再装识别约 350 MB、最后加增强约 935 MB。读数来自 `du -sh .venv`，不含 Node 依赖、权重、缓存和素材，实际下载量及磁盘占用因环境而异。
@@ -200,7 +200,7 @@ npm run backup -- restore "/path/to/备份目录"
 
 ## 开发和提交
 
-先读 [AGENTS.md](AGENTS.md)。开发环境先运行 `npm run setup` 和 `npm run setup:full`，前端修改后执行 `npm run build`。`node --test tests/douyin.test.mjs` 使用合成成片、本机 Chrome 和拦截请求的模拟创作者中心。完整覆盖需先装抖音上传助手。`npm test` 运行 Node 和浏览器回归，需要 Google Chrome 和 Git。`npm run test:parser` 运行解析器离线用例。测试使用临时目录和合成样例。
+先读 [AGENTS.md](AGENTS.md)。开发环境先运行 `npm run setup` 和 `npm run setup:full`，前端修改后执行 `npm run build`。`node --test tests/douyin.test.mjs` 使用合成成片、本机 Chrome 和拦截请求的模拟创作者中心。`npm test` 运行 Node 和浏览器回归，需要 Google Chrome 和 Git。`npm run test:parser` 运行解析器离线用例。测试使用临时目录和合成样例。
 
 分发范围由 [源码清单](tools/source-files.txt) 限定。[忽略规则](.gitignore) 过滤工作区常见私有文件。每个开发副本需单独启用提交钩子。下列命令只对当前仓库生效，已有自定义钩子时请合并检查逻辑。
 

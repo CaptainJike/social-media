@@ -42,14 +42,10 @@ function SaveStatus({ message }) {
   if (!message) return null
   if (message.error)
     return (
-      <small role="alert" className="warn">
-        {message.error}
-      </small>
+      <small role="alert" className="warn">{message.error}</small>
     )
   return (
-    <small role="status">
-      <CheckCircle2 size={14} /> {message}
-    </small>
+    <small role="status"><CheckCircle2 size={14} /> {message}</small>
   )
 }
 function Integration({ kind, name, Icon, description }) {
@@ -66,6 +62,19 @@ function Integration({ kind, name, Icon, description }) {
     clear()
     setDraft({ previous: entry?.path, path: entry?.path || '', remove })
   }
+  const renderLink = (x) => (
+    <div className="linked-row" key={x.path}>
+      <div>
+        <b>{x.name}</b>
+        <small>
+          {x.available ? '' : '路径不可用 · '}
+          {x.path}
+        </small>
+      </div>
+      <Action link disabled={busy} onClick={() => start(x)}>更换</Action>
+      <Action link disabled={busy} onClick={() => start(x, true)}>解除</Action>
+    </div>
+  )
   return (
     <section className="integration">
       <header>
@@ -84,28 +93,10 @@ function Integration({ kind, name, Icon, description }) {
         </span>
       </header>
       <p>{description}</p>
-      {links.map((x) => (
-        <div className="linked-row" key={x.path}>
-          <div>
-            <b>{x.name}</b>
-            <small>
-              {x.available ? '' : '路径不可用 · '}
-              {x.path}
-            </small>
-          </div>
-          <Action link disabled={busy} onClick={() => start(x)}>
-            更换
-          </Action>
-          <Action link disabled={busy} onClick={() => start(x, true)}>
-            解除
-          </Action>
-        </div>
-      ))}
+      {links.map(renderLink)}
       {!draft ? (
         (!canvas || !links.length) && (
-          <Action soft onClick={() => start()}>
-            关联 {name}
-          </Action>
+          <Action soft onClick={() => start()}>关联 {name}</Action>
         )
       ) : (
         <form
@@ -115,14 +106,10 @@ function Integration({ kind, name, Icon, description }) {
           }}
         >
           {draft.remove ? (
-            <p className="warn">
-              <Unplug size={15} /> 确认解除 {draft.previous} ？外部文件不会删除。
-            </p>
+            <p className="warn"><Unplug size={15} /> 确认解除 {draft.previous} ？外部文件不会删除。</p>
           ) : (
             <label className="field">
-              <span>
-                {name} {canvas ? '工程父目录' : '工程文件'}的完整路径
-              </span>
+              <span>{name} {canvas ? '工程父目录' : '工程文件'}的完整路径</span>
               <input
                 required
                 autoFocus
@@ -146,9 +133,7 @@ function Integration({ kind, name, Icon, description }) {
               取消
             </Action>
             {!draft.remove && (
-              <Action soft disabled={busy || !draft.path.trim()} onClick={() => submit('check')}>
-                检查路径
-              </Action>
+              <Action soft disabled={busy || !draft.path.trim()} onClick={() => submit('check')}>检查路径</Action>
             )}
             <button className="primary" disabled={busy}>
               {draft.remove ? '确认解除' : draft.previous ? '确认更换' : '确认关联'}
@@ -166,12 +151,7 @@ export function Integrations() {
   return (
     <div className="integration-list">
       <Hint>每项都可跳过。用本机 MP4 就能完成字幕、导出和审片。外部文件只读，按账号分开存放。</Hint>
-      <Integration
-        name="OpenTV"
-        kind="opentv"
-        Icon={Workflow}
-        description="读取画布及导出文件。关联目录后，在制作项目中选择对应画布。"
-      />
+      <Integration name="OpenTV" kind="opentv" Icon={Workflow} description="读取画布及导出文件。关联目录后，在制作项目中选择对应画布。" />
       <Integration
         name="Concat"
         kind="concat"
@@ -185,17 +165,11 @@ export function Integrations() {
           <span className={s.options.codex ? 'enabled' : ''}>{s.options.codex ? '已启用' : '未启用'}</span>
         </header>
         <p>启用本机接续队列和「复制接续说明」。由你粘贴至本机 Codex 会话，不会自动发送内容或产生费用。</p>
-        <Action
-          soft
-          disabled={busy}
-          onClick={() => save('settings', { options: { codex: !s.options.codex } })}
-        >
+        <Action soft disabled={busy} onClick={() => save('settings', { options: { codex: !s.options.codex } })}>
           {s.options.codex ? '停用 Codex' : '启用 Codex'}
         </Action>
       </section>
-      <Fold className="integration" title="本地工具与模型">
-        <RuntimeTools />
-      </Fold>
+      <Fold className="integration" title="本地工具与模型"><RuntimeTools /></Fold>
       <Fold className="integration" title="本机服务设置">
         <form
           onSubmit={(e) => {
@@ -251,15 +225,7 @@ export function Preferences() {
       <Field label="栏目（逗号分隔）" name="kinds" multi value={o.kinds.join('，')} required />
       <Field label="热点 RSS（公开 HTTPS 地址，留空关闭）" name="feed" value={o.feed} type="url" />
       <Pair>
-        <Field
-          label="单期默认预算"
-          type="number"
-          step=".01"
-          name="budget"
-          required
-          min={0}
-          value={o.budget}
-        />
+        <Field label="单期默认预算" type="number" step=".01" name="budget" required min={0} value={o.budget} />
         <Field label="记账币种" name="currency" options={Object.keys(currencies)} value={o.currency} />
       </Pair>
       <Field
@@ -290,9 +256,7 @@ export function Preferences() {
         <Field label="提醒用语（逗号分隔）" name="watchWords" value={o.watchWords.join('，')} />
       </Fold>
       <Fold title="专用处理工具">
-        <Hint>
-          仅适合匹配的固定机位素材。增强需另备权重，修复需要本账号母图。普通视频可始终使用通用处理。
-        </Hint>
+        <Hint>仅适合匹配的固定机位素材。增强需另备权重，修复需要本账号母图。普通视频可始终使用通用处理。</Hint>
         <Field
           name="plateAsset"
           label="固定机位母图"
@@ -310,9 +274,7 @@ export function Preferences() {
       </Fold>
       <footer>
         <SaveStatus message={message} />
-        <button className="primary" disabled={busy}>
-          保存创作规则
-        </button>
+        <button className="primary" disabled={busy}>保存创作规则</button>
       </footer>
     </form>
   )

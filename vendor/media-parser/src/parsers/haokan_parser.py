@@ -2,7 +2,7 @@ import re
 import json
 import random
 from urllib.parse import unquote
-from src.parsers.base_parser import BaseParser
+from src.parsers.base_parser import BaseParser, page_value
 from configs.general_constants import USER_AGENT_M
 
 
@@ -44,46 +44,23 @@ class HaokanParser(BaseParser):
         if not self.html_content:
             return None
 
-        # 1. 优先尝试提取现代百度/好看视频使用的 window.jsonData
-        pattern_json_data = re.compile(r'window\.jsonData\s*=\s*(\{.*?\});\s*(?:window\.|\n|<)', re.DOTALL)
-        match = pattern_json_data.search(self.html_content)
-        if not match:
-            pattern_json_data = re.compile(r'window\.jsonData\s*=\s*(\{.*)', re.DOTALL)
-            match = pattern_json_data.search(self.html_content)
-        if match:
-            raw_json = match.group(1).strip()
-            if raw_json.endswith(';'):
-                raw_json = raw_json[:-1].strip()
-            if '</script>' in raw_json:
-                raw_json = raw_json.split('</script>')[0].strip().rstrip(';')
-            try:
-                return json.loads(raw_json)
-            except Exception:
-                pass
+        for name in ("jsonData", "__PRELOADED_STATE__"):
+            data = page_value(self.html_content, name, javascript=name == "__PRELOADED_STATE__")
+            if isinstance(data, dict):
+                return data
 
-        # 2. 兜底提取旧版 window.__PRELOADED_STATE__
-        pattern_preloaded = re.compile(r'window\.__PRELOADED_STATE__\s*=\s*(\{.*\};)', re.DOTALL)
-        json_data = BaseParser.parse_html_data(self.html_content, pattern_preloaded)
-        if json_data:
+        # Mobile search results may embed an anonymous JSON script.
+        for script in re.finditer(r"<script[^>]*>(.*?)</script>", self.html_content, re.S):
+            raw = script[1].strip()
+            if not raw.startswith("{") or not any(k in raw for k in ('"url"', '"play_url"', '"vid"')):
+                continue
             try:
-                return json.loads(json_data)
+                data = json.loads(raw)
             except ValueError:
-                return None
-
-        # 3. 兜底提取百度移动端视频搜索落地页中的 script JSON 数据
-        for s in re.findall(r'<script[^>]*>(.*?)</script>', self.html_content, re.DOTALL):
-            st = s.strip()
-            if st.startswith('{') and st.endswith('}') and ('"url"' in st or '"play_url"' in st or '"vid"' in st):
-                try:
-                    parsed_obj = json.loads(st)
-                    if isinstance(parsed_obj, dict):
-                        inner = parsed_obj.get('data') if isinstance(parsed_obj.get('data'), dict) else parsed_obj
-                        if inner.get('url') or inner.get('play_url') or inner.get('videoInfo'):
-                            return parsed_obj
-                except Exception:
-                    pass
-
-        return None
+                continue
+            inner = data["data"] if isinstance(data.get("data"), dict) else data
+            if inner.get("url") or inner.get("play_url") or inner.get("videoInfo"):
+                return data
 
     @staticmethod
     def _video_url(info, meta, inner):

@@ -33,8 +33,7 @@ export function useTask({ notify, cancelled = '' } = {}) {
   return { busy, error, fail, task, cancel, run, active }
 }
 
-export function useVideoTask() {
-  const { busy, error, fail, task, cancel } = useTask()
+export function useObjectUrl() {
   const [url, save] = useState('')
   useEffect(
     () => () => {
@@ -43,6 +42,12 @@ export function useVideoTask() {
     [url],
   )
 
+  return [url, blob => save(blob ? URL.createObjectURL(blob) : '')]
+}
+
+export function useVideoTask() {
+  const { busy, error, fail, task, cancel } = useTask()
+  const [url, save] = useObjectUrl()
   function reset() {
     fail('')
     save('')
@@ -58,7 +63,7 @@ export function useVideoTask() {
       })
       if (signal.aborted) return
       if (receive) receive(result)
-      else save(URL.createObjectURL(result))
+      else save(result)
     })
   }
   return { busy, error, url, run, cancel, reset }

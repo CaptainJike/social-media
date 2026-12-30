@@ -56,9 +56,7 @@ export function Agenda() {
   if (!data) return <Hint>正在核对本机待办…</Hint>
   if (data.error)
     return (
-      <p>
-        无法核对待办 <button onClick={() => retry(nonce + 1)}>重试</button>
-      </p>
+      <p>无法核对待办 <button onClick={() => retry(nonce + 1)}>重试</button></p>
     )
   const rows = []
   for (const x of data.accounts) {
@@ -73,6 +71,27 @@ export function Agenda() {
     add(x.undecided, '核对定稿去向', 'publish/next', null, 15)
   }
   rows.sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity))
+  const renderAgenda = (r) => (
+    <a className="ops-row" href={r.href} key={r.href}>
+      <div>
+        <strong>{r.title} · {r.count}</strong>
+        <span> · {r.name}</span>
+      </div>
+      <small>{r.at ? new Date(r.at).toLocaleString() + ' · ' : ''}预计每项 {r.minutes} 分钟 →</small>
+    </a>
+  )
+  const renderChoice = (x) => (
+    <label key={x.id}>
+      <input
+        type="checkbox"
+        name="account"
+        value={x.id}
+        disabled={x.id === s.account.id}
+        defaultChecked={x.id === s.account.id || picked.includes(x.id)}
+      />{' '}
+      {x.name}
+    </label>
+  )
   return (
     <section className="ops agenda panel">
       <div className="section toolbar">
@@ -104,25 +123,11 @@ export function Agenda() {
               : '暂无计时、待登记或到期复盘。'}
         </Hint>
       )}
-      {rows.map((r) => (
-        <a className="ops-row" href={r.href} key={r.href}>
-          <div>
-            <strong>
-              {r.title} · {r.count}
-            </strong>
-            <span> · {r.name}</span>
-          </div>
-          <small>
-            {r.at ? new Date(r.at).toLocaleString() + ' · ' : ''}预计每项 {r.minutes} 分钟 →
-          </small>
-        </a>
-      ))}
+      {rows.map(renderAgenda)}
       {data.overlap && <Hint>存在重叠计时，已按区间去重。请回原项目核对。</Hint>}
       {open && (
         <Modal title="选择汇总账号" close={() => show(false)}>
-          <Hint>
-            只汇总本机选定账号的待办数、时间和去重工时。打开待办后进入对应账号。此选择仅在本浏览器当前账号生效。
-          </Hint>
+          <Hint>只汇总本机选定账号的待办数、时间和去重工时。打开待办后进入对应账号。此选择仅在本浏览器当前账号生效。</Hint>
           <form
             onSubmit={(ev) => {
               ev.preventDefault()
@@ -131,22 +136,9 @@ export function Agenda() {
               show(false)
             }}
           >
-            {data.choices.map((x) => (
-              <label key={x.id}>
-                <input
-                  type="checkbox"
-                  name="account"
-                  value={x.id}
-                  disabled={x.id === s.account.id}
-                  defaultChecked={x.id === s.account.id || picked.includes(x.id)}
-                />{' '}
-                {x.name}
-              </label>
-            ))}
+            {data.choices.map(renderChoice)}
             <small>所选可用账号累计人工用时 {(data.total / 3600000).toFixed(2)} 小时（截至上次汇总）</small>
-            <footer>
-              <button className="primary">应用选择</button>
-            </footer>
+            <footer><button className="primary">应用选择</button></footer>
           </form>
         </Modal>
       )}

@@ -5,7 +5,7 @@ import json
 import re
 from urllib.parse import parse_qs, urlparse
 
-from src.parsers.base_parser import BaseParser, parse_lyrics
+from src.parsers.base_parser import BaseParser, parse_lyrics, page_value
 
 
 class QQMusicParser(BaseParser):
@@ -71,17 +71,10 @@ class QQMusicParser(BaseParser):
         if not self.media_type and not self.vid and not self.songmid and not self.songid:
             self.media_type, self.vid, self.songmid, self.songid = self._detect_media(final_url)
 
-        match = re.search(
-            r"window\.__ssrFirstPageData__\s*=\s*(\"(?:\\.|[^\"\\])*\")",
-            self.html_content or "",
-            re.DOTALL,
-        )
-        if not match:
-            return
-
         try:
-            encoded_payload = json.loads(match.group(1))
-            payload = json.loads(encoded_payload)
+            payload = json.loads(page_value(self.html_content, "__ssrFirstPageData__"))
+            if not isinstance(payload, dict):
+                return
             data = payload.get("data") or payload
 
             # MV 页面 SSR 结构

@@ -120,6 +120,138 @@ export function Composer({ v, time, close }) {
   const bad = layers.some(
     (x) => x.invalid || x.start < 0 || x.end - x.start < 0.3 || x.end > original?.duration,
   )
+  const renderChip = (c, i) => (
+    <button
+      className={i === index ? 'soft' : ''}
+      key={i}
+      onClick={() => {
+        select(i)
+        jump(c.start + 0.01)
+      }}
+    >
+      卡片 {i + 1}
+    </button>
+  )
+  const renderTime = (k, i) => (
+    <Field
+      key={k}
+      label={<>{i ? '结束' : '开始'}（秒）</>}
+      type="number"
+      step=".01"
+      min="0"
+      max={original.duration}
+      value={card[k]}
+      onChange={(ev) => change({ [k]: Number(ev.target.value) })}
+      controlled
+    />
+  )
+  const renderLayer = (l, i) =>
+    current >= l.start && current < l.end ? (
+      <img
+        draggable={false}
+        alt="信息卡"
+        key={i}
+        className={index === i ? 'focused' : ''}
+        src={l.png}
+        style={{
+          left: (l.x * 100) / frame.w + '%',
+          top: (l.y * 100) / frame.h + '%',
+          width: (l.width * 100) / frame.w + '%',
+        }}
+        onPointerDown={(ev) => {
+          player.current.pause()
+          select(i)
+          ev.target.setPointerCapture(ev.pointerId)
+          drag.current = {
+            x: ev.clientX,
+            y: ev.clientY,
+            left: l.x,
+            top: l.y,
+            scale: frame.w / ev.target.parentElement.clientWidth,
+          }
+        }}
+        onPointerMove={(ev) => {
+          const d = drag.current
+          if (d && ev.target.hasPointerCapture(ev.pointerId))
+            change(
+              {
+                x: Math.round(
+                  clamp(d.left + (ev.clientX - d.x) * d.scale, frame.left, frame.right - l.width),
+                ),
+                y: Math.round(clamp(d.top + (ev.clientY - d.y) * d.scale, frame.top, frame.bottom)),
+              },
+              i,
+            )
+        }}
+        onLostPointerCapture={() => (drag.current = null)}
+      />
+    ) : null
+  const editFrame = () => (
+    <div className="editframe" style={{ aspectRatio: frame.width + '/' + frame.height }}>
+      <video
+        ref={player}
+        controls
+        playsInline
+        src={original.url}
+        onLoadedMetadata={() => jump(time)}
+        onTimeUpdate={(ev) => seek(ev.target.currentTime)}
+        onSeeked={(ev) => seek(ev.target.currentTime)}
+      />
+      <div className="safezone" />
+      {layers.map(renderLayer)}
+    </div>
+  )
+  const layerControls = () => (
+    <section>
+      <Section>
+        <h3>信息卡 · {stamp(current)}</h3>
+        <Action soft disabled={saving || cards.length >= 8} onClick={add} icon={Plus}>在此添加</Action>
+      </Section>
+      <Hint>拖动信息卡调整位置，虚线表示安全区。预览按 9∶16 居中裁切，保留原音轨与独立字幕。</Hint>
+      <div className="cardindex">{layers.map(renderChip)}</div>
+      {card && (
+        <fieldset disabled={saving}>
+          <Field
+            label="标签"
+            maxLength={48}
+            value={card.title}
+            placeholder="例如　视频时长"
+            onValue={(title) => change({ title })}
+          />
+          <Field
+            label="重点 · 数值请带单位"
+            maxLength={48}
+            value={card.value}
+            placeholder="例如　5 秒"
+            onValue={(value) => change({ value })}
+          />
+          <Pair>{['start', 'end'].map(renderTime)}</Pair>
+          <Section>
+            <Action link onClick={() => jump(card.start + 0.01)} icon={Clock}>定位卡片</Action>
+            <Action
+              link
+              onClick={() => {
+                set(cards.filter((_, i) => i !== index))
+                select(0)
+              }}
+              icon={Trash2}
+            >
+              移除卡片
+            </Action>
+          </Section>
+        </fieldset>
+      )}
+      {bad && <p className="warn">请填满两行，文字过长请精简。每张卡至少显示 0.3 秒，且须在片长内。</p>}
+      {error && <p className="warn">{error}</p>}
+      <footer>
+        <small>{frame.width} × {frame.height} · 本地转码，原文件保留</small>
+        <Action primary onClick={save} disabled={saving || bad}>
+          {saving ? <LoaderCircle size={16} /> : <Film size={16} />}
+          {saving ? '合成中…' : '另存为新版本'}
+        </Action>
+      </footer>
+    </section>
+  )
   return (
     <Modal
       wide
@@ -132,142 +264,8 @@ export function Composer({ v, time, close }) {
         <p>原片已更改或移走，无法重新合成。请恢复原始导出文件。</p>
       ) : (
         <div className="editgrid">
-          <div className="editframe" style={{ aspectRatio: frame.width + '/' + frame.height }}>
-            <video
-              ref={player}
-              controls
-              playsInline
-              src={original.url}
-              onLoadedMetadata={() => jump(time)}
-              onTimeUpdate={(ev) => seek(ev.target.currentTime)}
-              onSeeked={(ev) => seek(ev.target.currentTime)}
-            />
-            <div className="safezone" />
-            {layers.map((l, i) =>
-              current >= l.start && current < l.end ? (
-                <img
-                  draggable={false}
-                  alt="信息卡"
-                  key={i}
-                  className={index === i ? 'focused' : ''}
-                  src={l.png}
-                  style={{
-                    left: (l.x * 100) / frame.w + '%',
-                    top: (l.y * 100) / frame.h + '%',
-                    width: (l.width * 100) / frame.w + '%',
-                  }}
-                  onPointerDown={(ev) => {
-                    player.current.pause()
-                    select(i)
-                    ev.target.setPointerCapture(ev.pointerId)
-                    drag.current = {
-                      x: ev.clientX,
-                      y: ev.clientY,
-                      left: l.x,
-                      top: l.y,
-                      scale: frame.w / ev.target.parentElement.clientWidth,
-                    }
-                  }}
-                  onPointerMove={(ev) => {
-                    const d = drag.current
-                    if (d && ev.target.hasPointerCapture(ev.pointerId))
-                      change(
-                        {
-                          x: Math.round(
-                            clamp(d.left + (ev.clientX - d.x) * d.scale, frame.left, frame.right - l.width),
-                          ),
-                          y: Math.round(clamp(d.top + (ev.clientY - d.y) * d.scale, frame.top, frame.bottom)),
-                        },
-                        i,
-                      )
-                  }}
-                  onLostPointerCapture={() => (drag.current = null)}
-                />
-              ) : null,
-            )}
-          </div>
-          <section>
-            <Section>
-              <h3>信息卡 · {stamp(current)}</h3>
-              <Action soft disabled={saving || cards.length >= 8} onClick={add} icon={Plus}>
-                在此添加
-              </Action>
-            </Section>
-            <Hint>拖动信息卡调整位置，虚线表示安全区。预览按 9∶16 居中裁切，保留原音轨与独立字幕。</Hint>
-            <div className="cardindex">
-              {layers.map((c, i) => (
-                <button
-                  className={i === index ? 'soft' : ''}
-                  key={i}
-                  onClick={() => {
-                    select(i)
-                    jump(c.start + 0.01)
-                  }}
-                >
-                  卡片 {i + 1}
-                </button>
-              ))}
-            </div>
-            {card && (
-              <fieldset disabled={saving}>
-                <Field
-                  label="标签"
-                  maxLength={48}
-                  value={card.title}
-                  placeholder="例如　视频时长"
-                  onValue={(title) => change({ title })}
-                />
-                <Field
-                  label="重点 · 数值请带单位"
-                  maxLength={48}
-                  value={card.value}
-                  placeholder="例如　5 秒"
-                  onValue={(value) => change({ value })}
-                />
-                <Pair>
-                  {['start', 'end'].map((k, i) => (
-                    <Field
-                      key={k}
-                      label={<>{i ? '结束' : '开始'}（秒）</>}
-                      type="number"
-                      step=".01"
-                      min="0"
-                      max={original.duration}
-                      value={card[k]}
-                      onChange={(ev) => change({ [k]: Number(ev.target.value) })}
-                      controlled
-                    />
-                  ))}
-                </Pair>
-                <Section>
-                  <Action link onClick={() => jump(card.start + 0.01)} icon={Clock}>
-                    定位卡片
-                  </Action>
-                  <Action
-                    link
-                    onClick={() => {
-                      set(cards.filter((_, i) => i !== index))
-                      select(0)
-                    }}
-                    icon={Trash2}
-                  >
-                    移除卡片
-                  </Action>
-                </Section>
-              </fieldset>
-            )}
-            {bad && <p className="warn">请填满两行，文字过长请精简。每张卡至少显示 0.3 秒，且须在片长内。</p>}
-            {error && <p className="warn">{error}</p>}
-            <footer>
-              <small>
-                {frame.width} × {frame.height} · 本地转码，原文件保留
-              </small>
-              <Action primary onClick={save} disabled={saving || bad}>
-                {saving ? <LoaderCircle size={16} /> : <Film size={16} />}
-                {saving ? '合成中…' : '另存为新版本'}
-              </Action>
-            </footer>
-          </section>
+          {editFrame()}
+          {layerControls()}
         </div>
       )}
     </Modal>

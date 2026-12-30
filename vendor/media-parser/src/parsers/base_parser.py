@@ -1,8 +1,36 @@
+import json
 import random
 from configs.general_constants import USER_AGENT_PC
 import re
 from src.utils.parser_transport import ParserSession
 from utils.page import document
+
+
+def page_value(html, name, *, javascript=False):
+    """Read only the first assigned JSON value. Never evaluate page code."""
+    if not html:
+        return None
+    match = re.search(r'window\.' + re.escape(name) + r'\s*=\s*', html)
+    if not match:
+        return None
+    start = match.end()
+    try:
+        return json.JSONDecoder().raw_decode(html, start)[0]
+    except ValueError:
+        if not javascript:
+            return None
+    end = html.find("</script>", start)
+    fragment = html[start:end if end >= 0 else None]
+    # A few mobile states contain JS placeholders. Leave quoted text unchanged.
+    def literal(m):
+        if m[0].startswith('"'):
+            return m[0]
+        return {"Map": "{}", "Set": "[]"}.get(m[1], "null")
+    pattern = r'"(?:[^"\\]|\\.)*"|\bundefined\b|new\s+(Map|Set|Date)\s*\([^)]*\)'
+    try:
+        return json.JSONDecoder().raw_decode(re.sub(pattern, literal, fragment))[0]
+    except ValueError:
+        return None
 
 
 class BaseParser:

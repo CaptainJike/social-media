@@ -1,9 +1,8 @@
 import base64
-import json
 import re
 
 from configs.general_constants import USER_AGENT_M
-from src.parsers.base_parser import TextTitleParser
+from src.parsers.base_parser import TextTitleParser, page_value
 
 
 class MeipaiParser(TextTitleParser):
@@ -69,14 +68,9 @@ class MeipaiParser(TextTitleParser):
         try:
             resp = self.get(target_url)
 
-            start_idx = resp.text.find("window.PHPDATA = ")
-            if start_idx == -1:
+            phpdata = page_value(resp.text, "PHPDATA")
+            if not isinstance(phpdata, dict):
                 return
-
-            start_json = start_idx + len("window.PHPDATA = ")
-            decoder = json.JSONDecoder()
-            phpdata, _ = decoder.raw_decode(resp.text, start_json)
-
             media_info = phpdata.get("mediaInfo", {})
             raw_title = media_info.get("caption_origin") or media_info.get("caption")
             if raw_title:
