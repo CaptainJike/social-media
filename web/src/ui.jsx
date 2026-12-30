@@ -1,5 +1,5 @@
 import { localDate } from '../../modules/topics/dates.mjs'
-import { coversFor, findId, sourceVideos, forEpisode, latestExports } from './versions.mjs'
+import { coversFor, findId, sourceVideos, forEpisode, pendingReviews } from './versions.mjs'
 export { projectFor, versions, latestExports } from './versions.mjs'
 import React, { createContext, useState, useContext, useEffect, useRef } from 'react'
 import {
@@ -20,13 +20,20 @@ export { reviewLabel }
 export const AppContext = createContext(null)
 export const useApp = () => useContext(AppContext)
 import { defaultKinds as kinds, currencies } from '../../modules/topics/preferences.mjs'
-export const money = (n, currency = 'CNY') => (n == null ? '待对账' : currencies[currency] + Number(n).toFixed(2))
+export const money = (n, currency = 'CNY') =>
+  n == null ? '待对账' : currencies[currency] + Number(n).toFixed(2)
 export const clock = (t) =>
   [Math.floor((t || 0) / 60), Math.floor((t || 0) % 60)].map((x) => String(x).padStart(2, '0')).join(':')
 export const stamp = (t) => clock(t) + '.' + Math.floor((t % 1) * 10)
-export const day = (t) => (t ? new Date(t).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) : '—')
+export const day = (t) =>
+  t ? new Date(t).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) : '—'
 export const pathFor = (p, port) =>
-  'http://127.0.0.1:' + port + '/projects/' + encodeURIComponent(p.id) + '/canvas/' + encodeURIComponent(p.canvas)
+  'http://127.0.0.1:' +
+  port +
+  '/projects/' +
+  encodeURIComponent(p.id) +
+  '/canvas/' +
+  encodeURIComponent(p.canvas)
 export function totals(fees) {
   let spent = 0,
     held = 0,
@@ -37,15 +44,22 @@ export function totals(fees) {
     else if (fee.status === '在途' || fee.status === '待对账') held += cents
     else if (fee.status === '预估') planned += cents
   }
-  return { spent: spent / 100, held: held / 100, planned: planned / 100, total: (spent + held + planned) / 100 }
+  return {
+    spent: spent / 100,
+    held: held / 100,
+    planned: planned / 100,
+    total: (spent + held + planned) / 100,
+  }
 }
 export function versionLabel(v) {
   if (!v.returned) return v.title
   const name = v.kind === 'concat' ? 'Concat' : 'OpenTV'
-  return name + ' · 回传 V' + v.number + (v.revision ? ' · 分镜第 ' + v.revision + ' 版' : '') + ' · ' + v.title
+  return (
+    name + ' · 回传 V' + v.number + (v.revision ? ' · 分镜第 ' + v.revision + ' 版' : '') + ' · ' + v.title
+  )
 }
 export function nextReview(list) {
-  return [...latestExports(list).values()].find((x) => x.result !== '通过') || list[0]
+  return pendingReviews(list)[0] || list[0]
 }
 export function deliveryStage(episode, latest) {
   if (!latest) return episode.stage
@@ -71,7 +85,8 @@ export function deferred(load, name) {
           loaded = module[name]
           setView(() => loaded)
         },
-        () => setView(() => () => <p role="alert">组件未能加载。请保留未保存的内容，检查工作台后刷新页面。</p>),
+        () =>
+          setView(() => () => <p role="alert">组件未能加载。请保留未保存的内容，检查工作台后刷新页面。</p>),
       )
     }, [View])
     return View ? <View {...props} /> : <p role="status">正在载入…</p>
@@ -138,6 +153,28 @@ export function External(props) {
   return <a className="textlink" target="_blank" rel="noopener noreferrer" {...props} />
 }
 
+export function Hint(props) {
+  return <p className="helper" {...props} />
+}
+
+export function Fold({ title, tool, children, ...props }) {
+  return (
+    <details className={tool ? 'production-tools' : undefined} {...props}>
+      <summary>{title}</summary>
+      {children}
+    </details>
+  )
+}
+
+export function Heading({ title, children }) {
+  return (
+    <div className="section">
+      <h2>{title}</h2>
+      {children}
+    </div>
+  )
+}
+
 export function Alert({ children }) {
   return children ? (
     <p role="alert" className="warn">
@@ -156,6 +193,18 @@ export function IconButton({ label, className = '', children, ...props }) {
 export function TabButton({ active, ...props }) {
   return <Action aria-pressed={active} className={active ? 'active' : ''} {...props} />
 }
+export function Tabs({ options, value, change, label, children, className = 'tabs' }) {
+  return (
+    <div className={className}>
+      {options.map((key) => (
+        <TabButton key={key} active={value === key} onClick={() => change(key)}>
+          {label ? label(key) : key}
+        </TabButton>
+      ))}
+      {children}
+    </div>
+  )
+}
 export function NewTopicButton({ primary = true }) {
   const { edit } = useApp()
   return (
@@ -164,7 +213,7 @@ export function NewTopicButton({ primary = true }) {
     </Action>
   )
 }
-export function Modal({ title, close, children, wide }) {
+export function Modal({ title, close, children, wide, onSubmit, formClass, submit }) {
   const dialog = useRef(null)
   useEffect(() => {
     const d = dialog.current
@@ -189,7 +238,18 @@ export function Modal({ title, close, children, wide }) {
           <h2>{title}</h2>
           <IconButton label="关闭" onClick={close} icon={X} />
         </header>
-        {children}
+        {onSubmit ? (
+          <form onSubmit={onSubmit} className={formClass}>
+            {children}
+            {submit && (
+              <footer>
+                <Submit>{submit}</Submit>
+              </footer>
+            )}
+          </form>
+        ) : (
+          children
+        )}
       </div>
     </dialog>
   )
@@ -212,12 +272,22 @@ export function Select({ options, empty, onValue, onChange, ...props }) {
   )
 }
 
-export function Field({ label, name, value, options, multi = false, onValue, controlled = !!onValue, ...props }) {
+export function Field({
+  label,
+  name,
+  value,
+  options,
+  multi = false,
+  onValue,
+  controlled = !!onValue,
+  plain,
+  ...props
+}) {
   const opts = { name, [controlled ? 'value' : 'defaultValue']: value ?? '', ...props }
   if (onValue) opts.onChange = (e) => onValue(e.target.value)
   return (
-    <label className="field">
-      <span>{label}</span>
+    <label className={plain ? undefined : 'field'}>
+      {plain ? label : <span>{label}</span>}
       {options ? (
         <Select {...opts} options={options} />
       ) : multi ? (

@@ -1,5 +1,5 @@
-import { useCover, formValues, Action, Modal, Field, useApp, versionLabel } from './ui'
-import React, { useEffect, useRef, useState } from 'react'
+import { useCover, formValues, Action, Modal, Field, useApp, versionLabel, Hint } from './ui'
+import { useEffect, useRef, useState } from 'react'
 import { Upload, ScanSearch, ExternalLink } from 'lucide-react'
 import { api } from './scope'
 import { RuntimeTools } from './runtime'
@@ -88,9 +88,9 @@ export function Douyin({ v, close }) {
   return (
     <Modal title="发布到抖音" close={close}>
       <div className="douyin">
-        <p className="helper">
+        <Hint>
           {s.account.name} · {versionLabel(v)}
-        </p>
+        </Hint>
         {!state && !error && <p role="status">读取本地记录…</p>}
         {state && (
           <>
@@ -205,7 +205,13 @@ function CopyForm({ v, draft, disabled, send, edit }) {
   return (
     <form onSubmit={submit} onChange={edit}>
       <fieldset disabled={disabled}>
-        <Field label="作品标题" name="title" required maxLength={90} value={draft?.title ?? v.episode.title} />
+        <Field
+          label="作品标题"
+          name="title"
+          required
+          maxLength={90}
+          value={draft?.title ?? v.episode.title}
+        />
         <Field
           label="作品简介"
           name="description"
@@ -234,7 +240,7 @@ function CopyForm({ v, draft, disabled, send, edit }) {
           />
         </div>
         {preview || <small>可从素材库选择 JPG 或 PNG 封面，也可在抖音编辑页设置。</small>}
-        <p className="helper">预检只在本机保存。查重会把标题发给抖音，确认后才上传文件。最后由你在抖音点击发布。</p>
+        <Hint>预检只在本机保存。查重会把标题发给抖音，确认后才上传文件。最后由你在抖音点击发布。</Hint>
         <footer>
           <button type="submit" value="check">
             <ScanSearch size={16} />

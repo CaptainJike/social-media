@@ -1,16 +1,14 @@
-import { fail } from '../input.mjs'
-export function recordMetrics(s, a, { getEpisode, edit, str, check, created, id, windows }) {
-  const e = getEpisode(),
-    url = str(a.url, 500, true)
+import { metricFields } from '../topics/records.mjs'
+import { check, fail } from '../input.mjs'
+export function recordMetrics({ find, edit, changes }, a, episode, str, created, id, windows) {
+  const url = str(a.url, 500, true)
   check(/^https?:\/\/[^\s]+$/i.test(url), '请输入作品链接')
   const old = a.id == null ? null : edit('metrics')
-  check(a.id == null || old?.episode === e.id, '复盘记录不属于该项目，请核对账号和项目')
+  check(a.id == null || old?.episode === episode, '复盘记录不属于该项目，请核对账号和项目')
   if (old && a.expectedUpdated !== undefined && a.expectedUpdated !== old.updated)
     fail('复盘记录已更新，请先复制输入再刷新', 409)
-  const other = s.metrics.find(
-    (x) => x.episode === e.id && x.window === a.window && x.url === url && x.id !== old?.id,
-  )
-  if (other)
+  const other = find('metrics', 'episode=? AND window=? AND url=?', episode, a.window, url)
+  if (other && other.id !== old?.id)
     fail(
       '该链接和窗口已有记录（' +
         (other.platform || '平台未填') +
@@ -20,14 +18,8 @@ export function recordMetrics(s, a, { getEpisode, edit, str, check, created, id,
       409,
     )
   check((old && old.window === a.window) || windows.includes(a.window), '观察窗口无效')
-  const row = { episode: e.id, window: a.window, url, updated: created }
-  for (const [k, label] of Object.entries({
-    plays: '播放量',
-    followers: '新增关注',
-    retention: '5 秒留存率',
-    finish: '完播率',
-    hours: '制作耗时',
-  })) {
+  const row = { episode, window: a.window, url, updated: created }
+  for (const [k, label, unit] of metricFields) {
     const value = a[k] === undefined ? old?.[k] : a[k]
     if (value == null || value === '') {
       row[k] = null
@@ -35,7 +27,7 @@ export function recordMetrics(s, a, { getEpisode, edit, str, check, created, id,
     }
     const n = Number(value)
     const numeric = typeof value === 'number' || typeof value === 'string'
-    if (k === 'plays' || k === 'followers')
+    if (!unit)
       check(
         numeric && /^\d+$/.test(String(value)) && Number.isSafeInteger(n),
         label + '应为非负安全整数',
@@ -45,7 +37,7 @@ export function recordMetrics(s, a, { getEpisode, edit, str, check, created, id,
         numeric && /^\d+(?:\.\d{1,2})?$/.test(String(value)) && n <= Number.MAX_SAFE_INTEGER,
         label + '应为非负数，最多两位小数',
       )
-      if (k !== 'hours') check(n <= 100, label + '应在 0 到 100 之间')
+      if (unit === '%') check(n <= 100, label + '应在 0 到 100 之间')
     }
     row[k] = n
   }
@@ -66,5 +58,5 @@ export function recordMetrics(s, a, { getEpisode, edit, str, check, created, id,
   }
   if (row.startAt && row.endAt) check(row.startAt < row.endAt, '期末时间必须晚于期初')
   if (old) Object.assign(old, row)
-  else s.metrics = [{ ...row, id }, ...s.metrics]
+  else changes.metrics = { ...row, id }
 }

@@ -1,10 +1,10 @@
-import { findId, forEpisode } from './versions.mjs'
+import { findId, forEpisode, versionIndex, latestExports } from './versions.mjs'
 import { Douyin } from './douyin'
 import { ScriptCheck, DeliveryCheck } from './production'
 import { Footage } from './footage'
 import { Composer } from './composer'
 import { scope } from './scope'
-import React, { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import {
   Download,
   Upload,
@@ -21,7 +21,6 @@ import {
   Select,
   Action,
   IconButton,
-  TabButton,
   useApp,
   versions,
   nextReview,
@@ -36,6 +35,10 @@ import {
   Empty,
   Modal,
   Brief,
+  Fold,
+  Heading,
+  Hint,
+  Tabs,
 } from './ui'
 const seconds = (ts) =>
   ts
@@ -59,11 +62,11 @@ export function Review({ id }) {
   const list = versions(s)
   // A decision must not switch the player to the next project while the user is still watching.
   const initial = useRef()
-  const v = list.find((x) => x.key === (id || initial.current)) || (id ? undefined : nextReview(list))
+  const v = versionIndex(list).get(id || initial.current) || (id ? undefined : nextReview(list))
   useEffect(() => {
     if (v) initial.current = v.key
   }, [v?.key])
-  const latest = list.find((x) => x.episode.id === v?.episode.id)
+  const latest = latestExports(list).get(v?.episode.id)
   if (id && !v)
     return (
       <div className="panel">
@@ -141,7 +144,7 @@ function Player({ v, list }) {
   const notes = all.filter((n) => n.version === v.key).sort((a, b) => a.time - b.time)
   const history = all.filter((n) => n.version !== v.key)
   const open = notes.filter((n) => !n.resolved)
-  const available = new Set(list.filter((x) => x.episode.id === e.id).map((x) => x.key))
+  const available = versionIndex(list)
   const format = v.format || 'mp4'
   const [fallback, playback] = useState(false)
   const [previewUrl, showPreview] = useState('')
@@ -233,16 +236,20 @@ function Player({ v, list }) {
           {!v.burned && sub && range && <span className="subtitle">{range.text}</span>}
         </div>
         {fallback && (
-          <p className="helper" role="status">
+          <Hint role="status">
             {previewError
               ? '预览失败，请下载原件核对格式。'
               : previewUrl
                 ? '正在播放兼容预览，下载可查看原件。'
                 : '浏览器无法直接播放，正在本机准备兼容预览…'}
-          </p>
+          </Hint>
         )}
         <div className="controls">
-          <button onClick={() => show(!sub)} disabled={v.burned || !cues.length} className={sub ? 'ison' : ''}>
+          <button
+            onClick={() => show(!sub)}
+            disabled={v.burned || !cues.length}
+            className={sub ? 'ison' : ''}
+          >
             <Captions size={18} />
             {v.burned ? '已嵌入 HUD 字幕' : !cues.length ? '无字幕' : sub ? '字幕已开' : '字幕已关'}
           </button>
@@ -258,10 +265,9 @@ function Player({ v, list }) {
         </div>
       </section>
       <section className="panel reviewbody">
-        <div className="section">
-          <h2>{e.title}</h2>
+        <Heading title={e.title}>
           <Badge tone={v.result === '通过' ? 'green' : 'blue'}>{reviewLabel(v.result)}</Badge>
-        </div>
+        </Heading>
         <p className="fileinfo">
           {clock(v.duration)}　{v.width} × {v.height}　{v.fps} fps　{v.frames} 帧　{' '}
           {v.audio ? '含音轨' : v.audio === false ? '无音轨' : '音轨待查'}
@@ -271,17 +277,23 @@ function Player({ v, list }) {
           v.width &&
           v.height &&
           s.options.ratio !== 'source' &&
-          Math.abs(v.width / v.height - { vertical: 9 / 16, horizontal: 16 / 9, square: 1 }[s.options.ratio]) >
-            0.01 && <p className="warn">此工程的画幅与账号默认设置不同，请核对画幅设置。</p>}
+          Math.abs(
+            v.width / v.height - { vertical: 9 / 16, horizontal: 16 / 9, square: 1 }[s.options.ratio],
+          ) > 0.01 && <p className="warn">此工程的画幅与账号默认设置不同，请核对画幅设置。</p>}
         {format === 'mp4' && <Footage key={v.url} source={v} player={video} />}
         {open.length > 0 && (
           <small>定稿前请先处理当前版本的笔记。{v.draft && '点击「编辑字幕」可定位到首条未处理笔记。'}</small>
         )}
         <DeliveryCheck key={'delivery-' + v.key} version={v} openCount={open.length} />
-        {!!cues.length && <ScriptCheck key={v.key} initial={cues.map((x) => x.text).join('\n')} name={v.title} />}
+        {!!cues.length && (
+          <ScriptCheck key={v.key} initial={cues.map((x) => x.text).join('\n')} name={v.title} />
+        )}
         <div className="downloads">
           {v.draft && (
-            <a className="btn soft" href={'#captions/' + e.id + '/' + v.draft + (open.length ? '/' + v.key : '')}>
+            <a
+              className="btn soft"
+              href={'#captions/' + e.id + '/' + v.draft + (open.length ? '/' + v.key : '')}
+            >
               <Captions size={15} /> 编辑字幕
             </a>
           )}
@@ -317,14 +329,12 @@ function Player({ v, list }) {
             </Action>
           )}
         </div>
-        <div className="tabs">
-          {['修改笔记', '字幕时间轴', '来源与费用'].map((x) => (
-            <TabButton key={x} active={section === x} onClick={() => tab(x)}>
-              {x}
-              {x === '修改笔记' && open.length ? ' (' + open.length + ')' : ''}
-            </TabButton>
-          ))}
-        </div>
+        <Tabs
+          options={['修改笔记', '字幕时间轴', '来源与费用']}
+          value={section}
+          change={tab}
+          label={(x) => x + (x === '修改笔记' && open.length ? ' (' + open.length + ')' : '')}
+        />
         {section === '修改笔记' ? (
           <>
             <form onSubmit={comment} className="comment">
@@ -344,7 +354,7 @@ function Player({ v, list }) {
               </div>
             </form>
             <div className="scrollnotes">
-              {!notes.length && <p className="helper">本版还没有笔记。暂停视频，记下想改的地方。</p>}
+              {!notes.length && <Hint>本版还没有笔记。暂停视频，记下想改的地方。</Hint>}
               {notes.map((n) => (
                 <div className={'note ' + (n.resolved ? 'done' : '')} key={n.id}>
                   <Action link onClick={() => seek(n.time)}>
@@ -355,8 +365,7 @@ function Player({ v, list }) {
                 </div>
               ))}
               {history.length > 0 && (
-                <details className="past-notes">
-                  <summary>其他版本的笔记（{history.length}）</summary>
+                <Fold className="past-notes" title={<>其他版本的笔记（{history.length}）</>}>
                   {history.map((n) => (
                     <div key={n.id} className={'note ' + (n.resolved ? 'done' : '')}>
                       <span className="grow">
@@ -365,7 +374,7 @@ function Player({ v, list }) {
                         </small>
                         {n.text}
                       </span>
-                      {available.has(n.version) && (
+                      {available.get(n.version)?.episode.id === e.id && (
                         <a className="textlink" href={'#review/' + n.version}>
                           查看原版
                         </a>
@@ -373,14 +382,18 @@ function Player({ v, list }) {
                       {resolveButton(n)}
                     </div>
                   ))}
-                </details>
+                </Fold>
               )}
             </div>
           </>
         ) : section === '字幕时间轴' ? (
           <div className="scrollnotes">
             {cues.map((c, i) => (
-              <button key={i} className={'cue ' + (range === c ? 'current' : '')} onClick={() => seek(c.start)}>
+              <button
+                key={i}
+                className={'cue ' + (range === c ? 'current' : '')}
+                onClick={() => seek(c.start)}
+              >
                 <Play size={14} />
                 {stamp(c.start)}　{c.text}
               </button>
@@ -430,11 +443,11 @@ function Player({ v, list }) {
           )}
         </footer>
         {v.result === '通过' && (
-          <p className="helper">
+          <Hint>
             {format === 'mp4'
               ? '此版已定稿。上传需单独确认，最终在抖音发布。'
               : '此版已定稿。抖音上传助手仅支持 MP4，请先导出 MP4 版本。'}
-          </p>
+          </Hint>
         )}
         {v.result === '通过' && (
           <a className="btn" href={'#publish/' + v.key}>

@@ -1,9 +1,10 @@
+import { episodeVersion } from '../../modules/topics/records.mjs'
 import { useTask } from './task'
 import { cardFrame } from '../../modules/editor/frame.mjs'
 import { api } from './scope'
-import React, { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Trash2, Plus, Film, Clock, LoaderCircle } from 'lucide-react'
-import { Action, useApp, projectFor, Modal, stamp } from './ui'
+import { Action, useApp, projectFor, Modal, stamp, Field, Hint } from './ui'
 
 function paint(c) {
   const canvas = document.createElement('canvas')
@@ -57,12 +58,7 @@ const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
 export function Composer({ v, time, close }) {
   const { s, refresh } = useApp(),
     p = projectFor(s, v.episode)
-  const original =
-    v.local && !v.draft
-      ? [...(p?.exports || []), ...s.captionVersions.filter((x) => x.episodeId === v.episode.id)].find(
-          (x) => x.key === v.source,
-        )
-      : v
+  const original = v.local && !v.draft ? episodeVersion(s, v.episode, v.source) : v
   const frame = useMemo(() => cardFrame(original || v), [original, v])
   const [cards, set] = useState(v.cards || []),
     [index, select] = useState(0),
@@ -121,7 +117,9 @@ export function Composer({ v, time, close }) {
       location.hash = 'review/' + data.id
     })
   }
-  const bad = layers.some((x) => x.invalid || x.start < 0 || x.end - x.start < 0.3 || x.end > original?.duration)
+  const bad = layers.some(
+    (x) => x.invalid || x.start < 0 || x.end - x.start < 0.3 || x.end > original?.duration,
+  )
   return (
     <Modal
       wide
@@ -195,9 +193,7 @@ export function Composer({ v, time, close }) {
                 在此添加
               </Action>
             </div>
-            <p className="helper">
-              拖动信息卡调整位置，虚线表示安全区。预览按 9∶16 居中裁切，保留原音轨与独立字幕。
-            </p>
+            <Hint>拖动信息卡调整位置，虚线表示安全区。预览按 9∶16 居中裁切，保留原音轨与独立字幕。</Hint>
             <div className="cardindex">
               {layers.map((c, i) => (
                 <button
@@ -214,37 +210,33 @@ export function Composer({ v, time, close }) {
             </div>
             {card && (
               <fieldset disabled={saving}>
-                <label className="field">
-                  <span>标签</span>
-                  <input
-                    maxLength={48}
-                    value={card.title}
-                    placeholder="例如　视频时长"
-                    onChange={(ev) => change({ title: ev.target.value })}
-                  />
-                </label>
-                <label className="field">
-                  <span>重点 · 数值请带单位</span>
-                  <input
-                    maxLength={48}
-                    value={card.value}
-                    placeholder="例如　5 秒"
-                    onChange={(ev) => change({ value: ev.target.value })}
-                  />
-                </label>
+                <Field
+                  label="标签"
+                  maxLength={48}
+                  value={card.title}
+                  placeholder="例如　视频时长"
+                  onValue={(title) => change({ title })}
+                />
+                <Field
+                  label="重点 · 数值请带单位"
+                  maxLength={48}
+                  value={card.value}
+                  placeholder="例如　5 秒"
+                  onValue={(value) => change({ value })}
+                />
                 <div className="pair">
                   {['start', 'end'].map((k, i) => (
-                    <label key={k} className="field">
-                      <span>{i ? '结束' : '开始'}（秒）</span>
-                      <input
-                        type="number"
-                        step=".01"
-                        min="0"
-                        max={original.duration}
-                        value={card[k]}
-                        onChange={(ev) => change({ [k]: Number(ev.target.value) })}
-                      />
-                    </label>
+                    <Field
+                      key={k}
+                      label={<>{i ? '结束' : '开始'}（秒）</>}
+                      type="number"
+                      step=".01"
+                      min="0"
+                      max={original.duration}
+                      value={card[k]}
+                      onChange={(ev) => change({ [k]: Number(ev.target.value) })}
+                      controlled
+                    />
                   ))}
                 </div>
                 <div className="section">

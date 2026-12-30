@@ -1,6 +1,6 @@
 import { check } from '../input.mjs'
 import { randomUUID } from 'node:crypto'
-import { episodeVersion } from '../topics/commands.mjs'
+import { episodeVersion, publicationPhases, isArchived, isCover } from '../topics/records.mjs'
 
 function text(value = '', limit = 60) {
   check(typeof value === 'string' && value.trim().length <= limit, '请核对文字长度')
@@ -8,9 +8,7 @@ function text(value = '', limit = 60) {
 }
 function instant(value) {
   check(
-    typeof value === 'string' &&
-      /(Z|[+-]\d\d:\d\d)$/.test(value) &&
-      Number.isFinite(Date.parse(value)),
+    typeof value === 'string' && /(Z|[+-]\d\d:\d\d)$/.test(value) && Number.isFinite(Date.parse(value)),
     '请填写有效时间和时区',
   )
   return Date.parse(value)
@@ -22,7 +20,7 @@ export function operations(db) {
     briefs: db.prepare('SELECT * FROM briefs').all(),
   }
 }
-export function updateOperations(db, s, a, lib, options) {
+export function updateOperations(db, find, a, lib, options) {
   const now = Date.now()
   if (a.type === 'watch') {
     const w = db.prepare('SELECT * FROM watches WHERE id=?').get(text(a.id))
@@ -37,34 +35,30 @@ export function updateOperations(db, s, a, lib, options) {
     )
     return
   }
-  const e = s.episodes.find((x) => x.id === a.episode)
+  const e = find('episodes', 'id=?', a.episode)
   check(e, '请选择当前账号的项目')
   if (a.type === 'brief') {
-    db.prepare(
-      'INSERT INTO briefs VALUES(?,?) ON CONFLICT(episode) DO UPDATE SET body=excluded.body',
-    ).run(e.id, text(a.body, 3000))
+    db.prepare('INSERT INTO briefs VALUES(?,?) ON CONFLICT(episode) DO UPDATE SET body=excluded.body').run(
+      e.id,
+      text(a.body, 3000),
+    )
     return
   }
-  const old =
-    a.id == null ? null : db.prepare('SELECT * FROM publications WHERE id=?').get(text(a.id))
+  const old = a.id == null ? null : db.prepare('SELECT * FROM publications WHERE id=?').get(text(a.id))
   check(
     a.id == null || (old && old.episode === e.id && old.version === a.version),
     '记录或版本不匹配，请重新选择定稿',
   )
   const v = episodeVersion(lib, e, a.version)
-  const review = s.reviews.find((r) => r.version === a.version && r.episode === e.id)
+  const review = find('reviews', 'version=? AND episode=?', a.version, e.id)
   const phase = a.phase
-  check(['计划中', '待核对', '已发布', '仅归档', '取消'].includes(phase), '请选择状态')
+  check(publicationPhases.includes(phase), '请选择状态')
   const published = phase === '已发布'
   check(old?.phase !== '已发布' || published, '已发布记录请更正，不能撤销观察历史')
-  const disabled = phase === '取消' || phase === '仅归档'
+  const disabled = isArchived(phase)
   if (!(old && disabled)) {
     check(v && review?.result === '通过', '请先核对对应版本并定稿')
-    check(
-      !old || old.approval === review.id || a.reconfirmed === true,
-      '定稿已变更，请重新核对本版',
-      409,
-    )
+    check(!old || old.approval === review.id || a.reconfirmed === true, '定稿已变更，请重新核对本版', 409)
   }
   const platform = text(a.platform)
   check(platform || disabled, '请填写目标平台')
@@ -72,11 +66,7 @@ export function updateOperations(db, s, a, lib, options) {
   const cover = text(a.cover, 128)
   if (cover && !(old && disabled))
     check(
-      cover === 'version'
-        ? v.cover
-        : lib.assets.some(
-            (x) => x.id === cover && x.type === 'image' && /^(png|jpe?g)$/i.test(x.format),
-          ),
+      cover === 'version' ? v.cover : lib.assets.some((x) => x.id === cover && isCover(x)),
       '封面不属于当前账号或已失效',
     )
   const id = old?.id ?? randomUUID()
@@ -90,10 +80,7 @@ export function updateOperations(db, s, a, lib, options) {
       target = new URL(url)
     } catch {}
     check(
-      target &&
-        ['http:', 'https:'].includes(target.protocol) &&
-        !target.username &&
-        !target.password,
+      target && ['http:', 'https:'].includes(target.protocol) && !target.username && !target.password,
       '请填写作品链接',
     )
     at = instant(a.published)
@@ -103,9 +90,7 @@ export function updateOperations(db, s, a, lib, options) {
       '此链接已有发布记录',
       409,
     )
-    for (const w of db
-      .prepare('SELECT * FROM watches WHERE publication=? AND metric IS NOT NULL')
-      .all(id)) {
+    for (const w of db.prepare('SELECT * FROM watches WHERE publication=? AND metric IS NOT NULL').all(id)) {
       check(w.captured >= at, '发布时间晚于已有观察，请核对实际时间')
       check(
         !db

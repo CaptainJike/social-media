@@ -1,5 +1,5 @@
 import { useTask } from './task'
-import React from 'react'
+
 import { Download, CheckCircle2 } from 'lucide-react'
 import { api } from './scope'
 import { Action, Alert, useApp } from './ui'
@@ -37,7 +37,13 @@ export function RuntimeTools({ parts = Object.keys(labels), compact = false }) {
             </div>
             <Action className={ready ? 'link' : 'soft'} disabled={!!active} onClick={() => install(k)}>
               {ready ? <CheckCircle2 size={15} /> : <Download size={15} />}
-              {active === k ? '准备中…' : ready ? '已安装 · 检查' : k === 'speech' ? '下载模型' : '安装' + label}
+              {active === k
+                ? '准备中…'
+                : ready
+                  ? '已安装 · 检查'
+                  : k === 'speech'
+                    ? '下载模型'
+                    : '安装' + label}
             </Action>
           </div>
         )

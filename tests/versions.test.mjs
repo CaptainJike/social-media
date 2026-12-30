@@ -39,6 +39,9 @@ test('version lists reuse one unchanged snapshot and preserve review order, scop
   const a = state('甲'),
     b = state('乙')
   const list = versions(a)
+  assert.equal(versions({ ...a, fees: [] }), list)
+  for (const key of ['reviews', 'projects', 'captionVersions', 'episodes'])
+    assert.notEqual(versions({ ...a, [key]: [] }), list)
   assert.deepEqual(
     list.map((v) => [v.key, v.result]),
     [

@@ -1,4 +1,4 @@
-import { addGroup } from '../modules/topics/records.mjs'
+import { firstBy, addGroup } from '../modules/topics/records.mjs'
 import { reviewLabel } from '../modules/topics/preflight.mjs'
 import { analyses } from './distillation.mjs'
 import { randomUUID } from 'node:crypto'
@@ -16,7 +16,8 @@ export const kinds = [
 ]
 
 // Resolve only IDs present in this account. A missing external file has no navigable node.
-export function graph(db, lib, state = readState(db), currency) {
+export function graph(db, lib, currency) {
+  const state = readState(db)
   const all = (sql) => db.prepare(sql).all()
   const nodes = new Map(),
     edges = []
@@ -37,8 +38,7 @@ export function graph(db, lib, state = readState(db), currency) {
   }
   const byProject = new Map(lib.projects.map((p) => [p.id, p]))
   const owners = new Map(state.episodes.map((e) => [e.id, e.title]))
-  const results = new Map()
-  for (const r of state.reviews) if (!results.has(r.version)) results.set(r.version, r.result)
+  const results = firstBy(state.reviews, 'version')
   function version(v, owner) {
     const key = 'version:' + v.key
     add(
@@ -47,7 +47,7 @@ export function graph(db, lib, state = readState(db), currency) {
       v.title,
       [
         owner ? owners.get(owner) : '独立成片',
-        reviewLabel(results.get(v.key) || '待审核'),
+        reviewLabel(results.get(v.key)?.result || '待审核'),
         v.duration != null ? Math.round(v.duration) + ' 秒' : '',
       ]
         .filter(Boolean)

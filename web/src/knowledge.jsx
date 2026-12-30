@@ -1,5 +1,5 @@
-import { useTask } from './task'
-import React, { useEffect, useState, useMemo, useRef } from 'react'
+import { useTask, useLoad } from './task'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import {
   BookOpen,
   Orbit,
@@ -25,7 +25,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { scope } from './scope'
-import { Action, Select, useApp, Field, Modal, IconButton, TabButton, Empty, clock } from './ui'
+import { Action, Select, useApp, Field, Modal, IconButton, Empty, clock, Fold, Hint, Tabs } from './ui'
 import { Analyze, ModelSettings, Report, topicFrom, request } from './distill'
 import { Galaxy } from './galaxy'
 import './knowledge.css?lazy'
@@ -80,7 +80,9 @@ function sampleText(rows, kind) {
     intro,
     ...rows.map(({ sample: r, title }) =>
       [
-        [r.author || '作者待核实', excerpt(title, 50), clock(Math.round(r.duration)), r.count + ' 段'].join(' · '),
+        [r.author || '作者待核实', excerpt(title, 50), clock(Math.round(r.duration)), r.count + ' 段'].join(
+          ' · ',
+        ),
         '开场　' + (r.opening || '无口播'),
         r.middle && kind === video ? '中段　' + r.middle : '',
         r.count > 1 ? '收尾 ' + clock(Math.floor(r.closeAt)) + '　' + r.ending : '',
@@ -155,128 +157,134 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
         ? '选择一条已提取的口播。'
         : '可关联当前账号的作品、素材或其他知识。'
   return (
-    <Modal title={initial.key ? '编辑知识卡' : distill ? kind : '新建知识卡'} close={close}>
-      <form
-        className="knowledge-form"
-        onSubmit={async (ev) => {
-          ev.preventDefault()
-          if (!busy && !analyzing && valid) {
-            const saved = await save({
-              type: 'save',
-              kind,
-              title,
-              tags,
-              body,
-              key: initial.key,
-              revision: initial.revision,
-              sources,
-            })
-            if (saved) discard()
-          }
-        }}
-      >
-        <Field
-          name="kind"
-          disabled={analyzing || !!initial.analysis}
-          label="知识类型"
-          options={kinds}
-          value={kind}
-          onChange={(e) => setKind(e.target.value)}
-        />
-        <Field name="title" label="卡片标题" required maxLength={120} value={title} onValue={setTitle} />
-        <Field name="tags" label="标签" maxLength={160} placeholder="用空格分隔" value={tags} onValue={setTags} />
-        <fieldset className="source-box" disabled={analyzing || !!initial.analysis}>
-          <strong>来源 · {sources.length}</strong>
-          <p className="helper">{help}</p>
-          {sources.map((k) => (
-            <div className="actions" key={k}>
-              <span className="grow">{index.get(k)?.title || '来源已失效，请移除后再保存'}</span>
-              <IconButton label="移除来源" onClick={() => choose(sources.filter((id) => id !== k))} icon={X} />
-            </div>
-          ))}
-          {sources.length < (kind === video ? 1 : 20) && (
-            <>
-              <input
-                aria-label="查找来源"
-                value={query}
-                onChange={(e) => search(e.target.value)}
-                placeholder={distill ? '按标题或作者查找口播' : '按标题、类型或标签查找'}
-              />
-              <select
-                aria-label="添加来源"
-                value=""
-                onChange={(e) => {
-                  choose([...sources, e.target.value])
-                  search('')
-                }}
-              >
-                <option value="" disabled>
-                  {list.length ? '选择要关联的资料' : '暂无匹配资料'}
-                </option>
-                {list.map((n) => (
-                  <option key={n.key} value={n.key}>
-                    {n.sample?.author || n.kind} · {n.title}
-                    {n.sample ? ' · ' + clock(Math.round(n.sample.duration)) + ' · ' + n.key.slice(-6) : ''}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
-          {distill && !list.length && !valid && (
-            <a href="#breakdowns" className="textlink">
-              前往爆款拆解提取口播 <ArrowUpRight />
-            </a>
-          )}
-          {summary && (
-            <details open>
-              <summary>口播样本对照</summary>
-              <p>{summary}</p>
-            </details>
-          )}
-        </fieldset>
-        {distill && !initial.key && (
-          <Analyze {...{ ai, change, selected, kind, valid, lock, done }} busy={analyzing} />
-        )}
-        <Field
-          multi
-          name="body"
-          label={initial.analysis ? '补充笔记' : distill ? '蒸馏结论' : '正文'}
-          required
-          rows={5}
-          maxLength={6000}
-          value={body}
-          onValue={write}
-          placeholder={
-            kind === author
-              ? '反复出现的受众、开场、节奏和例外'
-              : kind === video
-                ? '记录钩子、转折、证据与可复用的表达方法'
-                : '写下可以复用的方法或灵感'
-          }
-        />
-        <footer>
-          <Action
-            disabled={busy}
-            onClick={() => {
-              discard()
-              close()
-            }}
-          >
-            放弃草稿
-          </Action>
-          {summary && (
-            <Action
-              disabled={busy || body.includes(summary) || body.length + summary.length + 2 > 6000}
-              onClick={() => write([body, summary].filter(Boolean).join('\n\n'))}
+    <Modal
+      title={initial.key ? '编辑知识卡' : distill ? kind : '新建知识卡'}
+      close={close}
+      formClass="knowledge-form"
+      onSubmit={async (ev) => {
+        ev.preventDefault()
+        if (!busy && !analyzing && valid) {
+          const saved = await save({
+            type: 'save',
+            kind,
+            title,
+            tags,
+            body,
+            key: initial.key,
+            revision: initial.revision,
+            sources,
+          })
+          if (saved) discard()
+        }
+      }}
+    >
+      <Field
+        name="kind"
+        disabled={analyzing || !!initial.analysis}
+        label="知识类型"
+        options={kinds}
+        value={kind}
+        onChange={(e) => setKind(e.target.value)}
+      />
+      <Field name="title" label="卡片标题" required maxLength={120} value={title} onValue={setTitle} />
+      <Field
+        name="tags"
+        label="标签"
+        maxLength={160}
+        placeholder="用空格分隔"
+        value={tags}
+        onValue={setTags}
+      />
+      <fieldset className="source-box" disabled={analyzing || !!initial.analysis}>
+        <strong>来源 · {sources.length}</strong>
+        <Hint>{help}</Hint>
+        {sources.map((k) => (
+          <div className="actions" key={k}>
+            <span className="grow">{index.get(k)?.title || '来源已失效，请移除后再保存'}</span>
+            <IconButton label="移除来源" onClick={() => choose(sources.filter((id) => id !== k))} icon={X} />
+          </div>
+        ))}
+        {sources.length < (kind === video ? 1 : 20) && (
+          <>
+            <input
+              aria-label="查找来源"
+              value={query}
+              onChange={(e) => search(e.target.value)}
+              placeholder={distill ? '按标题或作者查找口播' : '按标题、类型或标签查找'}
+            />
+            <select
+              aria-label="添加来源"
+              value=""
+              onChange={(e) => {
+                choose([...sources, e.target.value])
+                search('')
+              }}
             >
-              插入样本摘要
-            </Action>
-          )}
-          <button className="primary" disabled={busy || analyzing || !valid}>
-            {busy ? '保存中…' : '保存知识卡'}
-          </button>
-        </footer>
-      </form>
+              <option value="" disabled>
+                {list.length ? '选择要关联的资料' : '暂无匹配资料'}
+              </option>
+              {list.map((n) => (
+                <option key={n.key} value={n.key}>
+                  {n.sample?.author || n.kind} · {n.title}
+                  {n.sample ? ' · ' + clock(Math.round(n.sample.duration)) + ' · ' + n.key.slice(-6) : ''}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+        {distill && !list.length && !valid && (
+          <a href="#breakdowns" className="textlink">
+            前往爆款拆解提取口播 <ArrowUpRight />
+          </a>
+        )}
+        {summary && (
+          <Fold title="口播样本对照" open>
+            <p>{summary}</p>
+          </Fold>
+        )}
+      </fieldset>
+      {distill && !initial.key && (
+        <Analyze {...{ ai, change, selected, kind, valid, lock, done }} busy={analyzing} />
+      )}
+      <Field
+        multi
+        name="body"
+        label={initial.analysis ? '补充笔记' : distill ? '蒸馏结论' : '正文'}
+        required
+        rows={5}
+        maxLength={6000}
+        value={body}
+        onValue={write}
+        placeholder={
+          kind === author
+            ? '反复出现的受众、开场、节奏和例外'
+            : kind === video
+              ? '记录钩子、转折、证据与可复用的表达方法'
+              : '写下可以复用的方法或灵感'
+        }
+      />
+      <footer>
+        <Action
+          disabled={busy}
+          onClick={() => {
+            discard()
+            close()
+          }}
+        >
+          放弃草稿
+        </Action>
+        {summary && (
+          <Action
+            disabled={busy || body.includes(summary) || body.length + summary.length + 2 > 6000}
+            onClick={() => write([body, summary].filter(Boolean).join('\n\n'))}
+          >
+            插入样本摘要
+          </Action>
+        )}
+        <button className="primary" disabled={busy || analyzing || !valid}>
+          {busy ? '保存中…' : '保存知识卡'}
+        </button>
+      </footer>
     </Modal>
   )
 }
@@ -380,12 +388,22 @@ function Deck({ list, node, open }) {
         ))}
       </div>
       <div className="map-controls">
-        <IconButton label="上一张" disabled={list.length < 2} onClick={() => open(at(-1))} icon={ChevronLeft} />
+        <IconButton
+          label="上一张"
+          disabled={list.length < 2}
+          onClick={() => open(at(-1))}
+          icon={ChevronLeft}
+        />
         <a className="jump" href={path(true, node)}>
           <Orbit />
           定位到星图
         </a>
-        <IconButton label="下一张" disabled={list.length < 2} onClick={() => open(at(1))} icon={ChevronRight} />
+        <IconButton
+          label="下一张"
+          disabled={list.length < 2}
+          onClick={() => open(at(1))}
+          icon={ChevronRight}
+        />
       </div>
     </div>
   )
@@ -491,16 +509,15 @@ export function Knowledge({ atlas = false, id, action }) {
     [kind, filter] = useState(''),
     [tab, select] = useState('全部')
   const [limit, more] = useState(18)
-  useEffect(() => {
-    const controller = new AbortController()
-    fail('')
-    request(null, controller.signal)
-      .then(set)
-      .catch((e) => {
-        if (!controller.signal.aborted) fail(e.message)
-      })
-    return () => controller.abort()
-  }, [s, tick])
+  useLoad(
+    [s, tick],
+    (signal) => {
+      fail('')
+      return request(null, signal)
+    },
+    set,
+    fail,
+  )
   const index = useMemo(() => new Map(data?.nodes.map((n) => [n.key, n])), [data])
   const key = useMemo(() => {
     try {
@@ -523,7 +540,13 @@ export function Knowledge({ atlas = false, id, action }) {
         (n) =>
           (tab === '全部' || (tab === '我的卡片' ? n.sources : n.pinned)) &&
           (!kind || n.kind === kind) &&
-          [n.kind, n.title, n.body, n.tags, ...Object.values(n.analysis || {}).filter((v) => typeof v === 'string')]
+          [
+            n.kind,
+            n.title,
+            n.body,
+            n.tags,
+            ...Object.values(n.analysis || {}).filter((v) => typeof v === 'string'),
+          ]
             .join(' ')
             .toLowerCase()
             .includes(query.trim().toLowerCase()),
@@ -643,20 +666,14 @@ export function Knowledge({ atlas = false, id, action }) {
           <Inspector {...{ node, links, open, save, busy, index }} form={edit} />
         </div>
       )}
-      <div className="tabs">
-        {['全部', '我的卡片', '收藏'].map((t) => (
-          <TabButton
-            key={t}
-            active={tab === t}
-            onClick={() => {
-              select(t)
-              more(18)
-            }}
-          >
-            {t}
-          </TabButton>
-        ))}
-      </div>
+      <Tabs
+        options={['全部', '我的卡片', '收藏']}
+        value={tab}
+        change={(key) => {
+          select(key)
+          more(18)
+        }}
+      />
       <div className="section toolbar lookup">
         <input
           type="search"

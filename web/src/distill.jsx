@@ -1,12 +1,13 @@
-import { useTask } from './task'
-import React, { useEffect, useRef, useState } from 'react'
+import { useTask, useLoad } from './task'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Sparkles, Settings2 } from 'lucide-react'
 import { api } from './scope'
-import { formValues, Action, Alert, Field, Modal, useApp, Empty } from './ui'
+import { formValues, Action, Alert, Field, Modal, useApp, Empty, Fold, Hint } from './ui'
 import { RuntimeTools } from './runtime'
 
-export const request = (body, signal, suffix = '') => api('knowledge' + suffix, body, signal, '知识库读取失败')
+export const request = (body, signal, suffix = '') =>
+  api('knowledge' + suffix, body, signal, '知识库读取失败')
 
 export function ModelSettings({ ai, change, disabled }) {
   const [open, show] = useState(false)
@@ -43,58 +44,58 @@ export function ModelSettings({ ai, change, disabled }) {
       </Action>
       {open &&
         createPortal(
-          <Modal title="蒸馏模型设置" close={close}>
-            <form
-              onSubmit={(e) => {
-                e.stopPropagation()
-                update(formValues(e))
-              }}
-            >
-              <Field
-                label="当前账号的分析方式"
-                value={provider}
-                onValue={select}
-                options={[
-                  ['openai', 'OpenAI API'],
-                  ['local', '本机离线 · ' + ai.localModel],
-                ]}
-              />
-              {provider === 'openai' ? (
-                <>
-                  <Field name="model" label="模型 ID" value={ai.model} required maxLength={160} />
-                  <Field
-                    name="effort"
-                    label="推理强度"
-                    value={ai.effort}
-                    options={ai.efforts.map((e) => [e, e === 'default' ? '使用模型默认值' : e])}
-                  />
-                  <Field
-                    name="credential"
-                    label="OpenAI API 密钥"
-                    type="password"
-                    autoComplete="off"
-                    placeholder={ai.hasKey ? '已配置，留空保留' : '仅当前账号本次服务有效'}
-                  />
-                  <p className="helper">
-                    密钥仅保留在本机服务内存，重启后需重填。每次确认后向 api.openai.com 发送所选样本，按 API
-                    用量计费。若模型不支持推理强度，请选默认值。
-                  </p>
-                </>
-              ) : (
-                <RuntimeTools parts={['distill']} />
+          <Modal
+            title="蒸馏模型设置"
+            close={close}
+            onSubmit={(e) => {
+              e.stopPropagation()
+              update(formValues(e))
+            }}
+          >
+            <Field
+              label="当前账号的分析方式"
+              value={provider}
+              onValue={select}
+              options={[
+                ['openai', 'OpenAI API'],
+                ['local', '本机离线 · ' + ai.localModel],
+              ]}
+            />
+            {provider === 'openai' ? (
+              <>
+                <Field name="model" label="模型 ID" value={ai.model} required maxLength={160} />
+                <Field
+                  name="effort"
+                  label="推理强度"
+                  value={ai.effort}
+                  options={ai.efforts.map((e) => [e, e === 'default' ? '使用模型默认值' : e])}
+                />
+                <Field
+                  name="credential"
+                  label="OpenAI API 密钥"
+                  type="password"
+                  autoComplete="off"
+                  placeholder={ai.hasKey ? '已配置，留空保留' : '仅当前账号本次服务有效'}
+                />
+                <Hint>
+                  密钥仅保留在本机服务内存，重启后需重填。每次确认后向 api.openai.com 发送所选样本，按 API
+                  用量计费。若模型不支持推理强度，请选默认值。
+                </Hint>
+              </>
+            ) : (
+              <RuntimeTools parts={['distill']} />
+            )}
+            <Alert>{error}</Alert>
+            <footer>
+              {ai.hasKey && (
+                <Action disabled={busy} onClick={() => update({ forget: true, provider: ai.provider })}>
+                  清除密钥
+                </Action>
               )}
-              <Alert>{error}</Alert>
-              <footer>
-                {ai.hasKey && (
-                  <Action disabled={busy} onClick={() => update({ forget: true, provider: ai.provider })}>
-                    清除密钥
-                  </Action>
-                )}
-                <button type="submit" className="primary" disabled={busy}>
-                  保存模型设置
-                </button>
-              </footer>
-            </form>
+              <button type="submit" className="primary" disabled={busy}>
+                保存模型设置
+              </button>
+            </footer>
           </Modal>,
           document.body,
         )}
@@ -198,7 +199,8 @@ export function Report({ analysis: a }) {
         <Sparkles /> AI 深度分析 · {a.samples.length} 条样本
       </strong>
       <small>
-        {a.model} · {a.effort} · {a.sampled ? '节选口播' : '完整口播'} · {new Date(a.created).toLocaleDateString()}
+        {a.model} · {a.effort} · {a.sampled ? '节选口播' : '完整口播'} ·{' '}
+        {new Date(a.created).toLocaleDateString()}
       </small>
       {a.usage?.input != null && (
         <small>
@@ -216,14 +218,12 @@ export function Report({ analysis: a }) {
         ['选题与开场', a.topic + '\n' + a.hook],
         ['脚本模板', scriptOf(a)],
       ].map(([label, value], i) => (
-        <details key={label} open={i === 0}>
-          <summary>{label}</summary>
+        <Fold title={label} key={label} open={i === 0}>
           <p>{value}</p>
-        </details>
+        </Fold>
       ))}
       {a.citations?.length > 0 && (
-        <details>
-          <summary>核对口播原句 · {a.citations.length} 处</summary>
+        <Fold title={<>核对口播原句 · {a.citations.length} 处</>}>
           {a.citations.map((c, i) => (
             <blockquote key={i}>
               <small>
@@ -233,7 +233,7 @@ export function Report({ analysis: a }) {
               <small>{c.finding}</small>
             </blockquote>
           ))}
-        </details>
+        </Fold>
       )}
       <small>仅根据口播推测，未核验真实流量。样本编号按来源顺序排列。</small>
     </section>
@@ -266,8 +266,7 @@ function ScriptTemplate({ analysis, script, apply }) {
   const continuation = render(body)
   return (
     <>
-      <details>
-        <summary>填写模板变量 · {slots.length} 项</summary>
+      <Fold title={<>填写模板变量 · {slots.length} 项</>}>
         {slots.map((k) => (
           <Field
             key={k}
@@ -278,7 +277,7 @@ function ScriptTemplate({ analysis, script, apply }) {
             onChange={(e) => fill({ ...values, [k]: e.target.value })}
           />
         ))}
-      </details>
+      </Fold>
       <p>{template}</p>
       <small>
         追加到正文末尾。拆镜前请替换剩余【变量】并核实内容。
@@ -307,26 +306,28 @@ export function TemplatePicker({ topic, script, apply }) {
   const [error, fail] = useState('')
   const [open, toggle] = useState(false)
   const [tick, retry] = useState(0)
-  useEffect(() => {
-    if (!open) return
-    const ctrl = new AbortController()
-    fail('')
-    request(null, ctrl.signal, '/templates')
-      .then((result) => {
-        set(result)
-        pick(result.origins[topic] || '')
-      })
-      .catch((e) => {
-        if (!ctrl.signal.aborted) fail(e.message)
-      })
-    return () => ctrl.abort()
-  }, [open, tick, topic])
+  useLoad(
+    [open, tick, topic],
+    open &&
+      ((signal) => {
+        fail('')
+        return request(null, signal, '/templates')
+      }),
+    (result) => {
+      set(result)
+      pick(result.origins[topic] || '')
+    },
+    fail,
+  )
   const card = data?.cards.find((n) => n.key === key) || data?.cards[0]
   const a = card?.analysis
   const board = script !== undefined
   return (
-    <details className="ai-picker" onToggle={(e) => toggle(e.currentTarget.open)}>
-      <summary>{board ? '调用知识库脚本模板' : '从知识库调用蒸馏选题'}</summary>
+    <Fold
+      className="ai-picker"
+      title={board ? '调用知识库脚本模板' : '从知识库调用蒸馏选题'}
+      onToggle={(e) => toggle(e.currentTarget.open)}
+    >
       {open && (
         <div className="ai-lab">
           {error ? (
@@ -360,6 +361,6 @@ export function TemplatePicker({ topic, script, apply }) {
           )}
         </div>
       )}
-    </details>
+    </Fold>
   )
 }

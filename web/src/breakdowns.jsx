@@ -1,7 +1,7 @@
-import { useTask } from './task'
+import { useTask, useLoad } from './task'
 import { RuntimeTools } from './runtime'
 import { scope, request as send, asJson } from './scope'
-import React, { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight,
   AudioLines,
@@ -17,7 +17,7 @@ import {
   Plus,
   Search,
 } from 'lucide-react'
-import { Action, External, IconButton, Badge, clock, day, Empty, useApp } from './ui'
+import { Action, External, IconButton, Badge, clock, day, Empty, useApp, Fold } from './ui'
 import './breakdowns.css?lazy'
 
 const request = (path = '', options) => send('breakdowns' + path, options, '无法读取提取结果')
@@ -29,7 +29,8 @@ function download(record, srt) {
   const content = srt
     ? record.segments
         .map(
-          ({ start, end, text }, i) => i + 1 + '\n' + srtTime(start) + ' --> ' + srtTime(end) + '\n' + text + '\n',
+          ({ start, end, text }, i) =>
+            i + 1 + '\n' + srtTime(start) + ' --> ' + srtTime(end) + '\n' + text + '\n',
         )
         .join('\n')
     : [
@@ -155,7 +156,11 @@ function SpeechLine({ cue, index, item, marked, mark, onSave }) {
         </form>
       )}
       {draft === null && <IconButton onClick={() => change(cue.text)} label="校对这句话" icon={PencilLine} />}
-      <IconButton aria-pressed={marked} label={marked ? '移除标记' : '标记为拆解证据'} onClick={() => mark(index)}>
+      <IconButton
+        aria-pressed={marked}
+        label={marked ? '移除标记' : '标记为拆解证据'}
+        onClick={() => mark(index)}
+      >
         <Bookmark fill={marked ? 'currentColor' : 'none'} />
       </IconButton>
     </li>
@@ -254,12 +259,16 @@ function Result({ item, onSave }) {
           </a>
         </div>
         {body_text && (
-          <details className="ref-body">
-            <summary>
-              发布文案 <small>{body_text.length} 字符</small>
-            </summary>
+          <Fold
+            className="ref-body"
+            title={
+              <>
+                发布文案 <small>{body_text.length} 字符</small>
+              </>
+            }
+          >
             <p>{body_text}</p>
-          </details>
+          </Fold>
         )}
         <div className="ref-row ref-tools">
           <h3>口播时间轴</h3>
@@ -352,72 +361,41 @@ export function Breakdowns({ id }) {
   const [pending, setPending] = useState(false)
   const [loaded, ready] = useState(false)
   const selected = id || items[0]?.id
-  useEffect(() => {
-    let live = true
-    request()
-      .then((data) => {
-        if (live) {
-          history(data.items)
-          if (data.job?.stage) setJob(data.job)
-        }
-      })
-      .catch((e) => {
-        if (live) setError(e.message)
-      })
-      .finally(() => {
-        if (live) ready(true)
-      })
-    return () => {
-      live = false
-    }
-  }, [])
-  useEffect(() => {
-    if (!selected) return
-    let live = true
-    request('/' + selected)
-      .then((data) => {
-        if (live) setItem(data)
-      })
-      .catch((e) => {
-        if (live) setError(e.message)
-      })
-    return () => {
-      live = false
-    }
-  }, [selected])
-  useEffect(() => {
-    if (!job?.stage) return
-    let live = true,
-      timer
-    async function poll() {
-      try {
-        const { job: current } = await request('/status')
-        if (!live) return
+  useLoad(
+    [],
+    (signal) => request('', { signal }),
+    (data) => {
+      history(data.items)
+      if (data.job?.stage) setJob(data.job)
+    },
+    setError,
+    () => ready(true),
+  )
+  useLoad([selected], selected && ((signal) => request('/' + selected, { signal })), setItem, setError)
+  useLoad(
+    [job, notify],
+    job?.stage &&
+      (async (signal) => {
+        const { job: current } = await request('/status', { signal })
         if (!current || current.key !== job.key) throw Error('提取任务已变化，请刷新查看最新记录')
-        if (current.stage) return setJob(current)
-        if (current.error) {
-          setJob(current)
-          return setError(current.error)
-        }
-        const data = await request()
-        if (!live) return
-        setJob(current)
-        history(data.items)
-        location.hash = 'breakdowns/' + current.id
-        notify(current.reused ? '已复用本机口播，无需再次识别' : '口播已保存到本机')
-      } catch (e) {
-        if (live) {
-          setError(e.message)
-          setJob(null)
-        }
-      }
-    }
-    timer = setTimeout(poll, 800)
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [job, notify])
+        const data = current.stage || current.error ? null : await request('', { signal })
+        return { current, data }
+      }),
+    ({ current, data }) => {
+      setJob(current)
+      if (current.error) setError(current.error)
+      if (!data) return
+      history(data.items)
+      location.hash = 'breakdowns/' + current.id
+      notify(current.reused ? '已复用本机口播，无需再次识别' : '口播已保存到本机')
+    },
+    (message) => {
+      setError(message)
+      setJob(null)
+    },
+    null,
+    800,
+  )
   async function submit(options) {
     setPending(true)
     setJob(null)
@@ -436,10 +414,9 @@ export function Breakdowns({ id }) {
   return (
     <div className="ref-page">
       {(!s.runtime.model || !s.runtime.recognition) && (
-        <details className="panel recognition-info">
-          <summary>口播转写需要本地识别模型 · 查看安装选项</summary>
+        <Fold className="panel recognition-info" title="口播转写需要本地识别模型 · 查看安装选项">
           <RuntimeTools compact parts={s.runtime.model ? ['recognition'] : ['speech']} />
-        </details>
+        </Fold>
       )}
       <Intake busy={busy || !loaded} submit={submit} />
       {busy && (
@@ -465,7 +442,9 @@ export function Breakdowns({ id }) {
         ) : (
           <section className="panel ref-result">
             <Empty
-              text={selected && !error ? '正在读取口播…' : '从一个公开链接或本地文件开始，提取带时间码的口播。'}
+              text={
+                selected && !error ? '正在读取口播…' : '从一个公开链接或本地文件开始，提取带时间码的口播。'
+              }
             />
           </section>
         )}
@@ -474,9 +453,15 @@ export function Breakdowns({ id }) {
             <History size={17} />
             提取记录 <span className="count">{items.length}</span>
           </h2>
-          {items.length === 0 && <p className="ref-tip">只保存文案、时间轴和来源，处理完成后清理临时音视频。</p>}
+          {items.length === 0 && (
+            <p className="ref-tip">只保存文案、时间轴和来源，处理完成后清理临时音视频。</p>
+          )}
           {items.map((row) => (
-            <a key={row.id} href={'#breakdowns/' + row.id} aria-current={selected === row.id ? 'page' : undefined}>
+            <a
+              key={row.id}
+              href={'#breakdowns/' + row.id}
+              aria-current={selected === row.id ? 'page' : undefined}
+            >
               <strong>{row.title}</strong>
               <span>
                 {row.author || row.platform} · {clock(Math.round(row.duration))} · {day(row.created)}{' '}

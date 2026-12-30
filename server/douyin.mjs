@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { episodeVersion } from '../modules/topics/commands.mjs'
+import { episodeVersion } from '../modules/topics/records.mjs'
 import { transaction } from '../storage/database.mjs'
 import { python, root, runtimeEnv } from '../tools/runtime.mjs'
 

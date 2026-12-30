@@ -44,10 +44,7 @@ function card(row, duration, frame) {
     settings: { title, value, start, end, x: Math.round(x), y: Math.round(y), width },
   }
 }
-export async function render(lib, dir, payload, episodes = []) {
-  const episode = episodes.find((e) =>
-    payload.episode ? e.id === payload.episode : payload.project && e.project === payload.project,
-  )
+export async function render(lib, dir, payload, episode) {
   check(
     episode && (!payload.project || episode.project === payload.project),
     '请选择当前账号的制作项目',

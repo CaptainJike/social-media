@@ -1,5 +1,5 @@
-import React, { useState } from 'react'
-import { Select, Action, External, useApp } from './ui'
+import { useState } from 'react'
+import { Select, Action, External, useApp, Fold, Hint } from './ui'
 import { legacyLabels, v2Labels } from '../../modules/topics/preflight.mjs'
 import './catalog.css?lazy'
 
@@ -41,11 +41,15 @@ export function Research() {
   )
   const candidates = rows.filter((r) => r.batch === '候选').length
   return (
-    <details className="panel history">
-      <summary>
-        历史选题与采样　{candidates} 条候选 · {rows.length - candidates} 条采样
-      </summary>
-      <p className="helper">以下为采集当日的记录，可能含跨榜重复作品。使用前请核实来源、当前热度与额度。</p>
+    <Fold
+      className="panel history"
+      title={
+        <>
+          历史选题与采样　{candidates} 条候选 · {rows.length - candidates} 条采样
+        </>
+      }
+    >
+      <Hint>以下为采集当日的记录，可能含跨榜重复作品。使用前请核实来源、当前热度与额度。</Hint>
       <div className="catalog-bar">
         <input
           type="search"
@@ -72,7 +76,7 @@ export function Research() {
             <article key={r.asset + '-' + r.position}>
               <small>{meta}</small>
               <strong>{title}</strong>
-              <p className="helper">{evidence(r)}</p>
+              <Hint>{evidence(r)}</Hint>
               <div className="actions">
                 <Action
                   soft
@@ -98,6 +102,6 @@ export function Research() {
           )
         })}
       </div>
-    </details>
+    </Fold>
   )
 }

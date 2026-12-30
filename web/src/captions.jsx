@@ -1,8 +1,9 @@
+import { useLoad } from './task'
 import { findId, sourceVideos } from './versions.mjs'
 import { RuntimeTools } from './runtime'
 import { ratios, languages } from '../../modules/topics/preferences.mjs'
 import { scope, request } from './scope'
-import React, { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   UploadCloud,
   FileVideo,
@@ -17,7 +18,7 @@ import {
   ArrowRight,
   Film,
 } from 'lucide-react'
-import { Action, Select, IconButton, clock, useApp, Modal, topicVideo } from './ui'
+import { Action, IconButton, clock, useApp, Modal, topicVideo, Fold, Field, Heading, Hint } from './ui'
 import './captions.css?lazy'
 
 const base = scope + '/api/captions'
@@ -48,28 +49,25 @@ function AssignVersion({ v }) {
         归入项目
       </Action>
       {open && (
-        <Modal title="归入项目并审片" close={() => toggle(false)}>
-          <form
-            onSubmit={async (ev) => {
-              ev.preventDefault()
-              const episode = new FormData(ev.currentTarget).get('owner')
-              if (await run({ type: 'attach', version: v.key, episode }, '已归入项目，原文件保持不变')) {
-                toggle(false)
-                location.hash = 'review/' + v.key
-              }
-            }}
-          >
-            <label className="field">
-              <span>选择制作项目</span>
-              <Select required name="owner" options={s.episodes} />
-            </label>
-            <p className="helper">直接使用已导出的成片，无需再次转码。请先确认项目归属。</p>
-            <footer>
-              <button type="submit" className="primary" disabled={busy}>
-                归入并审片
-              </button>
-            </footer>
-          </form>
+        <Modal
+          title="归入项目并审片"
+          close={() => toggle(false)}
+          onSubmit={async (ev) => {
+            ev.preventDefault()
+            const episode = new FormData(ev.currentTarget).get('owner')
+            if (await run({ type: 'attach', version: v.key, episode }, '已归入项目，原文件保持不变')) {
+              toggle(false)
+              location.hash = 'review/' + v.key
+            }
+          }}
+        >
+          <Field label="选择制作项目" required name="owner" options={s.episodes} />
+          <Hint>直接使用已导出的成片，无需再次转码。请先确认项目归属。</Hint>
+          <footer>
+            <button type="submit" className="primary" disabled={busy}>
+              归入并审片
+            </button>
+          </footer>
         </Modal>
       )}
     </>
@@ -152,7 +150,11 @@ export function CaptionStudio({ episodeId }) {
     }
     warn('')
     setMode(
-      a.usage === 'h3' && repair ? 'moli-hailuo' : a.usage === 'portrait' && enhancement ? 'moli' : 'standard',
+      a.usage === 'h3' && repair
+        ? 'moli-hailuo'
+        : a.usage === 'portrait' && enhancement
+          ? 'moli'
+          : 'standard',
     )
     choose({ name: a.title, size: a.bytes, asset: a.id, url: a.url })
   }
@@ -164,73 +166,40 @@ export function CaptionStudio({ episodeId }) {
   const owner = episode?.id || ''
   const cards = s.captionVersions.filter((v) => !v.returned && (!owner || v.episodeId === owner))
   const processing = posting || job?.status === 'processing'
-  useEffect(() => {
-    let live = true
-    if (!s.runtime.captions) return
-    call('/drafts')
-      .then((data) => {
-        if (live) list(data)
+  const enabled = s.runtime.captions
+  useLoad([s], enabled && ((signal) => call('/drafts', { signal })), list, warn)
+  useLoad(
+    [enabled],
+    enabled && ((signal) => call('/jobs', { signal })),
+    (jobs) => {
+      const last = sessionStorage.getItem(savedJob)
+      const active = jobs.find((j) => j.id === last) || jobs.find((j) => j.status === 'processing')
+      if (!active) return sessionStorage.removeItem(savedJob)
+      if (active.mode === 'hailuo') setMode('moli-hailuo')
+      update({
+        ...active,
+        status: 'processing',
+        episode: active.id === last ? sessionStorage.getItem(savedJob + '.owner') || '' : '',
       })
-      .catch((e) => {
-        if (live) warn(e.message)
-      })
-    return () => {
-      live = false
-    }
-  }, [s])
-  useEffect(() => {
-    let live = true
-    if (!s.runtime.captions) return
-    call('/jobs')
-      .then((jobs) => {
-        if (!live) return
-        const last = sessionStorage.getItem(savedJob)
-        const active = jobs.find((j) => j.id === last) || jobs.find((j) => j.status === 'processing')
-        if (active?.mode === 'hailuo') setMode('moli-hailuo')
-        if (active)
-          update({
-            ...active,
-            status: 'processing',
-            episode: active.id === last ? sessionStorage.getItem(savedJob + '.owner') || '' : '',
-          })
-        else sessionStorage.removeItem(savedJob)
-      })
-      .catch((e) => {
-        if (live) warn(e.message)
-      })
-    return () => {
-      live = false
-    }
-  }, [s.runtime.captions])
-  useEffect(() => {
-    if (!job?.id || job.status !== 'processing') return
-    let live = true,
-      timer
-    async function check() {
-      try {
-        const next = await call('/status/' + job.id)
-        if (!live) return
-        update({ ...next, id: job.id, episode: job.episode })
-        if (next.status === 'processing') {
-          timer = setTimeout(check, 950)
-          return
-        }
-        sessionStorage.removeItem(savedJob)
-        if (next.status === 'done' && next.asset) await refresh()
-        if (next.status === 'done' && next.draft) location.hash = editUrl(next.draft, job.episode)
-        if (next.status === 'error') warn(next.error || '底片处理失败')
-      } catch (e) {
-        if (!live) return
-        update(null)
-        warn(e.message)
-      }
-    }
-    check()
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [job?.id, job?.status, job?.episode, refresh])
+    },
+    warn,
+  )
+  useLoad(
+    [job?.id, job?.status, job?.episode, refresh],
+    job?.id && job.status === 'processing' && ((signal) => call('/status/' + job.id, { signal })),
+    (next) => {
+      update({ ...next, id: job.id, episode: job.episode })
+      if (next.status === 'processing') return 950
+      sessionStorage.removeItem(savedJob)
+      if (next.status === 'error') warn(next.error || '底片处理失败')
+      if (next.status === 'done' && next.asset) refresh()
+      if (next.status === 'done' && next.draft) location.hash = editUrl(next.draft, job.episode)
+    },
+    (message) => {
+      update(null)
+      warn(message)
+    },
+  )
   function pick(f) {
     over(false)
     if (!f || processing) return
@@ -301,8 +270,7 @@ export function CaptionStudio({ episodeId }) {
   return (
     <div className="caption-workspace">
       <section className="panel caption-import">
-        <div className="section">
-          <h2>视频与字幕</h2>
+        <Heading title="视频与字幕">
           {(enhancement || repair) && (
             <div className="studio-presets" role="group" aria-label="处理预设">
               {[
@@ -326,46 +294,54 @@ export function CaptionStudio({ episodeId }) {
             </div>
           )}
           {!hailuo && (
-            <label>
-              成片归属
-              <Select
-                aria-label="成片归属"
-                disabled={!!processing}
-                value={owner}
-                onChange={(e) => {
-                  location.hash = 'captions' + (e.target.value ? '/' + e.target.value : '')
-                }}
-                empty="独立成片"
-                options={s.episodes}
-              />
-            </label>
+            <Field
+              plain
+              label="成片归属"
+              aria-label="成片归属"
+              disabled={!!processing}
+              value={owner}
+              onChange={(e) => {
+                location.hash = 'captions' + (e.target.value ? '/' + e.target.value : '')
+              }}
+              empty="独立成片"
+              options={s.episodes}
+              controlled
+            />
           )}
-        </div>
+        </Heading>
         <div className="section video-options">
           {!!originals.length && (
-            <label>
-              素材库
-              <Select
-                aria-label="选用素材库视频"
-                disabled={!!processing}
-                value={file?.asset || ''}
-                onChange={(e) => take(originals.find((a) => a.id === e.target.value))}
-                empty="选择已有 MP4"
-                options={originals}
-              />
-            </label>
+            <Field
+              plain
+              label="素材库"
+              aria-label="选用素材库视频"
+              disabled={!!processing}
+              value={file?.asset || ''}
+              onChange={(e) => take(originals.find((a) => a.id === e.target.value))}
+              empty="选择已有 MP4"
+              options={originals}
+              controlled
+            />
           )}
           {!hailuo && !branded && (
-            <label>
-              输出画幅
-              <Select disabled={!!processing} value={ratio} onValue={setRatio} options={ratios} />
-            </label>
+            <Field
+              plain
+              label="输出画幅"
+              disabled={!!processing}
+              value={ratio}
+              onValue={setRatio}
+              options={ratios}
+            />
           )}
           {!hailuo && (
-            <label>
-              识别语言
-              <Select disabled={!!processing} value={language} onValue={setLanguage} options={languages} />
-            </label>
+            <Field
+              plain
+              label="识别语言"
+              disabled={!!processing}
+              value={language}
+              onValue={setLanguage}
+              options={languages}
+            />
           )}
         </div>
         {branded && !s.runtime.enhancement && <RuntimeTools parts={['enhancement']} compact />}
@@ -374,10 +350,9 @@ export function CaptionStudio({ episodeId }) {
         )}
         {branded && !s.runtime.weights && <p className="warn">请按模型清单准备固定机位增强权重。</p>}
         {!hailuo && (!s.runtime.model || !s.runtime.recognition) && (
-          <details className="recognition-info">
-            <summary>可使用手动字幕 · 准备自动识别</summary>
+          <Fold className="recognition-info" title="可使用手动字幕 · 准备自动识别">
             <RuntimeTools compact parts={s.runtime.model ? ['recognition'] : ['speech']} />
-          </details>
+          </Fold>
         )}
         <div className="caption-grid">
           <input
@@ -493,7 +468,9 @@ export function CaptionStudio({ episodeId }) {
                 <Captions />
                 <div>
                   <strong>{branded ? '识别口播与关键词' : '本地字幕'}</strong>
-                  <small>{branded ? '实时校对 HUD 字幕，确认后导出' : '可按播放位置手动分句，无需语音模型'}</small>
+                  <small>
+                    {branded ? '实时校对 HUD 字幕，确认后导出' : '可按播放位置手动分句，无需语音模型'}
+                  </small>
                 </div>
               </div>
             </div>
@@ -538,15 +515,18 @@ export function CaptionStudio({ episodeId }) {
       </section>
       {hailuo && (
         <section className="panel">
-          <div className="section">
-            <h2>
-              海螺修复记录 <span className="count">{repairs.length}</span>
-            </h2>
+          <Heading
+            title={
+              <>
+                海螺修复记录 <span className="count">{repairs.length}</span>
+              </>
+            }
+          >
             <a className="textlink" href="#assets">
               打开素材库 <ChevronRight size={15} />
             </a>
-          </div>
-          {!repairs.length && <p className="helper">修复完成后可在这里预览和下载无字幕底片。</p>}
+          </Heading>
+          {!repairs.length && <Hint>修复完成后可在这里预览和下载无字幕底片。</Hint>}
           {repairs.map((v) => (
             <div className="caption-item" key={v.id}>
               <button className="caption-thumb" aria-label={'预览 ' + v.title} onClick={() => setPreview(v)}>
@@ -576,17 +556,25 @@ export function CaptionStudio({ episodeId }) {
       {!hailuo && (
         <>
           <section className="panel">
-            <div className="section">
-              <h2>
-                字幕草稿 <span className="count">{drafts?.length ?? '…'}</span>
-              </h2>
+            <Heading
+              title={
+                <>
+                  字幕草稿 <span className="count">{drafts?.length ?? '…'}</span>
+                </>
+              }
+            >
               <small>共用本机底片 · 修改自动保存</small>
-            </div>
-            {drafts?.length === 0 && <p className="helper">准备底片后，手写和自动识别的字幕都会保存在这里。</p>}
+            </Heading>
+            {drafts?.length === 0 && <Hint>准备底片后，手写和自动识别的字幕都会保存在这里。</Hint>}
             {drafts?.map((d) => (
               <div className="caption-item" key={d.id}>
                 <a href={editUrl(d.id, owner)} className="caption-thumb" aria-label={'打开 ' + d.name}>
-                  <video muted playsInline preload="metadata" src={base + '/drafts/' + d.id + '/video#t=0.4'} />
+                  <video
+                    muted
+                    playsInline
+                    preload="metadata"
+                    src={base + '/drafts/' + d.id + '/video#t=0.4'}
+                  />
                   <Play size={16} fill="white" />
                 </a>
                 <div className="grow">
@@ -611,23 +599,26 @@ export function CaptionStudio({ episodeId }) {
             ))}
           </section>
           <section className="panel">
-            <div className="section">
-              <h2>
-                导出记录 <span className="count">{cards.length}</span>
-              </h2>
+            <Heading
+              title={
+                <>
+                  导出记录 <span className="count">{cards.length}</span>
+                </>
+              }
+            >
               {episode && (
                 <a href={'#projects/' + owner} className="textlink">
                   <FolderOpen size={16} />
                   {episode.title}
                 </a>
               )}
-            </div>
+            </Heading>
             {!cards.length && (
-              <p className="helper">
+              <Hint>
                 {episode
                   ? '确认导出后，成片会同步到本期的审片室。'
                   : '独立成片保存在这里。选择制作项目后导出，成片也会进入审片室。'}
-              </p>
+              </Hint>
             )}
             {cards.map((v) => (
               <div className="caption-item" key={v.key}>
@@ -647,7 +638,12 @@ export function CaptionStudio({ episodeId }) {
                   ].map(
                     ([url, ext]) =>
                       url && (
-                        <a key={ext} className="textlink" href={url} download={v.title + '.' + ext.toLowerCase()}>
+                        <a
+                          key={ext}
+                          className="textlink"
+                          href={url}
+                          download={v.title + '.' + ext.toLowerCase()}
+                        >
                           {ext}
                         </a>
                       ),
@@ -672,7 +668,13 @@ export function CaptionStudio({ episodeId }) {
       )}
       {preview && (
         <Modal title={preview.title} close={() => setPreview(null)}>
-          <video src={preview.url} style={{ width: '100%', maxHeight: '65dvh' }} autoPlay playsInline controls />
+          <video
+            src={preview.url}
+            style={{ width: '100%', maxHeight: '65dvh' }}
+            autoPlay
+            playsInline
+            controls
+          />
         </Modal>
       )}
     </div>

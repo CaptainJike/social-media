@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { scope, api, accountIndex } from './scope'
-import { Select, useApp, Modal } from './ui'
+import { Select, useApp, Modal, Hint } from './ui'
 
 export function useChoice(name) {
   const key = 'studio:' + name + ':' + scope
@@ -53,7 +53,7 @@ export function Agenda() {
       window.removeEventListener('focus', load)
     }
   }, [s, picked, nonce])
-  if (!data) return <p className="helper">正在核对本机待办…</p>
+  if (!data) return <Hint>正在核对本机待办…</Hint>
   if (data.error)
     return (
       <p>
@@ -96,13 +96,13 @@ export function Agenda() {
           </p>
         ))}
       {!rows.length && (
-        <p className="helper">
+        <Hint>
           {limit
             ? '没有匹配时长的待办。'
             : data.accounts.some((x) => x.unavailable)
               ? '部分账号无法核对。'
               : '暂无计时、待登记或到期复盘。'}
-        </p>
+        </Hint>
       )}
       {rows.map((r) => (
         <a className="ops-row" href={r.href} key={r.href}>
@@ -117,12 +117,12 @@ export function Agenda() {
           </small>
         </a>
       ))}
-      {data.overlap && <p className="helper">存在重叠计时，已按区间去重。请回原项目核对。</p>}
+      {data.overlap && <Hint>存在重叠计时，已按区间去重。请回原项目核对。</Hint>}
       {open && (
         <Modal title="选择汇总账号" close={() => show(false)}>
-          <p className="helper">
+          <Hint>
             只汇总本机选定账号的待办数、时间和去重工时。打开待办后进入对应账号。此选择仅在本浏览器当前账号生效。
-          </p>
+          </Hint>
           <form
             onSubmit={(ev) => {
               ev.preventDefault()

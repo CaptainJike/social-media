@@ -1,19 +1,18 @@
+import { useTask } from './task'
 import { RuntimeTools } from './runtime'
-import React, { useState } from 'react'
+import { useState } from 'react'
 import { Layers, Workflow, Terminal, Unplug, CheckCircle2 } from 'lucide-react'
 import { api } from './scope'
-import { Action, useApp, Field } from './ui'
+import { Action, useApp, Field, Fold, Hint } from './ui'
 import { ratios, languages, currencies } from '../../modules/topics/preferences.mjs'
 
 function useSave() {
   const { s, refresh, notify } = useApp()
-  const [busy, lock] = useState(false),
-    [message, set] = useState(null)
-  async function save(endpoint, body) {
-    if (busy) return
-    lock(true)
-    set(null)
-    try {
+  const { busy, error, fail, run } = useTask()
+  const [message, set] = useState(null)
+  const save = (endpoint, body) =>
+    run(async () => {
+      set(null)
       await api(endpoint, { ...body, revision: s.settingsRevision })
       if (body.op === 'check') {
         set('工程文件检查通过，可以关联。')
@@ -23,13 +22,16 @@ function useSave() {
       set('已保存至当前账号')
       notify('当前账号设置已更新')
       return true
-    } catch (e) {
-      set({ error: e.message })
-    } finally {
-      lock(false)
-    }
+    })
+  return {
+    save,
+    busy,
+    message: error ? { error } : message,
+    clear: () => {
+      set(null)
+      fail('')
+    },
   }
-  return { save, busy, message, clear: () => set(null) }
 }
 function SaveStatus({ message }) {
   if (!message) return null
@@ -52,7 +54,8 @@ function Integration({ kind, name, Icon, description }) {
     canvas = kind === 'opentv'
   const [draft, setDraft] = useState(null)
   const submit = async (op) => {
-    if (await save('connections', { kind, op, path: draft.path.trim(), previous: draft.previous })) setDraft(null)
+    if (await save('connections', { kind, op, path: draft.path.trim(), previous: draft.previous }))
+      setDraft(null)
   }
   const start = (entry, remove = false) => {
     clear()
@@ -157,7 +160,7 @@ export function Integrations() {
     { save, busy, message } = useSave()
   return (
     <div className="integration-list">
-      <p className="helper">每项都可跳过。用本机 MP4 就能完成字幕、导出和审片。外部文件只读，按账号分开存放。</p>
+      <Hint>每项都可跳过。用本机 MP4 就能完成字幕、导出和审片。外部文件只读，按账号分开存放。</Hint>
       <Integration
         name="OpenTV"
         kind="opentv"
@@ -177,16 +180,18 @@ export function Integrations() {
           <span className={s.options.codex ? 'enabled' : ''}>{s.options.codex ? '已启用' : '未启用'}</span>
         </header>
         <p>启用本机接续队列和「复制接续说明」。由你粘贴至本机 Codex 会话，不会自动发送内容或产生费用。</p>
-        <Action soft disabled={busy} onClick={() => save('settings', { options: { codex: !s.options.codex } })}>
+        <Action
+          soft
+          disabled={busy}
+          onClick={() => save('settings', { options: { codex: !s.options.codex } })}
+        >
           {s.options.codex ? '停用 Codex' : '启用 Codex'}
         </Action>
       </section>
-      <details className="integration">
-        <summary>本地工具与模型</summary>
+      <Fold className="integration" title="本地工具与模型">
         <RuntimeTools />
-      </details>
-      <details className="integration">
-        <summary>本机服务设置</summary>
+      </Fold>
+      <Fold className="integration" title="本机服务设置">
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -204,7 +209,7 @@ export function Integrations() {
           />
           <button disabled={busy}>保存端口</button>
         </form>
-      </details>
+      </Fold>
       <SaveStatus message={message} />
     </div>
   )
@@ -252,7 +257,15 @@ export function Preferences() {
       <Field label="栏目（逗号分隔）" name="kinds" multi value={o.kinds.join('，')} required />
       <Field label="热点 RSS（公开 HTTPS 地址，留空关闭）" name="feed" value={o.feed} type="url" />
       <div className="pair">
-        <Field label="单期默认预算" type="number" step=".01" name="budget" required min={0} value={o.budget} />
+        <Field
+          label="单期默认预算"
+          type="number"
+          step=".01"
+          name="budget"
+          required
+          min={0}
+          value={o.budget}
+        />
         <Field label="记账币种" name="currency" options={Object.keys(currencies)} value={o.currency} />
       </div>
       <Field
@@ -271,9 +284,8 @@ export function Preferences() {
         <Field label="字幕高亮色" name="color" type="color" value={o.color} />
       </div>
       <Field label="识别提示词（逗号分隔）" name="vocabulary" value={o.vocabulary.join('，')} />
-      <details>
-        <summary>口播与画面检查</summary>
-        <p className="helper">设为 0 可关闭对应提醒。</p>
+      <Fold title="口播与画面检查">
+        <Hint>设为 0 可关闭对应提醒。</Hint>
         <div className="pair">
           {number('titleLimit', '标题字数上限', 200)}
           {number('lineLimit', '单行字幕字数上限', 100)}
@@ -282,12 +294,11 @@ export function Preferences() {
           {number('stillHigh', '重点复查（%）', 100)}
         </div>
         <Field label="提醒用语（逗号分隔）" name="watchWords" value={o.watchWords.join('，')} />
-      </details>
-      <details>
-        <summary>专用处理工具</summary>
-        <p className="helper">
+      </Fold>
+      <Fold title="专用处理工具">
+        <Hint>
           仅适合匹配的固定机位素材。增强需另备权重，修复需要本账号母图。普通视频可始终使用通用处理。
-        </p>
+        </Hint>
         <Field
           name="plateAsset"
           label="固定机位母图"
@@ -302,7 +313,7 @@ export function Preferences() {
         {flag('enhancement', '480P 固定机位增强')}
         {flag('repair', '海螺 H3 母图修复')}
         {flag('studioWords', '使用内置数字人工作室校词模板')}
-      </details>
+      </Fold>
       <footer>
         <SaveStatus message={message} />
         <button className="primary" disabled={busy}>

@@ -328,3 +328,36 @@ test('v14 upgrade and restored backup keep approval, unknown receipt, distinct o
   assert.equal(db.prepare('SELECT count(*) AS n FROM metrics').get().n, 2)
   db.close()
 })
+
+test('incremental saves preserve ordering, revision and unmodified rows after reopening', async (t) => {
+  const { store } = await import('../server/store.mjs')
+  const { applyChanges } = await import('../modules/topics/records.mjs')
+  const dir = tempDir(t, 'edits-')
+  const { db, run, read } = store(dir)
+  let state = read()
+  const save = (action) => {
+    const patch = run({ ...action, revision: state.revision, delta: true })
+    state = applyChanges(state, patch)
+    assert.deepEqual(state, read())
+  }
+  const topic = { type: 'topic', kind: '经验分享', budget: 12.34, title: '合成选题' }
+  save(topic)
+  const id = state.topics[0].id
+  const writes = () => db.prepare('SELECT total_changes() AS n').get().n
+  const before = writes()
+  save({ ...topic, title: '新选题' })
+  assert.equal(writes() - before, 2)
+  save({ ...topic, id, title: '修改旧条目', asset: '', createProject: true })
+  assert.equal(state.topics[1].id, id)
+  const episode = state.episodes[0].id
+  save({ type: 'fee', episode, status: '预估', estimate: 1.2, title: '样例' })
+  save({ type: 'settle', id: state.fees[0].id, actual: 1.21 })
+  const metric = { type: 'metrics', episode, url: 'https://example.test/post', window: '24h' }
+  save({ ...metric, plays: '0', followers: '0', retention: '' })
+  save({ ...metric, id: state.metrics[0].id, finish: '12.34' })
+  assert.throws(() => run({ ...topic, delta: true, revision: 0 }), /刷新/)
+  db.close()
+  const reopened = store(dir)
+  assert.deepEqual(reopened.read(), state)
+  reopened.db.close()
+})

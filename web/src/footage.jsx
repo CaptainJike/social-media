@@ -1,27 +1,58 @@
 import { exportsFor } from './versions.mjs'
-import React, { useState } from 'react'
-import { Action, Select, Alert, useApp } from './ui'
+import { useState, useMemo } from 'react'
+import { Action, Select, Alert, useApp, Fold, Hint } from './ui'
 import { useVideoTask } from './task'
 import './production.css?lazy'
 
 const idOf = (v) => v.url.split('/').pop()
+export function useVideoOptions(exclude, overlay = false, enabled = true) {
+  const {
+    s: { assets, captionVersions, projects },
+  } = useApp()
+  return useMemo(() => {
+    if (!enabled) return []
+    const versions = [...captionVersions, ...exportsFor(projects)]
+    const videos = assets.filter(
+      (a) => a.type === 'video' && (!overlay || (a.format === 'mp4' && a.usage !== 'overlay')),
+    )
+    const choices = (overlay ? versions.concat(videos) : videos.concat(versions)).filter(
+      (v) => v.url && v.url !== exclude && (!v.format || v.format === 'mp4'),
+    )
+    const list = overlay ? choices : [...new Map(choices.map((v) => [v.url, v])).values()]
+    return list.map((v) => [
+      idOf(v),
+      v.title + (!overlay && v.collections?.length ? ' · ' + v.collections[0] : ''),
+      v.url,
+    ])
+  }, [assets, captionVersions, projects, exclude, overlay, enabled])
+}
+
+export function VideoResult({ url, start }) {
+  if (!url) return null
+  const splice = start != null
+  return (
+    <div className="viewer">
+      <video
+        controls
+        playsInline
+        src={url}
+        onLoadedMetadata={({ currentTarget: video }) => {
+          video.currentTime = Math.max(0, start ?? video.duration - 4)
+        }}
+      />
+      <a className="btn soft" href={url} download={splice ? '片段拼接.mp4' : '片尾合成.mp4'}>
+        {splice ? '下载拼接视频' : '下载合成视频'}
+      </a>
+    </div>
+  )
+}
+
 export function Footage({ source, player }) {
-  const { s } = useApp()
   const [next, pick] = useState(''),
     [metrics, show] = useState(null),
     [pair, compare] = useState(null)
   const { busy, error, url: download, run: processVideo, cancel, reset } = useVideoTask()
-  const choices = [
-    ...new Map(
-      [
-        ...s.assets.filter((a) => a.type === 'video' && (!a.format || a.format === 'mp4')),
-        ...s.captionVersions,
-        ...exportsFor(s.projects),
-      ]
-        .filter((x) => x.url !== source.url && (!x.format || x.format === 'mp4'))
-        .map((v) => [v.url, v]),
-    ).values(),
-  ]
+  const choices = useVideoOptions(source.url)
   const jump = (t) => {
     player.current.pause()
     player.current.currentTime = t
@@ -32,11 +63,10 @@ export function Footage({ source, player }) {
     return processVideo(task, body, task === 'join' ? null : task === 'pair' ? compare : show)
   }
   return (
-    <details className="production-tools">
-      <summary>画面检查与片段拼接</summary>
-      <p className="helper">
+    <Fold tool title="画面检查与片段拼接">
+      <Hint>
         每秒抽 2 帧，按相邻画面亮度变化估算静止段与切点。首尾静音按 −32 dB、至少 0.15 秒检测。仅供人工复核。
-      </p>
+      </Hint>
       <div className="actions">
         <Action soft disabled={!!busy} onClick={() => run('check')}>
           {busy === 'check' ? '检查中…' : '检查当前视频'}
@@ -46,8 +76,8 @@ export function Footage({ source, player }) {
       {metrics && (
         <div className="inspection-result">
           <p>
-            {metrics.width} × {metrics.height} · {metrics.duration.toFixed(2)} 秒 · {metrics.rate || '未知'} fps ·{' '}
-            {metrics.samples} 个采样点
+            {metrics.width} × {metrics.height} · {metrics.duration.toFixed(2)} 秒 · {metrics.rate || '未知'}{' '}
+            fps · {metrics.samples} 个采样点
           </p>
           {metrics.stillPercent == null ? (
             <p>片段太短，无法判断静止比例。</p>
@@ -81,8 +111,7 @@ export function Footage({ source, player }) {
             </div>
           )}
           {metrics.cuts.length > 0 && (
-            <details>
-              <summary>定位疑似切点</summary>
+            <Fold title="定位疑似切点">
               <div className="actions">
                 {metrics.cuts.map((t) => (
                   <button key={t} onClick={() => jump(t)}>
@@ -90,7 +119,7 @@ export function Footage({ source, player }) {
                   </button>
                 ))}
               </div>
-            </details>
+            </Fold>
           )}
         </div>
       )}
@@ -107,11 +136,7 @@ export function Footage({ source, player }) {
                 compare(null)
               }}
               empty="选择接在后面的片段"
-              options={choices.map((v) => [
-                idOf(v),
-                v.title + (v.collections?.length ? ' · ' + v.collections[0] : ''),
-                v.url,
-              ])}
+              options={choices}
             />
             <button disabled={!next || !!busy} onClick={() => run('pair')}>
               {busy === 'pair' ? '读取中…' : '检查接缝'}
@@ -125,34 +150,20 @@ export function Footage({ source, player }) {
               </p>
               {pair.compatible && (
                 <>
-                  <p className="helper">
+                  <Hint>
                     直接拼接，画面按首段规格重新编码，合计最长 5 分钟。单段无音轨时补静音。仅生成临时预览。
-                  </p>
+                  </Hint>
                   <button disabled={!!busy} onClick={() => run('join')}>
                     {busy === 'join' ? '正在拼接…' : '生成拼接预览'}
                   </button>
                 </>
               )}
-              {download && (
-                <div className="viewer">
-                  <video
-                    controls
-                    playsInline
-                    src={download}
-                    onLoadedMetadata={(e) => {
-                      e.currentTarget.currentTime = Math.max(0, pair.from.duration - 1.5)
-                    }}
-                  />
-                  <a className="btn soft" href={download} download="片段拼接.mp4">
-                    下载拼接视频
-                  </a>
-                </div>
-              )}
+              <VideoResult url={download} start={pair.from.duration - 1.5} />
             </>
           )}
         </>
       )}
       <Alert>{error}</Alert>
-    </details>
+    </Fold>
   )
 }

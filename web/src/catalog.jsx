@@ -1,8 +1,9 @@
-import { findId, exportsFor } from './versions.mjs'
+import { useVideoOptions, VideoResult } from './footage'
+import { findId } from './versions.mjs'
 import { useVideoTask } from './task'
 import React, { useEffect, useState, useRef } from 'react'
 import { scope } from './scope'
-import { Select, Action, Alert, useApp, Modal } from './ui'
+import { Select, Action, Alert, useApp, Modal, Hint } from './ui'
 import './catalog.css?lazy'
 
 export const previewUrl = (a) => (a.format === 'mov' ? scope + '/api/assets/' + a.id + '/preview' : a.url)
@@ -10,7 +11,9 @@ export const previewUrl = (a) => (a.format === 'mov' ? scope + '/api/assets/' + 
 const sort = new Intl.Collator('zh').compare
 const choices = (items, select) => [...new Set(items.flatMap(select))].sort(sort)
 const groups = (a) =>
-  a.categories?.length ? a.categories : [a.preset ? '修复成片' : a.id?.startsWith('node-') ? 'OpenTV' : '其他素材']
+  a.categories?.length
+    ? a.categories
+    : [a.preset ? '修复成片' : a.id?.startsWith('node-') ? 'OpenTV' : '其他素材']
 
 export function CatalogTools({ items, children }) {
   const [limit, extend] = useState(15)
@@ -90,7 +93,13 @@ export function CatalogTools({ items, children }) {
             options={collections}
           />
         )}
-        <Select aria-label="筛选素材分类" value={category} onValue={pick} empty="全部分类" options={options} />
+        <Select
+          aria-label="筛选素材分类"
+          value={category}
+          onValue={pick}
+          empty="全部分类"
+          options={options}
+        />
         <small>
           {filtered.length} / {items.length} 项
         </small>
@@ -126,17 +135,13 @@ export function AssetActions({ asset: a, close, show }) {
   const { s, edit } = useApp()
   const [target, select] = useState('')
   const { url, error, busy, run, reset } = useVideoTask()
-  const sources = [
-    ...s.captionVersions,
-    ...exportsFor(s.projects),
-    ...s.assets.filter((x) => x.type === 'video' && x.format === 'mp4' && x.usage !== 'overlay'),
-  ].filter((x) => !x.format || x.format === 'mp4')
+  const sources = useVideoOptions(null, true, a.usage === 'overlay')
   const face = a.parts || []
   const render = () => run('overlay', { target, asset: a.id })
   const indexed = !!findId(s.assets, a.id)
   return (
     <div className="asset-actions">
-      <p className="helper">
+      <Hint>
         {[
           a.collections?.join(' · '),
           a.categories?.join(' · ') || a.desc,
@@ -145,7 +150,7 @@ export function AssetActions({ asset: a, close, show }) {
         ]
           .filter(Boolean)
           .join(' · ')}
-      </p>
+      </Hint>
       {face.map((p) => {
         const full = p.full === a.id
         const other = findId(s.assets, full ? p.layer : p.full)
@@ -180,7 +185,9 @@ export function AssetActions({ asset: a, close, show }) {
         <a
           className="btn"
           href={a.url}
-          download={a.title + (!a.format || a.title.toLowerCase().endsWith('.' + a.format) ? '' : '.' + a.format)}
+          download={
+            a.title + (!a.format || a.title.toLowerCase().endsWith('.' + a.format) ? '' : '.' + a.format)
+          }
         >
           下载原件
         </a>
@@ -188,9 +195,7 @@ export function AssetActions({ asset: a, close, show }) {
       {a.usage === 'overlay' && (
         <div className="asset-tail">
           <strong>叠加到视频结尾</strong>
-          <p className="helper">
-            选择同画幅的 MP4，最长 5 分钟。保持时长，沿用原音轨。合成后可下载，关闭窗口即释放预览。
-          </p>
+          <Hint>选择同画幅的 MP4，最长 5 分钟。保持时长，沿用原音轨。合成后可下载，关闭窗口即释放预览。</Hint>
           <div className="catalog-bar">
             <Select
               aria-label="选择叠加目标"
@@ -201,28 +206,14 @@ export function AssetActions({ asset: a, close, show }) {
                 reset()
               }}
               empty="选择本账号的视频"
-              options={sources.map((v) => [v.url.split('/').pop(), v.title, v.url])}
+              options={sources}
             />
             <Action primary disabled={busy || !target} onClick={render}>
               {busy ? '正在合成…' : '合成预览'}
             </Action>
           </div>
           <Alert>{error}</Alert>
-          {url && (
-            <div className="viewer">
-              <video
-                controls
-                playsInline
-                src={url}
-                onLoadedMetadata={(e) => {
-                  e.currentTarget.currentTime = Math.max(0, e.currentTarget.duration - 4)
-                }}
-              />
-              <a className="btn soft" download="片尾合成.mp4" href={url}>
-                下载合成视频
-              </a>
-            </div>
-          )}
+          <VideoResult url={url} />
         </div>
       )}
     </div>
@@ -275,7 +266,7 @@ export function ImportedRecords({ report }) {
         <h3>{report ? '作品观测记录' : '视频生成耗时'}</h3>
         <small>{report ? '按原始观察窗口展示' : rows.length + ' 次任务 · ' + val(credits, ' 积分')}</small>
       </div>
-      {!report && <p className="helper">积分单独统计。未提供单价，未折算为人民币。平台未给出的时间显示为「—」。</p>}
+      {!report && <Hint>积分单独统计。未提供单价，未折算为人民币。平台未给出的时间显示为「—」。</Hint>}
       {rows.map((r) => (
         <article key={r.task || [r.title, r.published_day, r.published_time, r.observation].join('/')}>
           <div className="catalog-pair">
@@ -334,10 +325,10 @@ export function ImportedRecords({ report }) {
                   </div>
                 ))}
               </div>
-              <p className="helper">
+              <Hint>
                 赞 {val(r.likes)} · 赞率 {pct(r.like_rate)} · 评论 {val(r.comments)} · 收藏 {val(r.saves)} ·
                 当时账号粉丝 {val(r.account_followers)}
-              </p>
+              </Hint>
             </>
           ) : (
             <>

@@ -1,51 +1,28 @@
 .account-picker {
   display: flex;
   width: 100%;
-  padding: 10px 12px;
-  margin-bottom: 18px;
+  padding: 10px 12px; margin-bottom: 18px;
   color: #f5f8ff;
-  background: #ffffff0d;
-  border-color: #ffffff25;
+  background: #ffffff0d; border-color: #ffffff25;
   justify-content: flex-start;
 }
-.account-picker img {
-  border-radius: 6px;
-  object-fit: cover;
-}
-.account-picker span,
-.account-tag {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.account-picker span {
-  flex: 1;
-  text-align: left;
-}
-.account-picker:hover {
-  background: #ffffff1a;
-  color: white;
-}
+.account-picker img { border-radius: 6px; object-fit: cover; }
+.account-picker span, .account-tag { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.account-picker span { flex: 1; text-align: left; }
+.account-picker:hover { background: #ffffff1a; color: white; }
 .account-options {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   max-height: 170px;
   overflow: auto;
-}
-.account-options a {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--edge);
-  overflow-wrap: anywhere;
-}
-.account-options a:hover,
-.account-options a[aria-current] {
-  color: var(--blue);
-  background: var(--soft);
+  & a {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 12px;
+    border-radius: 10px; border: 1px solid var(--edge);
+    overflow-wrap: anywhere;
+  }
+  & a:hover, & a[aria-current] { color: var(--blue); background: var(--soft); }
 }
 .account-tag {
   max-width: 130px;
@@ -56,148 +33,55 @@
   border-radius: 7px;
 }
 @media (min-width: 901px) {
-  .mini .account-picker span,
-  .mini .account-picker svg:last-of-type {
-    display: none;
-  }
-  .mini .account-picker {
-    justify-content: center;
-  }
+  .mini .account-picker span, .mini .account-picker svg:last-of-type { display: none; }
+  .mini .account-picker { justify-content: center; }
 }
 @media (max-width: 1140px) {
-  .account-tag {
-    max-width: 84px;
-  }
-  .layout .top .date {
-    display: none;
-  }
+  .account-tag { max-width: 84px; }
+  .layout .top .date { display: none; }
 }
 @media (max-width: 650px) {
-  .account-tag {
-    max-width: 66px;
-    font-size: 11px;
-  }
-  .layout .top .online {
-    display: none;
-  }
-  .layout .top h1 {
-    white-space: nowrap;
-  }
+  .account-tag { max-width: 66px; font-size: 11px; }
+  .layout .top .online { display: none; }
+  .layout .top h1 { white-space: nowrap; }
 }
-.tabs.account-tabs {
-  margin: 15px 0;
-  gap: clamp(13px, 4vw, 28px);
-}
-.integration-list {
-  display: grid;
-  gap: 12px;
-}
-.integration {
-  padding: 16px;
-  border: 1px solid var(--edge);
-  border-radius: 14px;
-  min-width: 0;
-}
-.integration header,
-.linked-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-.integration header svg {
-  color: var(--blue);
-}
-.integration header span {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 12px;
-}
-.integration .enabled,
-.integration [role='status'],
-.account-rules [role='status'] {
+.tabs.account-tabs { margin: 15px 0; gap: clamp(13px, 4vw, 28px); }
+.integration-list { display: grid; gap: 12px; }
+.integration { padding: 16px; border: 1px solid var(--edge); border-radius: 14px; min-width: 0; }
+.integration header, .linked-row { display: flex; align-items: center; gap: 9px; }
+.integration header svg { color: var(--blue); }
+.integration header span { margin-left: auto; color: var(--muted); font-size: 12px; }
+.integration .enabled, .integration [role='status'], .account-rules [role='status'] {
   color: var(--mint);
 }
-.integration [role='alert'],
-.integration [role='status'] {
-  display: block;
-  margin-top: 9px;
-}
-.integration p,
-.linked-row small {
-  font-size: 13px;
-  color: var(--muted);
-  line-height: 1.65;
-}
-.integration button {
-  font-size: 13px;
-}
+.integration [role='alert'], .integration [role='status'] { display: block; margin-top: 9px; }
+.integration p, .linked-row small { font-size: 13px; color: var(--muted); line-height: 1.65; }
+.integration button { font-size: 13px; }
 .linked-row {
   padding: 11px 0;
   border-top: 1px solid var(--edge);
+  & > div { flex: 1; min-width: 0; }
+  & button { flex-shrink: 0; min-height: var(--compact-height); padding: 6px; }
+  & small { display: block; overflow-wrap: anywhere; }
 }
-.linked-row > div {
-  flex: 1;
-  min-width: 0;
-}
-.linked-row button {
-  flex-shrink: 0;
-  min-height: var(--compact-height);
-  padding: 6px;
-}
-.linked-row small {
-  display: block;
-  overflow-wrap: anywhere;
-}
-.setting-flag {
-  margin: 10px 0;
-}
-.account-rules input[type='color'] {
-  height: 42px;
-  padding: 6px;
-}
-.account-rules details {
-  border-top: 1px solid var(--edge);
-  padding: 12px 0;
-}
-.account-rules summary,
-.integration summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-.integration details[open] summary,
-.integration[open] summary {
-  margin-bottom: 12px;
-}
+.setting-flag { margin: 10px 0; }
+.account-rules input[type='color'] { height: 42px; padding: 6px; }
+.account-rules details { border-top: 1px solid var(--edge); padding: 12px 0; }
+.account-rules summary, .integration summary { cursor: pointer; font-weight: 600; }
+.integration details[open] summary, .integration[open] summary { margin-bottom: 12px; }
 @media (max-width: 520px) {
-  .account-rules .pair {
-    grid-template-columns: 1fr;
-    gap: 0;
-  }
-  .integration {
-    padding: 12px;
-  }
-  .integration .actions {
-    flex-wrap: wrap;
-  }
+  .account-rules .pair { grid-template-columns: 1fr; gap: 0; }
+  .integration { padding: 12px; }
+  .integration .actions { flex-wrap: wrap; }
 }
 .recognition-info {
   margin: var(--field-gap) 0 var(--section-gap);
-  color: var(--muted);
-  font-size: 13px;
+  color: var(--muted); font-size: 13px;
 }
-.recognition-info summary {
-  cursor: pointer;
-  color: var(--blue);
-}
+.recognition-info summary { cursor: pointer; color: var(--blue); }
 .local-tools {
   padding: 8px 0;
   line-height: 1.65;
-}
-.local-tools .linked-row button {
-  min-width: fit-content;
-  padding: 8px;
-}
-.local-tools ~ p,
-.local-tools small {
-  color: var(--muted);
+  & .linked-row button { min-width: fit-content; padding: 8px; }
+  & ~ p, & small { color: var(--muted); }
 }

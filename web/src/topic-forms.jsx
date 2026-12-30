@@ -1,7 +1,7 @@
 import { useTask } from './task'
-import { formValues, Action, External, deferred, useApp, Modal, Field } from './ui'
+import { formValues, Action, External, deferred, useApp, Modal, Field, Fold, Hint } from './ui'
 import { request } from './scope'
-import React, { useState } from 'react'
+import { useState } from 'react'
 import { Rss, ExternalLink } from 'lucide-react'
 const TemplatePicker = deferred(() => import('./distill'), 'TemplatePicker')
 export function Editor({ topic: t = {}, close }) {
@@ -20,109 +20,106 @@ export function Editor({ topic: t = {}, close }) {
     setDraft({ ...draft, ...values })
   }
   return (
-    <Modal title={t.id ? '编辑选题' : '新建选题'} close={close}>
-      <form
-        onSubmit={async (ev) => {
-          const createProject = ev.nativeEvent.submitter?.value === 'createProject'
-          const fields = formValues(ev)
-          const next = await run(
-            {
-              type: 'topic',
-              id: t.id,
-              ...fields,
-              createProject,
-              pendingScore: t.pendingScore,
-              research: t.research,
-              knowledge: draft.knowledge,
-            },
-            createProject ? '选题已保存，已创建制作项目' : '选题已保存',
-          )
-          if (next) {
-            close()
-            if (createProject) location.hash = 'projects/' + next.episodes[0].id
-          }
-        }}
-      >
-        {!t.id && !t.pendingScore && !t.research && <TemplatePicker apply={apply} />}
-        {s.assets.length > 0 && (
-          <Field
-            label="引用账号素材"
-            name="asset"
-            options={[['', '暂不引用'], ...s.assets.map((a) => [a.id, a.title])]}
-            value={t.asset}
-          />
-        )}
-        {t.reference && <input type="hidden" name="reference" value={t.reference} />}
+    <Modal
+      title={t.id ? '编辑选题' : '新建选题'}
+      close={close}
+      onSubmit={async (ev) => {
+        const createProject = ev.nativeEvent.submitter?.value === 'createProject'
+        const fields = formValues(ev)
+        const next = await run(
+          {
+            type: 'topic',
+            id: t.id,
+            ...fields,
+            createProject,
+            pendingScore: t.pendingScore,
+            research: t.research,
+            knowledge: draft.knowledge,
+          },
+          createProject ? '选题已保存，已创建制作项目' : '选题已保存',
+        )
+        if (next) {
+          close()
+          if (createProject) location.hash = 'projects/' + next.episodes[0].id
+        }
+      }}
+    >
+      {!t.id && !t.pendingScore && !t.research && <TemplatePicker apply={apply} />}
+      {s.assets.length > 0 && (
+        <Field label="引用账号素材" name="asset" empty="暂不引用" options={s.assets} value={t.asset} />
+      )}
+      {t.reference && <input type="hidden" name="reference" value={t.reference} />}
+      <Field
+        name="title"
+        label="选题标题 *"
+        required
+        maxLength={90}
+        placeholder="这期帮观众做什么决定？"
+        {...bind('title')}
+      />
+      <div className="pair">
         <Field
-          name="title"
-          label="选题标题 *"
+          name="kind"
+          label="栏目"
+          options={t.id && !s.options.kinds.includes(t.kind) ? [t.kind, ...s.options.kinds] : s.options.kinds}
+          value={
+            t.kind ||
+            (s.account.preset === 'standard' && s.options.kinds.includes('经验分享')
+              ? '经验分享'
+              : s.options.kinds[0])
+          }
+        />
+        <Field
+          name="budget"
+          label={'预算上限（' + s.options.currency + '）'}
+          type="number"
           required
-          maxLength={90}
-          placeholder="这期帮观众做什么决定？"
-          {...bind('title')}
+          min="0"
+          step="0.01"
+          value={t.budget ?? s.options.budget}
+        />
+      </div>
+      <Fold
+        title="补充开场、受众与来源"
+        open={!!(t.id || t.source || t.evidence || t.hook || draft.knowledge)}
+      >
+        <Field
+          name="hook"
+          label="开场一句话"
+          {...bind('hook')}
+          placeholder="先说结果、反差或实际影响"
+          maxLength={240}
         />
         <div className="pair">
-          <Field
-            name="kind"
-            label="栏目"
-            options={t.id && !s.options.kinds.includes(t.kind) ? [t.kind, ...s.options.kinds] : s.options.kinds}
-            value={
-              t.kind ||
-              (s.account.preset === 'standard' && s.options.kinds.includes('经验分享')
-                ? '经验分享'
-                : s.options.kinds[0])
-            }
-          />
-          <Field
-            name="budget"
-            label={'预算上限（' + s.options.currency + '）'}
-            type="number"
-            required
-            min="0"
-            step="0.01"
-            value={t.budget ?? s.options.budget}
-          />
+          <Field name="audience" label="受影响的人" {...bind('audience')} />
+          <Field name="timing" label="时效与截止日期" value={t.timing} maxLength={80} />
         </div>
-        <details open={!!(t.id || t.source || t.evidence || t.hook || draft.knowledge)}>
-          <summary>补充开场、受众与来源</summary>
-          <Field
-            name="hook"
-            label="开场一句话"
-            {...bind('hook')}
-            placeholder="先说结果、反差或实际影响"
-            maxLength={240}
-          />
-          <div className="pair">
-            <Field name="audience" label="受影响的人" {...bind('audience')} />
-            <Field name="timing" label="时效与截止日期" value={t.timing} maxLength={80} />
-          </div>
-          <Field
-            name="source"
-            label="原始出处"
-            readOnly={Boolean(t.pendingScore)}
-            placeholder="官方链接、第三方实测或本地资料名称"
-            {...bind('source')}
-            maxLength={900}
-          />
-          <Field
-            name="evidence"
-            label="可以展示的证据"
-            multi
-            {...bind('evidence')}
-            placeholder="录屏、截图、图表或待核实的事实"
-            maxLength={1500}
-          />
-        </details>
-        <footer>
-          <Action onClick={close}>取消</Action>
-          <button type="submit" disabled={busy}>
-            保存选题
-          </button>
-          <button type="submit" className="primary" value="createProject" disabled={busy}>
-            保存并创建项目
-          </button>
-        </footer>
-      </form>
+        <Field
+          name="source"
+          label="原始出处"
+          readOnly={Boolean(t.pendingScore)}
+          placeholder="官方链接、第三方实测或本地资料名称"
+          {...bind('source')}
+          maxLength={900}
+        />
+        <Field
+          name="evidence"
+          label="可以展示的证据"
+          multi
+          {...bind('evidence')}
+          placeholder="录屏、截图、图表或待核实的事实"
+          maxLength={1500}
+        />
+      </Fold>
+      <footer>
+        <Action onClick={close}>取消</Action>
+        <button type="submit" disabled={busy}>
+          保存选题
+        </button>
+        <button type="submit" className="primary" value="createProject" disabled={busy}>
+          保存并创建项目
+        </button>
+      </footer>
     </Modal>
   )
 }
@@ -131,7 +128,9 @@ export function Feed({ close }) {
   const [data, save] = useState(null)
   const { busy, error, run } = useTask()
   function scan() {
-    return run(async (signal) => save(await request('feed', { signal, headers: { 'X-Social-Media': 'read' } })))
+    return run(async (signal) =>
+      save(await request('feed', { signal, headers: { 'X-Social-Media': 'read' } })),
+    )
   }
   return (
     <Modal title="热点线索" close={close}>
@@ -151,9 +150,9 @@ export function Feed({ close }) {
         </footer>
       ) : (
         <>
-          <p className="helper">
+          <Hint>
             {new Date(data.at).toLocaleString('zh-CN')} 读取 · 共 {data.items.length} 条
-          </p>
+          </Hint>
           {data.items.map((x) => {
             const exists = s.topics.some((t) => t.source === x.link || x.title === t.title)
             return (

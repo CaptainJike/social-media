@@ -1,5 +1,5 @@
-import { findId, ready, watchState } from './versions.mjs'
-import React from 'react'
+import { findId, pendingPost, byStatus, pendingReviews, ready, watchState } from './versions.mjs'
+
 import {
   ArrowUpRight,
   Orbit,
@@ -25,7 +25,7 @@ function continueWork(s, latest, reviews, topic) {
     }
   if (s.watches.some((w) => watchState(w, Date.now()) === '已到期'))
     return { title: '有作品到了复盘时间', href: '#report/due', action: '填入数据' }
-  if (s.publications.some((p) => ['计划中', '待核对'].includes(p.phase)))
+  if (s.publications.some(pendingPost))
     return { title: '核对计划与实际发布', href: '#publish/plan', action: '查看发布计划' }
   if (ready(s).length) return { title: '定稿后，确认作品去向', href: '#publish/next', action: '登记发布去向' }
   const review = reviews.find((v) => v.episode.stage !== '暂停')
@@ -43,8 +43,8 @@ function continueWork(s, latest, reviews, topic) {
 export function Overview() {
   const { s } = useApp()
   const latest = latestExports(versions(s))
-  const reviews = [...latest.values()].filter((v) => v.result !== '通过')
-  const topics = s.topics.filter((t) => t.status === '候选')
+  const reviews = pendingReviews(versions(s))
+  const topics = byStatus(s.topics).get('候选') ?? []
   const next = continueWork(s, latest, reviews, topics[0])
   const stats = [
     [Lightbulb, '候选选题', topics.length, 'topics'],

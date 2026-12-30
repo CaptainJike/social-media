@@ -105,37 +105,47 @@ export function readState(db) {
   return state
 }
 
-// Commands edit the public state shape. Persist only affected rows within one transaction.
-export function persistState(db, state, previous = {}) {
-  if (state.version !== 1 || !Number.isSafeInteger(state.revision))
-    throw Error('工作台数据版本不受支持')
+// A command changes at most one row per collection. Only order inside an account matters.
+// Imports supply the complete ordered arrays. Live edits keep the existing sort key.
+export function persistState(db, state, changes = null) {
+  if (state.version !== 1 || !Number.isSafeInteger(state.revision)) throw Error('工作台数据版本不受支持')
   for (const table of tables) {
-    if (state[table] === previous[table]) continue
+    const rows = changes ? (changes[table] ? [changes[table]] : []) : state[table]
+    if (!rows.length) continue
     const fields = db
       .prepare('PRAGMA table_info(' + table + ')')
       .all()
       .map((x) => x.name)
+    const update = fields.filter((x) => x !== 'id' && (!changes || x !== 'position'))
     const upsert = db.prepare(
       'INSERT INTO ' +
         table +
-        ' (' +
-        fields.join(',') +
-        ') VALUES (' +
+        ' VALUES (' +
         fields.map(() => '?').join(',') +
         ') ON CONFLICT(id) DO UPDATE SET ' +
-        fields
-          .slice(1)
-          .map((x) => x + '=excluded.' + x)
-          .join(','),
+        update.map((x) => x + '=excluded.' + x).join(',') +
+        (changes ? ' RETURNING *' : ''),
     )
-    state[table].forEach((row, position) => {
-      if (previous[table]?.[position] === row) return
+    const edge = table === 'notes' ? 'max(position)+1' : 'min(position)-1'
+    const first = changes ? (db.prepare('SELECT ' + edge + ' AS n FROM ' + table).get().n ?? 0) : 0
+    rows.forEach((row, index) => {
       if (!row.id || Object.keys(row).some((k) => !fields.includes(k)))
         throw Error(table + ' 存在未知字段或缺失 ID')
-      upsert.run(...fields.map((k) => (k === 'position' ? position : encode(k, row[k]))))
+      const args = fields.map((k) => (k === 'position' ? first + index : encode(k, row[k])))
+      if (changes) changes[table] = decode(upsert.get(...args))
+      else upsert.run(...args)
     })
   }
   db.prepare('UPDATE workspace SET revision=?').run(state.revision)
+}
+
+// Table and predicate are internal constants. User input is bound only as parameters.
+export function lookup(db, table, where, ...values) {
+  if (values.some((value) => typeof value !== 'string')) return
+  const row = db
+    .prepare('SELECT * FROM ' + table + ' WHERE ' + where + ' ORDER BY position LIMIT 1')
+    .get(...values)
+  return row && decode(row)
 }
 
 export function referenceStore(db) {

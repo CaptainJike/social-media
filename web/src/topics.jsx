@@ -3,7 +3,6 @@ import {
   Action,
   deferred,
   NewTopicButton,
-  TabButton,
   useApp,
   money,
   clock,
@@ -22,10 +21,13 @@ import {
   deliveryStage,
   reviewLabel,
   isFirstProject,
+  Heading,
+  Hint,
+  Tabs,
 } from './ui'
 import { collectionIssue } from '../../modules/topics/dates.mjs'
 import { Overview } from './overview'
-import React, { useState } from 'react'
+import { useState } from 'react'
 import {
   ArrowUpRight,
   Rss,
@@ -67,24 +69,27 @@ export function Topics({ home = false, id }) {
   return (
     <div className="topics">
       {home ? (
-        <div className="section">
-          <h2>
-            最近候选 <span className="count">{Math.min(topics.length, 3)}</span>
-          </h2>
+        <Heading
+          title={
+            <>
+              最近候选 <span className="count">{Math.min(topics.length, 3)}</span>
+            </>
+          }
+        >
           <Jump to="topics">全部选题</Jump>
-        </div>
+        </Heading>
       ) : (
-        <div className="tabs">
-          {['候选', '已选', '已跳过'].map((x) => (
-            <TabButton key={x} onClick={() => tab(x)} active={status === x}>
-              {x} {groups.get(x)?.length || 0}
-            </TabButton>
-          ))}
+        <Tabs
+          options={['候选', '已选', '已跳过']}
+          value={status}
+          change={tab}
+          label={(x) => x + ' ' + (groups.get(x)?.length || 0)}
+        >
           <button className="feedbtn" onClick={() => showScan(true)}>
             <Rss size={16} />
             热点线索
           </button>
-        </div>
+        </Tabs>
       )}
       {scan && <Feed close={() => showScan(false)} />}
       {!home && (
@@ -108,7 +113,9 @@ export function Topics({ home = false, id }) {
                     {scored && (
                       <>
                         {' '}
-                        <Badge tone={scored.eligible && !collectionIssue(scored.collected) ? 'green' : 'amber'}>
+                        <Badge
+                          tone={scored.eligible && !collectionIssue(scored.collected) ? 'green' : 'amber'}
+                        >
                           {scored.grade} · {scored.total}
                           {collectionIssue(scored.collected) && ' · 时效待核'}
                         </Badge>
@@ -137,12 +144,12 @@ export function Topics({ home = false, id }) {
         {!topics.length && <Empty text={'暂无' + status + '选题'} />}
       </div>
       {home && topics.some((x) => x.origin === '本地提案') && (
-        <p className="helper">
+        <Hint>
           本地提案来自已有素材。
           <a className="textlink" href="#topics">
             去选题池查看热点线索
           </a>
-        </p>
+        </Hint>
       )}
       {t && (
         <Modal
@@ -205,10 +212,9 @@ function Spotlight() {
     v = nextReview(list)
   return (
     <section className="spot">
-      <div className="section">
-        <h2>审片室</h2>
+      <Heading title="审片室">
         <Jump to="review">查看全部</Jump>
-      </div>
+      </Heading>
       {v ? (
         <a className="hero" href={'#review/' + v.key}>
           <video src={v.url + '#t=0.15'} muted playsInline preload="auto" />
@@ -245,10 +251,9 @@ export function Pipeline() {
   const latest = latestExports(versions(s))
   return (
     <section className="pipe">
-      <div className="section">
-        <h2>制作进度</h2>
+      <Heading title="制作进度">
         <Jump to="projects">全部项目</Jump>
-      </div>
+      </Heading>
       <div className="panel">
         {s.episodes.slice(0, 3).map((e) => {
           const p = projectFor(s, e),
@@ -263,7 +268,9 @@ export function Pipeline() {
                 </span>
                 <span>
                   <strong>{e.title}</strong>
-                  <small>{p ? p.nodes.length + ' 个节点 · ' + p.exports.length + ' 个导出版本' : '本地制作'}</small>
+                  <small>
+                    {p ? p.nodes.length + ' 个节点 · ' + p.exports.length + ' 个导出版本' : '本地制作'}
+                  </small>
                 </span>
               </a>
               <Badge tone={current?.result === '通过' ? 'green' : 'blue'}>{deliveryStage(e, current)}</Badge>

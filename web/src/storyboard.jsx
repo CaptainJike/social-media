@@ -1,4 +1,4 @@
-import { useTask } from './task'
+import { useTask, useLoad } from './task'
 import { findId } from './versions.mjs'
 import { TemplatePicker } from './distill'
 import React, { useEffect, useRef, useState } from 'react'
@@ -20,7 +20,7 @@ import { ratios } from '../../modules/topics/preferences.mjs'
 import { preflight } from '../../modules/topics/preflight.mjs'
 import { api } from './scope'
 import { uploadAsset } from './asset-upload'
-import { Action, Select, IconButton, useApp, versions, versionLabel } from './ui'
+import { Action, Select, IconButton, useApp, versions, versionLabel, Fold, Field, Hint } from './ui'
 import { RuntimeTools } from './runtime'
 import './storyboard.css?lazy'
 
@@ -48,16 +48,7 @@ export function Storyboard({ id }) {
   const e = findId(s.episodes, id)
   const [initial, set] = useState(null),
     [error, fail] = useState('')
-  useEffect(() => {
-    if (!e) return
-    const ctrl = new AbortController()
-    api('board/' + id, null, ctrl.signal)
-      .then(set)
-      .catch((x) => {
-        if (!ctrl.signal.aborted) fail(x.message)
-      })
-    return () => ctrl.abort()
-  }, [id, !!e])
+  useLoad([id, !!e], e && ((signal) => api('board/' + id, null, signal)), set, fail)
   if (!e || !initial)
     return (
       <div className="panel">
@@ -71,29 +62,30 @@ export function Storyboard({ id }) {
 function TimeField({ label, value, change, min = 0, disabled }) {
   const [raw, set] = useState(null)
   return (
-    <label className="field">
-      <span>{label}</span>
-      <input
-        type="number"
-        min={min}
-        max="300"
-        step="any"
-        disabled={disabled}
-        value={raw ?? seconds(value)}
-        onChange={(ev) => {
-          set(ev.target.value)
-          change(Math.round(Number(ev.target.value) * 30))
-        }}
-        onBlur={() => set(null)}
-      />
-    </label>
+    <Field
+      label={label}
+      type="number"
+      min={min}
+      max="300"
+      step="any"
+      disabled={disabled}
+      value={raw ?? seconds(value)}
+      onChange={(ev) => {
+        set(ev.target.value)
+        change(Math.round(Number(ev.target.value) * 30))
+      }}
+      onBlur={() => set(null)}
+      controlled
+    />
   )
 }
 
 function Board({ episode: e, initial }) {
   const { s, refresh, notify } = useApp()
   const topic = findId(s.topics, e.topic)
-  const [board, set] = useState(() => (initial.revision ? initial : { ...initial, script: topic?.hook || '' }))
+  const [board, set] = useState(() =>
+    initial.revision ? initial : { ...initial, script: topic?.hook || '' },
+  )
   const [sources, catalog] = useState(initial.sources),
     [outputs, results] = useState(initial.outputs)
   const [selected, select] = useState(0)
@@ -250,7 +242,9 @@ function Board({ episode: e, initial }) {
   const options = React.useMemo(
     () =>
       sources
-        .filter((a) => !term || a.id === shot?.asset || (a.title + ' ' + a.group).toLowerCase().includes(term))
+        .filter(
+          (a) => !term || a.id === shot?.asset || (a.title + ' ' + a.group).toLowerCase().includes(term),
+        )
         .map((a) => (
           <option key={a.id} value={a.id}>
             {a.group} · {a.title}
@@ -335,12 +329,11 @@ function Board({ episode: e, initial }) {
             </small>
           </div>
           {!!check.issues.length && (
-            <details>
-              <summary>口播预检 · {check.issues.length} 条提示</summary>
+            <Fold title={<>口播预检 · {check.issues.length} 条提示</>}>
               {check.issues.map((x) => (
                 <p key={x}>{x}</p>
               ))}
-            </details>
+            </Fold>
           )}
         </section>
         {shots.length > 0 && (
@@ -401,25 +394,22 @@ function Board({ episode: e, initial }) {
                 <h3>镜头 {selected + 1}</h3>
                 <small>30 帧/秒 · 最短 0.2 秒</small>
               </div>
-              <label className="field">
-                <span>台词与字幕</span>
-                <input
-                  value={shot.line}
-                  maxLength={24}
-                  placeholder="留空可保留纯画面"
-                  onChange={(ev) => edit({ line: ev.target.value })}
-                />
-              </label>
-              <label className="field">
-                <span>画面说明</span>
-                <textarea
-                  value={shot.visual}
-                  rows={2}
-                  maxLength={500}
-                  placeholder="景别、动作、运镜或转场要求"
-                  onChange={(ev) => edit({ visual: ev.target.value })}
-                />
-              </label>
+              <Field
+                label="台词与字幕"
+                value={shot.line}
+                maxLength={24}
+                placeholder="留空可保留纯画面"
+                onValue={(line) => edit({ line })}
+              />
+              <Field
+                label="画面说明"
+                multi
+                value={shot.visual}
+                rows={2}
+                maxLength={500}
+                placeholder="景别、动作、运镜或转场要求"
+                onValue={(visual) => edit({ visual })}
+              />
               <div className="pair" key={selected + '-' + shot.asset}>
                 <TimeField
                   label="素材入点（秒）"
@@ -439,7 +429,9 @@ function Board({ episode: e, initial }) {
                   原片 {duration.toFixed(2)} 秒　
                   <Action
                     link
-                    onClick={() => edit({ frames: Math.max(6, Math.round(duration * 30) - shot.offsetFrames) })}
+                    onClick={() =>
+                      edit({ frames: Math.max(6, Math.round(duration * 30) - shot.offsetFrames) })
+                    }
                   >
                     用到片尾
                   </Action>
@@ -478,7 +470,10 @@ function Board({ episode: e, initial }) {
                       ev.target.currentTime = seconds(shot.offsetFrames)
                     }}
                     onTimeUpdate={(ev) => {
-                      if (!ev.target.paused && ev.target.currentTime >= seconds(shot.offsetFrames + shot.frames))
+                      if (
+                        !ev.target.paused &&
+                        ev.target.currentTime >= seconds(shot.offsetFrames + shot.frames)
+                      )
                         ev.target.pause()
                     }}
                   />
@@ -529,7 +524,9 @@ function Board({ episode: e, initial }) {
               onChange={(ev) => update({ ratio: ev.target.value })}
               options={ratios.map(([key, label]) => [key, key === 'source' ? '跟随首镜' : label])}
             />
-            <small>{missing ? '还有 ' + missing + ' 镜未配图或视频' : seconds(frames) + ' 秒 · 素材已配齐'}</small>
+            <small>
+              {missing ? '还有 ' + missing + ' 镜未配图或视频' : seconds(frames) + ' 秒 · 素材已配齐'}
+            </small>
             <Action
               primary
               disabled={locked || !canCut || !s.runtime.captions}
@@ -539,11 +536,12 @@ function Board({ episode: e, initial }) {
               {current.some((x) => x.kind === 'local') ? '继续编辑字幕' : '生成剪辑并校对字幕'}
             </Action>
           </div>
-          <p className="helper">
+          <Hint>
             自动保存分镜后按顺序剪辑，保留视频原声，静图段留静音。台词生成可编辑字幕。画面说明仅供分镜参考。
-          </p>
+          </Hint>
           <RuntimeTools parts={['captions']} compact />
-          <details
+          <Fold
+            title="可选联动 · OpenTV 与 Concat"
             onToggle={(ev) => {
               if (ev.currentTarget.open && !editors)
                 api('editors')
@@ -551,10 +549,9 @@ function Board({ episode: e, initial }) {
                   .catch((x) => fail(x.message))
             }}
           >
-            <summary>可选联动 · OpenTV 与 Concat</summary>
-            <p className="helper">
+            <Hint>
               在当前账号下创建独立工程，已关联的工程保持只读。同一版重复生成会复用已有工程。不会调用付费模型。
-            </p>
+            </Hint>
             {editors && (
               <div className="actions">
                 {editors.opentv ? (
@@ -576,15 +573,15 @@ function Board({ episode: e, initial }) {
                 </Action>
               </div>
             )}
-          </details>
+          </Fold>
           {outputs.length > 0 && (
             <div className="story-history">
               {outputs.some((o) => o.kind !== 'local') && (
                 <>
-                  <p className="helper">
+                  <Hint>
                     成片会自动进入审片室。Concat 导出到工程根目录，OpenTV 使用成片导出。也可将 MP4
                     存到工程内的「导出」目录。
-                  </p>
+                  </Hint>
                   {(s.returns?.status.failed || s.returns?.status.issues.includes(own)) && (
                     <a className="textlink" href={'#projects/' + own}>
                       部分回传未完成，查看详情
@@ -614,7 +611,9 @@ function Board({ episode: e, initial }) {
                       <Action
                         link
                         disabled={locked}
-                        onClick={() => task('正在显示工程…', () => api('reveal-edit', { episode: own, id: o.id }))}
+                        onClick={() =>
+                          task('正在显示工程…', () => api('reveal-edit', { episode: own, id: o.id }))
+                        }
                         icon={FolderOpen}
                       >
                         在访达中显示

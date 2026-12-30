@@ -5,7 +5,7 @@ import {
 import { basename } from 'node:path'
 import { gzipSync, brotliCompressSync, constants } from 'node:zlib'
 
-const target = 'es2022'
+const options = { target: 'es2022', supported: { nesting: false }, minify: true }
 const { outputFiles, metafile } = await build({
   entryPoints: ['web/src/main.jsx'],
   entryNames: '[name]-[hash]',
@@ -15,8 +15,7 @@ const { outputFiles, metafile } = await build({
   jsx: 'automatic',
   splitting: true,
   format: 'esm',
-  target,
-  minify: true,
+  ...options,
   charset: 'utf8',
   write: false,
   metafile: true,
@@ -27,7 +26,7 @@ const { outputFiles, metafile } = await build({
       // The shadow editor owns its CSS. Other optional pages install theirs on first import.
       api.onLoad({ filter: /\.css$/ }, ({ path, suffix }) => {
         if (!suffix) return
-        const { code } = transformSync(readFileSync(path), { loader: 'css', minify: true, target })
+        const { code } = transformSync(readFileSync(path), { loader: 'css', ...options })
         if (suffix === '?inline') return { contents: code, loader: 'text' }
         if (suffix !== '?lazy') throw Error('未知样式入口 ' + suffix)
         const install = 'document.head.appendChild(document.createElement("style")).textContent='

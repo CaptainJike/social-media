@@ -1,8 +1,12 @@
-import { scope, api } from './scope'
-import { AccountPicker } from './accounts'
+import { useTask } from './task'
+import { pendingReviews } from './versions.mjs'
+import { applyChanges } from '../../modules/topics/records.mjs'
+import { scope, api, accountIndex } from './scope'
+import './accounts.css'
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  ChevronsUpDown,
   LayoutDashboard,
   Lightbulb,
   AudioLines,
@@ -30,15 +34,7 @@ import {
   Sun,
   Monitor,
 } from 'lucide-react'
-import {
-  IconButton,
-  deferred,
-  NewTopicButton,
-  AppContext,
-  versions,
-  latestExports,
-  isFirstProject,
-} from './ui'
+import { IconButton, deferred, NewTopicButton, AppContext, versions, isFirstProject } from './ui'
 import { Topics, Home, Editor } from './topics'
 import { useChoice } from './agenda'
 import './style.css'
@@ -46,31 +42,31 @@ import './controls.css'
 import './theme.css'
 import './operations.css'
 
-const Breakdowns = deferred(() => import('./breakdowns'), 'Breakdowns')
 const Storyboard = deferred(() => import('./storyboard'), 'Storyboard')
-const Projects = deferred(() => import('./projects'), 'Projects')
-const Assets = deferred(() => import('./projects'), 'Assets')
-const Review = deferred(() => import('./review'), 'Review')
-const CaptionStudio = deferred(() => import('./captions'), 'CaptionStudio')
 const SubtitleEditor = deferred(() => import('./subtitle-editor'), 'SubtitleEditor')
 const Ledger = deferred(() => import('./ledger'), 'Ledger')
-const Publish = deferred(() => import('./publish'), 'Publish')
 const Knowledge = deferred(() => import('./knowledge'), 'Knowledge')
+const projects = () => import('./projects')
 
-const pages = [
-  ['home', LayoutDashboard, '今日工作台'],
-  ['topics', Lightbulb, '选题池'],
-  ['breakdowns', AudioLines, '爆款拆解'],
-  ['knowledge', BookOpen, '知识库'],
-  ['atlas', Orbit, '创作星图'],
-  ['projects', Clapperboard, '制作项目'],
-  ['captions', Captions, '视频增强与字幕'],
-  ['review', MonitorPlay, '审片室'],
-  ['assets', LibraryBig, '素材库'],
-  ['publish', CalendarDays, '发布登记'],
-  ['fees', Wallet, '费用台账'],
-  ['report', ChartNoAxesCombined, '发布复盘'],
+// Navigation, page title and the active view share one entry per route.
+const primary = [
+  ['home', LayoutDashboard, '今日工作台', Home, '今日'],
+  ['topics', Lightbulb, '选题池', Topics, '选题'],
+  ['projects', Clapperboard, '制作项目', deferred(projects, 'Projects'), '制作'],
+  ['publish', CalendarDays, '发布登记', deferred(() => import('./publish'), 'Publish'), '发布'],
+  ['report', ChartNoAxesCombined, '发布复盘', Ledger, '复盘'],
 ]
+const secondary = [
+  ['breakdowns', AudioLines, '爆款拆解', deferred(() => import('./breakdowns'), 'Breakdowns')],
+  ['knowledge', BookOpen, '知识库', Knowledge],
+  ['atlas', Orbit, '创作星图', Knowledge],
+  ['captions', Captions, '视频增强与字幕', deferred(() => import('./captions'), 'CaptionStudio')],
+  ['review', MonitorPlay, '审片室', deferred(() => import('./review'), 'Review')],
+  ['assets', LibraryBig, '素材库', deferred(projects, 'Assets')],
+  ['fees', Wallet, '费用台账', Ledger],
+]
+const routes = new Map([...primary, ...secondary].map((entry) => [entry[0], entry]))
+
 const route = () => location.hash.slice(1).split('/')
 const themeKey = 'studio:theme:' + scope
 const themes = { dark: [Moon, '夜间'], light: [Sun, '日间'], auto: [Monitor, '跟随系统'] }
@@ -105,12 +101,9 @@ function Theme() {
     </IconButton>
   )
 }
-const primary = ['home', 'topics', 'projects', 'publish', 'report']
-const labels = ['今日', '选题', '制作', '发布', '复盘']
 function Navigation({ current, count, close, mini }) {
   const [pins, save] = useChoice('pins')
-  const secondary = pages.filter(([key]) => !primary.includes(key))
-  const link = ([key, Icon, label]) => (
+  const link = ([key, Icon, label, , short]) => (
     <a
       key={key}
       href={'#' + key}
@@ -120,13 +113,13 @@ function Navigation({ current, count, close, mini }) {
       onClick={close}
     >
       <Icon size={19} />
-      <span>{labels[primary.indexOf(key)] ?? label}</span>
+      <span>{short ?? label}</span>
       {key === 'review' && count > 0 && <b>{count}</b>}
     </a>
   )
   return (
     <nav>
-      {primary.map((key) => link(pages.find((x) => x[0] === key)))}
+      {primary.map(link)}
       {secondary.filter(([key]) => pins.includes(key)).map(link)}
       {[
         ['选题工具', Lightbulb, ['breakdowns', 'knowledge', 'atlas']],
@@ -157,9 +150,7 @@ function Navigation({ current, count, close, mini }) {
             <input
               type="checkbox"
               checked={pins.includes(key)}
-              onChange={(ev) =>
-                save(ev.target.checked ? [...pins, key] : pins.filter((k) => k !== key))
-              }
+              onChange={(ev) => save(ev.target.checked ? [...pins, key] : pins.filter((k) => k !== key))}
             />
             {label}
           </label>
@@ -173,34 +164,34 @@ function App() {
   const [s, update] = useState(null),
     [topic, edit] = useState(null),
     [message, msg] = useState(null)
-  const [busy, lock] = useState(false),
-    [menu, toggle] = useState(false),
+  const [picker, setPicker] = useState(null)
+  const [menu, toggle] = useState(false),
     [mini, shrink] = useState(false)
-  const timer = useRef(),
-    pending = useRef(false)
+  const timer = useRef()
   const notify = useCallback((text, error = false) => {
     clearTimeout(timer.current)
     msg({ text, error })
     timer.current = setTimeout(() => msg(null), error ? 5500 : 3100)
   }, [])
+  const { run: openPicker } = useTask({ notify })
+  function manage() {
+    return openPicker(async () => {
+      const [{ AccountPicker }, { accounts }] = await Promise.all([import('./accounts'), accountIndex()])
+      setPicker({ Dialog: AccountPicker, items: accounts })
+    })
+  }
+  const { busy, active: pending, run: submit } = useTask({ notify })
   const refresh = useCallback(
-    async (silent = true) => {
-      if (pending.current) return
-      pending.current = true
-      lock(true)
-      try {
-        const next = await api('state')
+    (silent = true) =>
+      submit(async (signal) => {
+        const next = await api('state', null, signal).catch((e) => {
+          throw Error('连接工作台失败 · ' + e.message)
+        })
         update(next)
         document.title = next.account.name + ' · Social Media'
         if (!silent) notify('已同步本地项目和导出文件')
-      } catch (err) {
-        notify('连接工作台失败 · ' + err.message, true)
-      } finally {
-        pending.current = false
-        lock(false)
-      }
-    },
-    [notify],
+      }),
+    [submit, notify],
   )
   const token = s?.returns?.token
   const watching = s?.returns?.enabled
@@ -217,9 +208,7 @@ function App() {
         const data = await api('state', null, controller.signal)
         // Do not interrupt a form submit or replace a newer local change.
         if (!pending.current && !controller.signal.aborted)
-          update((old) =>
-            old.returns?.token === token && old.revision <= data.revision ? data : old,
-          )
+          update((old) => (old.returns?.token === token && old.revision <= data.revision ? data : old))
       } catch {
         // An offline workbench catches up on the next poll.
       } finally {
@@ -234,21 +223,14 @@ function App() {
       document.removeEventListener('visibilitychange', check)
     }
   }, [token, watching])
-  async function run(action, message) {
-    if (pending.current) return
-    pending.current = true
-    lock(true)
-    try {
-      const data = await api('action', { ...action, revision: s.revision })
-      update((old) => ({ ...old, ...data }))
+  function run(action, message) {
+    return submit(async () => {
+      const result = await api('action', { ...action, revision: s.revision, delta: true })
+      const data = applyChanges(s, result)
+      update(data)
       notify(message)
       return data
-    } catch (err) {
-      notify(err.message, true)
-    } finally {
-      pending.current = false
-      lock(false)
-    }
+    })
   }
   useEffect(() => {
     refresh()
@@ -285,32 +267,15 @@ function App() {
         <button onClick={() => refresh()}>重新连接</button>
       </div>
     )
-  const current = pages.find((x) => x[0] === page) || pages[0]
-  const count = [...latestExports(versions(s)).values()].filter((x) => x.result !== '通过').length
+  const [current, , title, View] = routes.get(page) ?? primary[0]
+  const key =
+    page === 'report' ? 'report-' + id + '-' + draft : ['topics', 'publish'].includes(page) ? id : undefined
+  const count = pendingReviews(versions(s)).length
   const today = new Date().toLocaleDateString('zh-CN', {
     month: 'long',
     day: 'numeric',
     weekday: 'long',
   })
-  const views = {
-    home: <Home />,
-    topics: <Topics key={id} id={id} />,
-    knowledge: <Knowledge id={id} action={draft} />,
-    atlas: <Knowledge atlas id={id} action={draft} />,
-    breakdowns: <Breakdowns id={id} />,
-    publish: <Publish key={id} id={id} />,
-    projects:
-      draft === 'board' ? (
-        <Storyboard key={id} id={id} />
-      ) : id === 'running' ? null : (
-        <Projects id={id} />
-      ),
-    captions: <CaptionStudio episodeId={id} />,
-    review: <Review id={id} />,
-    assets: <Assets id={id} />,
-    fees: <Ledger id={id} />,
-    report: <Ledger key={'report-' + id + '-' + draft} id={id} detail={draft} report />,
-  }
   return (
     <AppContext.Provider value={{ s, refresh, notify, busy, run, edit }}>
       {page === 'captions' && draft ? (
@@ -330,13 +295,14 @@ function App() {
                 Social<span>Media</span>
               </strong>
             </a>
-            {scope && <AccountPicker page={current[0]} />}
-            <Navigation
-              mini={mini && !menu}
-              current={current[0]}
-              count={count}
-              close={() => toggle(false)}
-            />
+            {scope && (
+              <button className="account-picker" onClick={manage} aria-label="切换或管理账号">
+                <img alt="" width="23" height="23" src={scope + '/media/logo'} />
+                <span>{s.account.name}</span>
+                <ChevronsUpDown size={16} />
+              </button>
+            )}
+            <Navigation mini={mini && !menu} current={current} count={count} close={() => toggle(false)} />
             <div className="bottom">
               <div className="local">
                 <HardDrive size={18} />
@@ -359,7 +325,7 @@ function App() {
               <IconButton label="打开导航" className="mobile" onClick={() => toggle(true)}>
                 <Menu />
               </IconButton>
-              <h1>{current[2]}</h1>
+              <h1>{title}</h1>
               {scope && (
                 <span className="account-tag" title={s.account.name}>
                   {s.account.name}
@@ -396,19 +362,30 @@ function App() {
               >
                 <RefreshCw />
               </IconButton>
-              {(current[0] === 'topics' || (current[0] === 'home' && !isFirstProject(s))) && (
-                <NewTopicButton />
-              )}
+              {(current === 'topics' || (current === 'home' && !isFirstProject(s))) && <NewTopicButton />}
             </header>
             {s.warnings.map((x) => (
               <p key={x} className="warn">
                 {x}
               </p>
             ))}
-            {views[current[0]]}
+            {page === 'projects' && draft === 'board' ? (
+              <Storyboard key={id} id={id} />
+            ) : page === 'projects' && id === 'running' ? null : (
+              <View
+                key={key}
+                id={id}
+                episodeId={id}
+                action={draft}
+                detail={draft}
+                report={page === 'report'}
+                atlas={page === 'atlas'}
+              />
+            )}
           </main>
         </div>
       )}
+      {picker && <picker.Dialog items={picker.items} page={current} close={() => setPicker(null)} />}
       {topic && <Editor topic={topic} close={() => edit(null)} />}
       {message && (
         <div role="status" className={'toast ' + (message.error ? 'err' : '')}>

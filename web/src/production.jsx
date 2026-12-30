@@ -1,8 +1,8 @@
-import { useTask } from './task'
+import { useTask, useClock, useLoad } from './task'
 import { byStatus, forEpisode, exportsFor, latestScoreFor } from './versions.mjs'
-import { DateField, Select, Action, useApp, Badge, Modal } from './ui'
+import { DateField, Select, Action, useApp, Badge, Modal, Fold, Field, Hint } from './ui'
 import { duration } from '../../modules/analytics/duration.mjs'
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import { api } from './scope'
 import {
   evaluateCandidate,
@@ -53,9 +53,11 @@ function buildInitialValues(row) {
 function scoreForm(values, set, previous) {
   const field = (name) => ({
     value: values[name] ?? '',
-    onChange: (e) => {
-      const reset = ['source_url', 'collected'].includes(name) ? { material_ready: '0', quota_approved: '0' } : {}
-      set({ ...values, ...reset, [name]: e.target.value })
+    onChange: ({ target: { value } }) => {
+      const reset = ['source_url', 'collected'].includes(name)
+        ? { material_ready: '0', quota_approved: '0' }
+        : {}
+      set({ ...values, ...reset, [name]: value })
     },
   })
   const row = {
@@ -85,14 +87,22 @@ function scoreForm(values, set, previous) {
 function EvidenceFields({ field, row, quotaRequired }) {
   return (
     <>
-      <label>
-        原始链接或台账编号
-        <input {...field('source_url')} placeholder="https://… 或 ledger:YYYY-MM-DD" maxLength={900} />
-      </label>
-      <label>
-        采集日期（14 天内有效）
-        <input type="date" {...field('collected')} max={localDay()} />
-      </label>
+      <Field
+        plain
+        label="原始链接或台账编号"
+        {...field('source_url')}
+        placeholder="https://… 或 ledger:YYYY-MM-DD"
+        maxLength={900}
+        controlled
+      />
+      <Field
+        plain
+        label="采集日期（14 天内有效）"
+        type="date"
+        {...field('collected')}
+        max={localDay()}
+        controlled
+      />
       <div className="catalog-bar">
         <Select {...field('grade')} aria-label="证据等级" empty="证据等级" options={['A', 'B', 'C']} />
         <Select
@@ -108,28 +118,28 @@ function EvidenceFields({ field, row, quotaRequired }) {
         />
       </div>
       {row.format === 'A' && (
-        <label>
-          A 类素材核实
-          <Select
-            {...field('material_ready')}
-            options={[
-              ['0', '待核实'],
-              ['1', '已核实素材可用'],
-            ]}
-          />
-        </label>
+        <Field
+          plain
+          label="A 类素材核实"
+          {...field('material_ready')}
+          options={[
+            ['0', '待核实'],
+            ['1', '已核实素材可用'],
+          ]}
+          controlled
+        />
       )}
       {row.needs_quota === 1 && (
-        <label>
-          额度确认（只记录，不扣费）
-          <Select
-            {...field('quota_approved')}
-            options={[
-              ['0', '待确认'],
-              ['1', '我已确认可用额度'],
-            ]}
-          />
-        </label>
+        <Field
+          plain
+          label="额度确认（只记录，不扣费）"
+          {...field('quota_approved')}
+          options={[
+            ['0', '待确认'],
+            ['1', '我已确认可用额度'],
+          ]}
+          controlled
+        />
       )}
     </>
   )
@@ -159,37 +169,34 @@ export function ScriptCheck({ initial = '', name = '', asset = '' }) {
   const evaluation = evaluateScript({ title, text, tags, options: s.options })
   const result = evaluation.preflight
   return (
-    <details className="production-tools">
-      <summary>口播预检与开头备选</summary>
+    <Fold tool title="口播预检与开头备选">
       <div className="tool-fields">
-        <label>
-          标题
-          <input
-            placeholder="填写拟发布标题"
-            maxLength={90}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-        </label>
-        <label>
-          口播与字幕
-          <textarea
-            placeholder="每行一句。会从原稿中选出首句、数据句和提问句。"
-            rows={5}
-            value={text}
-            maxLength={12000}
-            onChange={(e) => setText(e.target.value)}
-          />
-        </label>
-        <label>
-          话题
-          <input
-            placeholder="#话题一 #话题二"
-            value={tags}
-            maxLength={300}
-            onChange={(e) => setTags(e.target.value)}
-          />
-        </label>
+        <Field
+          plain
+          label="标题"
+          placeholder="填写拟发布标题"
+          maxLength={90}
+          value={title}
+          onValue={setTitle}
+        />
+        <Field
+          plain
+          label="口播与字幕"
+          multi
+          placeholder="每行一句。会从原稿中选出首句、数据句和提问句。"
+          rows={5}
+          value={text}
+          maxLength={12000}
+          onValue={setText}
+        />
+        <Field
+          plain
+          label="话题"
+          placeholder="#话题一 #话题二"
+          value={tags}
+          maxLength={300}
+          onValue={setTags}
+        />
       </div>
       <div className="score-summary">
         <strong>
@@ -231,14 +238,13 @@ export function ScriptCheck({ initial = '', name = '', asset = '' }) {
           <small>先填标题。选题开头最多 240 字，证据栏带入话题及原稿共 1500 字以内，保存后进入选题池。</small>
         </>
       )}
-    </details>
+    </Fold>
   )
 }
 
 function RubricGuide() {
   return (
-    <details className="rubric-guide">
-      <summary>查看各维度评分标准（V2 试行）</summary>
+    <Fold className="rubric-guide" title="查看各维度评分标准（V2 试行）">
       <div className="rubric-list">
         {topicDimensions.map((d) => (
           <div key={d.key}>
@@ -256,7 +262,7 @@ function RubricGuide() {
           </div>
         ))}
       </div>
-    </details>
+    </Fold>
   )
 }
 
@@ -278,158 +284,136 @@ function Dimensions({ field }) {
   )
 }
 
-function useScoreSave(topic, payload, research) {
-  const { refresh, notify } = useApp()
+export function TopicScorePanel({ topic, seed, clearSeed, open, onToggle }) {
+  const { s, edit, refresh, notify } = useApp()
+  const [target, pickTopic] = useState('')
+  const id = topic?.id || target
+  const candidates = topic ? [] : (byStatus(s.topics).get('候选') ?? [])
+  const latest = latestScoreFor(s, id)
+  const previous = latest ?? topicResearch(s, topic || candidates.find((t) => t.id === id))
+  const [values, set] = useState(() =>
+    buildInitialValues(topic ? { ...previous, source_url: previous?.source_url ?? topic.source } : seed),
+  )
+  const research = seed && !seed.demo ? { asset: seed.asset, position: seed.position } : undefined
+  const requirements = topic
+    ? previous
+    : {
+        format: seed?.format === 'A' ? 'A' : previous?.format,
+        needs_quota: Boolean(seed?.needs_quota || previous?.needs_quota),
+        banned: seed?.banned || previous?.banned,
+      }
+  const { field, row, result, scorePayload } = scoreForm(values, set, requirements)
+
   const { busy: saving, run } = useTask({ notify })
   function save() {
-    if (!topic) return
+    if (!id) return
     return run(async () => {
-      const data = await api('topic-scores', { ...payload, research, topic })
+      const data = await api('topic-scores', { ...scorePayload, research, topic: id })
       await refresh(true)
       notify(`已保存选题评分快照（${data.grade} 级 · ${data.total}）`)
     })
   }
-  return [saving, save]
-}
-
-function ScoreCard({ seed, clearSeed, open, onToggle }) {
-  const { s, edit } = useApp()
-  const [values, set] = useState(() => buildInitialValues(seed))
-  const [targetTopic, pickTopic] = useState('')
-  const candidates = byStatus(s.topics).get('候选') ?? []
-  const previous =
-    latestScoreFor(s, targetTopic) ??
-    topicResearch(
-      s,
-      candidates.find((t) => t.id === targetTopic),
-    )
-  const research = seed && !seed.demo ? { asset: seed.asset, position: seed.position } : undefined
-  const requirements = {
-    format: seed?.format === 'A' ? 'A' : previous?.format,
-    needs_quota: Boolean(seed?.needs_quota || previous?.needs_quota),
-    banned: seed?.banned || previous?.banned,
-  }
-  const { field, row, result, scorePayload } = scoreForm(values, set, requirements)
-
-  const [saving, saveExisting] = useScoreSave(targetTopic, scorePayload, research)
+  const title = topic
+    ? 'V2 选题评分 · ' + (latest ? latest.grade + ' 级 ' + latest.total + ' 分' : '未评分')
+    : '试评新选题（V2）'
   return (
-    <details className="scorecard" open={open} onToggle={(e) => onToggle?.(e.currentTarget.open)}>
-      <summary>试评新选题（V2）</summary>
+    <Fold
+      className={topic ? 'production-tools' : 'scorecard'}
+      title={title}
+      open={open}
+      onToggle={onToggle ? (e) => onToggle(e.currentTarget.open) : undefined}
+    >
       <div className="tool-fields">
         {seed && (
-          <p className="helper">
+          <Hint>
             {seed.demo && '演示样例仅供试评。'}已带入「{seed.title}
             」的共有字段。请补充「账号匹配」和「涨粉潜力」，并核对时效与来源。
-          </p>
+          </Hint>
         )}
-        <label>
-          选题名称
-          <input {...field('title')} maxLength={90} />
-        </label>
-        <EvidenceFields field={field} row={row} quotaRequired={requirements.needs_quota} />
-        <RubricGuide />
-        <small>
-          按 0–100 填写 8 项 V2 维度。核心门槛：需求 ≥60、账号匹配 ≥60、内容价值 ≥50、原创差异化
-          ≥50；且需来源有效、证据 A/B、素材和额度要求已核实、综合分 ≥60（C 级储备以上）。
-        </small>
-        <Dimensions field={field} />
-        <label>
-          评分依据 / 备注
-          <input {...field('note')} maxLength={500} placeholder="可选，记录打分理由以便复盘校准" />
-        </label>
-        <div className="score-result">
-          <strong>V2 加权分 {scoreLabel(result)}</strong>
-          {result.gateFailures.length > 0 && (
-            <small className="warn-text">
-              未过核心门槛：{result.gateFailures.join('、')}（即使总分高也需先处理）
+        {!topic && <Field plain label="选题名称" {...field('title')} maxLength={90} controlled />}
+        <EvidenceFields field={field} row={row} quotaRequired={!!requirements?.needs_quota} />
+        {!topic && (
+          <>
+            <RubricGuide />
+            <small>
+              按 0–100 填写 8 项 V2 维度。核心门槛：需求 ≥60、账号匹配 ≥60、内容价值 ≥50、原创差异化
+              ≥50；且需来源有效、证据 A/B、素材和额度要求已核实、综合分 ≥60（C 级储备以上）。
             </small>
-          )}
-        </div>
-        {open && !seed?.demo && candidates.length > 0 && (
-          <div className="catalog-bar">
-            <Select
-              aria-label="关联已有候选选题"
-              value={targetTopic}
-              onChange={(e) => {
-                pickTopic(e.target.value)
-                set({ ...values, material_ready: '0', quota_approved: '0' })
-              }}
-              empty="选择已有候选选题保存评分…"
-              options={candidates}
-            />
-            <Action soft disabled={saving || !targetTopic || result.score == null} onClick={saveExisting}>
-              {saving ? '保存中…' : '保存评分快照'}
+          </>
+        )}
+        <Dimensions field={field} />
+        <Field
+          plain
+          label={topic ? '评分备注' : '评分依据 / 备注'}
+          {...field('note')}
+          maxLength={500}
+          placeholder={topic ? '可选，记录打分依据' : '可选，记录打分理由以便复盘校准'}
+          controlled
+        />
+        {topic ? (
+          <strong>{scoreLabel(result)}</strong>
+        ) : (
+          <div className="score-result">
+            <strong>V2 加权分 {scoreLabel(result)}</strong>
+            {result.gateFailures.length > 0 && (
+              <small className="warn-text">
+                未过核心门槛：{result.gateFailures.join('、')}（即使总分高也需先处理）
+              </small>
+            )}
+          </div>
+        )}
+        {(topic || (open && !seed?.demo && candidates.length > 0)) && (
+          <div className={topic ? 'actions' : 'catalog-bar'}>
+            {!topic && (
+              <Select
+                aria-label="关联已有候选选题"
+                value={target}
+                onChange={(e) => {
+                  pickTopic(e.target.value)
+                  set({ ...values, material_ready: '0', quota_approved: '0' })
+                }}
+                empty="选择已有候选选题保存评分…"
+                options={candidates}
+              />
+            )}
+            <Action soft disabled={saving || !id || result.score == null} onClick={save}>
+              {saving ? '保存中…' : topic && latest ? '更新评分快照' : '保存评分快照'}
             </Action>
           </div>
         )}
-        <div className="actions">
-          <Action
-            soft
-            onClick={() => {
-              set({})
-              pickTopic('')
-              clearSeed?.()
-            }}
-          >
-            清空试评
-          </Action>
-          <Action
-            disabled={seed?.demo || !row.title.trim() || !result.eligible}
-            onClick={() =>
-              edit({
-                title: row.title,
-                budget: 0,
-                source: row.source_url,
-                evidence: formatScoreSummary(result, row),
-                pendingScore: scorePayload,
-                research,
-              })
-            }
-          >
-            用试评结果新建选题
-          </Action>
-        </div>
-      </div>
-    </details>
+        {!topic && (
+          <div className="actions">
+            <Action
+              soft
+              onClick={() => {
+                set({})
+                pickTopic('')
+                clearSeed?.()
+              }}
+            >
+              清空试评
+            </Action>
+            <Action
+              disabled={seed?.demo || !row.title.trim() || !result.eligible}
+              onClick={() =>
+                edit({
+                  title: row.title,
+                  budget: 0,
+                  source: row.source_url,
+                  evidence: formatScoreSummary(result, row),
+                  pendingScore: scorePayload,
+                  research,
+                })
+              }
+            >
+              用试评结果新建选题
+            </Action>
+          </div>
+        )}{' '}
+      </div>{' '}
+    </Fold>
   )
 }
-
-export function TopicScorePanel({ topic }) {
-  const { s } = useApp()
-  const latest = latestScoreFor(s, topic.id)
-  const initial = latest ?? topicResearch(s, topic)
-  const [values, set] = useState(() =>
-    buildInitialValues({
-      ...initial,
-      source_url: initial?.source_url ?? topic.source,
-    }),
-  )
-  const { field, row, result, scorePayload } = scoreForm(values, set, initial)
-  const [saving, save] = useScoreSave(topic.id, scorePayload)
-  return (
-    <details className="production-tools">
-      <summary>
-        V2 选题评分
-        {latest ? ' · ' + latest.grade + ' 级 ' + latest.total + ' 分' : ' · 未评分'}
-      </summary>
-      <div className="tool-fields">
-        <EvidenceFields field={field} row={row} quotaRequired={Boolean(initial?.needs_quota)} />
-        <Dimensions field={field} />
-        <label>
-          评分备注
-          <input {...field('note')} maxLength={500} placeholder="可选，记录打分依据" />
-        </label>
-        <strong>{scoreLabel(result)}</strong>
-        <div className="actions">
-          <Action soft disabled={saving || result.score == null} onClick={save}>
-            {saving ? '保存中…' : latest ? '更新评分快照' : '保存评分快照'}
-          </Action>
-        </div>
-      </div>
-    </details>
-  )
-}
-
 export function Screening() {
   const { s, edit } = useApp()
   const [sample, select] = useState(false)
@@ -439,14 +423,13 @@ export function Screening() {
   const rows = rankedCandidates(sample ? examples.map((x) => ({ ...x, batch: '候选' })) : s.research || [])
 
   return (
-    <details className="production-tools">
-      <summary>候选评分与证据核对（V2）</summary>
-      <p className="helper">
-        V2 试行权重：需求 20%，账号匹配、情绪传播、内容价值、原创差异化各 15%，涨粉潜力 10%，时效趋势和互动潜力各
-        5%。核心门槛：需求 ≥60、账号匹配 ≥60、价值 ≥50、差异化
+    <Fold tool title="候选评分与证据核对（V2）">
+      <Hint>
+        V2 试行权重：需求 20%，账号匹配、情绪传播、内容价值、原创差异化各 15%，涨粉潜力
+        10%，时效趋势和互动潜力各 5%。核心门槛：需求 ≥60、账号匹配 ≥60、价值 ≥50、差异化
         ≥50。分级：S（90+）优先制作，A（80+）进入候选，B（70+）优化复评，C（60+）选题储备，D（&lt;60）暂不投入。历史数据保留旧口径并提示补评。
-      </p>
-      <ScoreCard
+      </Hint>
+      <TopicScorePanel
         key={seed ? [seed.demo, seed.asset, seed.position].join('-') : 'new'}
         seed={seed}
         clearSeed={() => setSeed(null)}
@@ -524,7 +507,7 @@ export function Screening() {
           </article>
         ))}
       </div>
-    </details>
+    </Fold>
   )
 }
 
@@ -532,38 +515,43 @@ export function DeliveryCheck({ version, openCount = 0 }) {
   const { s } = useApp()
   const result = evaluateDelivery({ version, openCount, options: s.options })
   return (
-    <details className="production-tools">
-      <summary>
-        成片交付评分 · {result.score} 分（{result.grade} 级 · {result.action}）
-      </summary>
+    <Fold
+      tool
+      title={
+        <>
+          成片交付评分 · {result.score} 分（{result.grade} 级 · {result.action}）
+        </>
+      }
+    >
       <ScoreDims dims={result.dims} />
-      {result.blockers.length > 0 && <p className="helper">待处理：{result.blockers.join(' · ')}</p>}
-      {result.warnings.length > 0 && <p className="helper">提醒：{result.warnings.join(' · ')}</p>}
+      {result.blockers.length > 0 && <Hint>待处理：{result.blockers.join(' · ')}</Hint>}
+      {result.warnings.length > 0 && <Hint>提醒：{result.warnings.join(' · ')}</Hint>}
       <small>检查分辨率、帧率、音轨、字幕和未处理的笔记。请亲自审片，定稿和发布分别确认。</small>
-    </details>
+    </Fold>
   )
 }
 
 export function CalibrationPanel() {
   const { s } = useApp()
-  const report = buildCalibration({
-    topics: s.topics,
-    episodes: s.episodes,
-    topicScores: s.topicScores || [],
-    metrics: s.metrics,
-  })
+  const report = React.useMemo(() => buildCalibration(s), [s.topics, s.episodes, s.topicScores, s.metrics])
   return (
-    <details className="production-tools">
-      <summary>
-        评分校准回测 · 已评 {report.scoredTopics} 个选题 · 匹配 {report.matchedWorks} 条作品 ·{' '}
-        {report.observationCount} 条可回测观察记录
-      </summary>
-      <p className="helper">
+    <Fold
+      tool
+      title={
+        <>
+          评分校准回测 · 已评 {report.scoredTopics} 个选题 · 匹配 {report.matchedWorks} 条作品 ·{' '}
+          {report.observationCount} 条可回测观察记录
+        </>
+      }
+    >
+      <Hint>
         仅用创建项目时锁定的 V2 评分。每个项目在同一窗口取最近更新的一条记录。各指标至少需要 5
         个有效样本才能计算相关性。
-      </p>
+      </Hint>
       {!report.windows.length ? (
-        <small>暂无可回测数据。先为候选选题保存 V2 评分，并在作品发布后按相同观察窗口记录播放与新增关注。</small>
+        <small>
+          暂无可回测数据。先为候选选题保存 V2 评分，并在作品发布后按相同观察窗口记录播放与新增关注。
+        </small>
       ) : (
         <div className="calibration-list">
           {report.windows.map((w) => (
@@ -575,19 +563,20 @@ export function CalibrationPanel() {
                 </Badge>
               </div>
               <small>
-                有效样本 · 播放 {w.validCounts.plays} · 完播 {w.validCounts.finish} · 千播涨粉 {w.validCounts.per1k}
+                有效样本 · 播放 {w.validCounts.plays} · 完播 {w.validCounts.finish} · 千播涨粉{' '}
+                {w.validCounts.per1k}
               </small>
               <div className="score-dims">
-                <span>
-                  S/A 高分（{w.highTier.count} 条）均播 <b>{w.highTier.avgPlays ?? '—'}</b> · 完播{' '}
-                  <b>{w.highTier.avgFinish != null ? w.highTier.avgFinish + '%' : '—'}</b> · 千播涨粉{' '}
-                  <b>{w.highTier.avgPer1k ?? '—'}</b>
-                </span>
-                <span>
-                  B/C/D（{w.restTier.count} 条）均播 <b>{w.restTier.avgPlays ?? '—'}</b> · 完播{' '}
-                  <b>{w.restTier.avgFinish != null ? w.restTier.avgFinish + '%' : '—'}</b> · 千播涨粉{' '}
-                  <b>{w.restTier.avgPer1k ?? '—'}</b>
-                </span>
+                {[
+                  ['S/A 高分', w.highTier],
+                  ['B/C/D', w.restTier],
+                ].map(([label, t]) => (
+                  <span key={label}>
+                    {label}（{t.count} 条）均播 <b>{t.avgPlays ?? '—'}</b> · 完播{' '}
+                    <b>{t.avgFinish != null ? t.avgFinish + '%' : '—'}</b> · 千播涨粉{' '}
+                    <b>{t.avgPer1k ?? '—'}</b>
+                  </span>
+                ))}
               </div>
               {w.highPlayLowFollow.length > 0 && (
                 <small>高播放低涨粉：{w.highPlayLowFollow.map((x) => x.title).join('、')}</small>
@@ -605,13 +594,15 @@ export function CalibrationPanel() {
           ))}
         </div>
       )}
-    </details>
+    </Fold>
   )
 }
 
 function time(ms) {
   const n = Math.floor(ms / 1000)
-  return [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60].map((v) => String(v).padStart(2, '0')).join(':')
+  return [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60]
+    .map((v) => String(v).padStart(2, '0'))
+    .join(':')
 }
 export function WorkClock({ episode }) {
   const { s, refresh, notify } = useApp()
@@ -620,17 +611,10 @@ export function WorkClock({ episode }) {
   const mine = forEpisode(sessions, episode.id)
   const active = mine.find((r) => r.ended == null)
   const [stage, pick] = useState(stages[0]),
-    [now, tick] = useState(Date.now),
-    [busy, setBusy] = useState(false)
-  useEffect(() => {
-    if (!active) return
-    tick(Date.now())
-    const t = setInterval(() => tick(Date.now()), 1000)
-    return () => clearInterval(t)
-  }, [active?.id])
-  async function update(event) {
+    { busy, run } = useTask({ notify })
+  const now = useClock(1000, active?.id ?? false)
+  function update(event) {
     event.preventDefault()
-    if (busy) return
     const request = fix
       ? {
           episode: episode.id,
@@ -638,34 +622,34 @@ export function WorkClock({ episode }) {
           ended: Date.parse(new FormData(event.currentTarget).get('ended')),
         }
       : { episode: episode.id, stage, stop: active?.id }
-    setBusy(true)
-    try {
-      for (;;) {
+    return run(async () => {
+      try {
         try {
           await api('session', request)
-          break
         } catch (e) {
-          if (e.status !== 409 || !e.code || request.replace) throw e
+          if (e.status !== 409 || !e.code) throw e
           if (!window.confirm(e.message)) return
-          request.replace = e.code
+          await api('session', { ...request, replace: e.code })
         }
+        notify(fix || active ? '已记录本次用时' : '已开始计时')
+        editTime(null)
+      } finally {
+        await refresh()
       }
-      notify(fix || active ? '已记录本次用时' : '已开始计时')
-      editTime(null)
-    } catch (e) {
-      notify(e.message, true)
-    } finally {
-      await refresh(true)
-      setBusy(false)
-    }
+    })
   }
   const { total, overlap } = duration(mine, now)
   return (
-    <details className="production-tools" open={!!active}>
-      <summary>
-        环节计时 · {active ? active.stage + ' 进行中' : '累计'}{' '}
-        {time(active ? Math.max(0, now - active.started) : total)}
-      </summary>
+    <Fold
+      tool
+      title={
+        <>
+          环节计时 · {active ? active.stage + ' 进行中' : '累计'}{' '}
+          {time(active ? Math.max(0, now - active.started) : total)}
+        </>
+      }
+      open={!!active}
+    >
       <div className="catalog-bar">
         <Select
           aria-label="当前工作环节"
@@ -679,38 +663,37 @@ export function WorkClock({ episode }) {
         </Action>
       </div>
       <small>累计计时 {time(total)} · 切换账号或关闭窗口后继续计时。</small>
-      {overlap && <p className="helper">历史时段有重叠，请核对。累计用时已去重。</p>}
+      {overlap && <Hint>历史时段有重叠，请核对。累计用时已去重。</Hint>}
       {fix && (
-        <Modal title="核对结束时间" close={() => editTime(null)}>
-          <form onSubmit={update}>
-            <p>
-              {fix.stage} · 开始于 {new Date(fix.started).toLocaleString()}
-            </p>
-            <DateField
-              name="ended"
-              label="实际结束时间"
-              required
-              precise
-              min={fix.started}
-              value={fix.ended ?? Date.now()}
-            />
-            <footer>
-              <button className="primary" disabled={busy}>
-                保存结束时间
-              </button>
-            </footer>
-          </form>
+        <Modal title="核对结束时间" close={() => editTime(null)} onSubmit={update}>
+          <p>
+            {fix.stage} · 开始于 {new Date(fix.started).toLocaleString()}
+          </p>
+          <DateField
+            name="ended"
+            label="实际结束时间"
+            required
+            precise
+            min={fix.started}
+            value={fix.ended ?? Date.now()}
+          />
+          <footer>
+            <button className="primary" disabled={busy}>
+              保存结束时间
+            </button>
+          </footer>
         </Modal>
       )}
       {mine.map((x) => (
         <p key={x.id}>
-          {x.stage} · {new Date(x.started).toLocaleString()} · {time(Math.max(0, (x.ended ?? now) - x.started))}
+          {x.stage} · {new Date(x.started).toLocaleString()} ·{' '}
+          {time(Math.max(0, (x.ended ?? now) - x.started))}
           <Action link disabled={busy} onClick={() => editTime(x)}>
             核对结束时间
           </Action>
         </p>
       ))}
-    </details>
+    </Fold>
   )
 }
 
@@ -719,11 +702,15 @@ export function ImportedTiming() {
   const { events = [], samples = [] } = s.production || {}
   if (!events.length && !samples.length) return null
   return (
-    <details className="production-tools">
-      <summary>
-        工具计时与导出实测 · {events.length} 条事件 · {samples.length} 次导出
-      </summary>
-      <p className="helper">保留原记录的时间。缺少配对事件时不推算工时。</p>
+    <Fold
+      tool
+      title={
+        <>
+          工具计时与导出实测 · {events.length} 条事件 · {samples.length} 次导出
+        </>
+      }
+    >
+      <Hint>保留原记录的时间。缺少配对事件时不推算工时。</Hint>
       {events.map((x) => (
         <p key={x.asset + x.position}>
           {x.recorded.replace('T', ' ')} · {x.production} · {x.stage} · {x.event}
@@ -734,7 +721,7 @@ export function ImportedTiming() {
           第 {x.run} 次 · {x.seconds} 秒 · {x.frames} 帧 · {(x.bytes / 1048576).toFixed(2)} MiB · {x.result}
         </p>
       ))}
-    </details>
+    </Fold>
   )
 }
 
@@ -744,19 +731,20 @@ export function Markers({ asset }) {
     [error, warn] = useState(''),
     [url, pick] = useState('')
   const video = React.useRef()
-  useEffect(() => {
-    const ctrl = new AbortController()
-    api('assets/' + asset.id + '/markers', null, ctrl.signal)
-      .then((v) => {
-        if (!Array.isArray(v)) throw Error(v.error)
-        load(v)
-      })
-      .catch((e) => {
-        if (!ctrl.signal.aborted) warn(e.message)
-      })
-    return () => ctrl.abort()
-  }, [asset.id])
-  const inputs = [...exportsFor(s.projects), ...s.captionVersions, ...s.assets.filter((a) => a.format === 'mp4')]
+  useLoad(
+    [asset.id],
+    (signal) => api('assets/' + asset.id + '/markers', null, signal),
+    (v) => {
+      if (!Array.isArray(v)) throw Error(v.error)
+      load(v)
+    },
+    warn,
+  )
+  const inputs = [
+    ...exportsFor(s.projects),
+    ...s.captionVersions,
+    ...s.assets.filter((a) => a.format === 'mp4'),
+  ]
   const text = rows
     ?.filter((x) => x.kind === '字幕')
     .map((x) => x.label.replaceAll('**', ''))

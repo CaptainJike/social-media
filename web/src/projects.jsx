@@ -1,4 +1,5 @@
-import { findId, forEpisode } from './versions.mjs'
+import { projectStages } from '../../modules/topics/records.mjs'
+import { findId, forEpisode, projectVersions } from './versions.mjs'
 import {
   formValues,
   Action,
@@ -22,8 +23,11 @@ import {
   reviewLabel,
   topicVideo,
   clock,
+  Fold,
+  Heading,
+  Hint,
 } from './ui'
-import { useTask } from './task'
+import { useTask, useLoad } from './task'
 import { WorkClock, Markers, ScriptCheck } from './production'
 import { Footage } from './footage'
 import { AssetActions, CatalogTools, previewUrl } from './catalog'
@@ -64,10 +68,10 @@ function Destinations({ episode }) {
   return (
     <>
       {!!(open || cut) && (
-        <p className="helper">
+        <Hint>
           自动回传已开启。{open && 'OpenTV 读取标记为成片的视频和「导出」目录。'}
           {!!cut && 'Concat 请导出至工程根目录或「导出」目录。'} 相同内容只收一次。
-        </p>
+        </Hint>
       )}
       {linked.map((r) => (
         <div key={r.path} className="actions">
@@ -78,11 +82,10 @@ function Destinations({ episode }) {
         </div>
       ))}
       {available.length > 0 && (
-        <details>
-          <summary>关联已有 Concat 工程</summary>
-          <p className="helper">
+        <Fold title="关联已有 Concat 工程">
+          <Hint>
             仅选择属于本项目的工程。将接收工程目录中已有及后续导出的 MP4、MOV 和 WebM，跳过素材箱引用的源片。
-          </p>
+          </Hint>
           <form
             className="actions"
             onSubmit={(ev) => {
@@ -100,11 +103,13 @@ function Destinations({ episode }) {
               关联并自动回传
             </button>
           </form>
-        </details>
+        </Fold>
       )}
-      {status.pending.includes(episode.id) && <p className="helper">等待导出完成并核对文件…</p>}
+      {status.pending.includes(episode.id) && <Hint>等待导出完成并核对文件…</Hint>}
       {(status.failed || status.issues.includes(episode.id)) && (
-        <p className="warn">部分回传未完成，请检查工程位置、成片完整性、磁盘空间和 FFprobe。工作台会自动重试。</p>
+        <p className="warn">
+          部分回传未完成，请检查工程位置、成片完整性、磁盘空间和 FFprobe。工作台会自动重试。
+        </p>
       )}
     </>
   )
@@ -113,8 +118,7 @@ function ProjectBrief({ episode }) {
   const { s, run } = useApp()
   const current = s.briefs.find((x) => x.episode === episode)
   return (
-    <details className="production-tools">
-      <summary>制作简报{current?.body ? ' · 已补充' : ''}</summary>
+    <Fold tool title={<>制作简报{current?.body ? ' · 已补充' : ''}</>}>
       <form
         onSubmit={(ev) => {
           ev.preventDefault()
@@ -130,7 +134,7 @@ function ProjectBrief({ episode }) {
         />
         <Submit>保存简报</Submit>
       </form>
-    </details>
+    </Fold>
   )
 }
 export function Projects({ id }) {
@@ -157,7 +161,7 @@ export function Projects({ id }) {
     )
   const all = versions(s),
     latest = latestExports(all)
-  const list = all.filter((v) => v.episode.id === e.id)
+  const list = projectVersions(all).get(e.id) ?? []
   const current = list[0],
     video = topicVideo(s, e)
   const notes = forEpisode(s.notes, e.id).filter((n) => !n.resolved)
@@ -187,10 +191,9 @@ export function Projects({ id }) {
         ))}
       </div>
       <section className="panel detail">
-        <div className="section">
-          <h2>{e.title}</h2>
+        <Heading title={e.title}>
           <Badge tone={current?.result === '通过' ? 'green' : 'blue'}>{deliveryStage(e, current)}</Badge>
-        </div>
+        </Heading>
         <div className="actions">
           <a className={current || p ? 'btn soft' : 'btn primary'} href={'#projects/' + e.id + '/board'}>
             <Layers3 size={16} />
@@ -229,7 +232,9 @@ export function Projects({ id }) {
             {e.project && (
               <Action
                 link
-                onClick={() => run({ type: 'unbind', episode: e.id, project: e.project }, '已解除该项目的画布绑定')}
+                onClick={() =>
+                  run({ type: 'unbind', episode: e.id, project: e.project }, '已解除该项目的画布绑定')
+                }
               >
                 解除失效画布绑定
               </Action>
@@ -255,11 +260,7 @@ export function Projects({ id }) {
             )}
           </div>
         )}
-        {t ? (
-          <Brief t={t} />
-        ) : (
-          <p className="helper">{s.profile.style || '请在账号设置中填写本账号的创作要求。'}</p>
-        )}
+        {t ? <Brief t={t} /> : <Hint>{s.profile.style || '请在账号设置中填写本账号的创作要求。'}</Hint>}
         <ProjectBrief key={'brief-' + e.id} episode={e.id} />
         {s.production && <WorkClock key={e.id} episode={e} />}
         <div className="section">
@@ -276,7 +277,10 @@ export function Projects({ id }) {
               <Action
                 link
                 onClick={() =>
-                  run({ type: 'unbind', episode: e.id, project: e.project }, '已解除画布绑定，外部工程保持不变')
+                  run(
+                    { type: 'unbind', episode: e.id, project: e.project },
+                    '已解除画布绑定，外部工程保持不变',
+                  )
                 }
               >
                 解除画布绑定
@@ -312,9 +316,9 @@ export function Projects({ id }) {
               </div>
             ))}
             {p.orders.map((o) => (
-              <p className="helper" key={o.id}>
+              <Hint key={o.id}>
                 订单 {o.id} · {o.status === 'saved' ? '已保存' : o.status}
-              </p>
+              </Hint>
             ))}
           </>
         )}
@@ -331,7 +335,7 @@ export function Projects({ id }) {
               <ChevronRight size={16} />
             </a>
           ))}
-          {!list.length && <p className="helper">暂未导出。</p>}
+          {!list.length && <Hint>暂未导出。</Hint>}
           {notes.map((n) => (
             <p className="info" key={n.id}>
               {n.version !== current?.key && '其他版本 · '}
@@ -340,33 +344,32 @@ export function Projects({ id }) {
           ))}
         </div>
         {modal === 'stage' && (
-          <Modal title="更新制作进度" close={() => set(null)}>
-            <form
-              onSubmit={async (ev) => {
-                if (
-                  await run(
-                    {
-                      type: 'stage',
-                      episode: e.id,
-                      ...formValues(ev),
-                    },
-                    '进度已更新',
-                  )
+          <Modal
+            title="更新制作进度"
+            close={() => set(null)}
+            onSubmit={async (ev) => {
+              if (
+                await run(
+                  {
+                    type: 'stage',
+                    episode: e.id,
+                    ...formValues(ev),
+                  },
+                  '进度已更新',
                 )
-                  set(null)
-              }}
-            >
-              <Field
-                label="当前环节"
-                name="stage"
-                value={e.stage}
-                options={['待编排', '调研中', '写稿中', '分镜中', '制作中', '验证中', '待核实', '暂停']}
-              />
-              <Field label="做到哪了，下一步要做什么？" name="progress" value={e.progress} multi maxLength={1000} />
-              <footer>
-                <Submit />
-              </footer>
-            </form>
+              )
+                set(null)
+            }}
+            submit="保存"
+          >
+            <Field label="当前环节" name="stage" value={e.stage} options={projectStages} />
+            <Field
+              label="做到哪了，下一步要做什么？"
+              name="progress"
+              value={e.progress}
+              multi
+              maxLength={1000}
+            />
           </Modal>
         )}
         {modal?.brief && (
@@ -422,8 +425,7 @@ export function Assets({ id }) {
   )
   return (
     <>
-      <div className="section">
-        <h2>{s.account.name} · 专属素材</h2>
+      <Heading title={<>{s.account.name} · 专属素材</>}>
         <input
           hidden
           ref={picker}
@@ -434,7 +436,7 @@ export function Assets({ id }) {
         <Action primary disabled={pending} onClick={() => picker.current.click()}>
           {pending ? '正在导入' : '导入素材'}
         </Action>
-      </div>
+      </Heading>
       {!items.length && <Empty text="这个账号还没有素材。可导入图片、音频或 MP4，单个文件不超过 512 MiB。" />}
       <CatalogTools items={items}>
         {(a) => (
@@ -502,12 +504,16 @@ export function Assets({ id }) {
             ) : asset.type === 'audio' ? (
               <audio controls src={asset.url} />
             ) : asset.hasMarkers ? (
-              <details>
-                <summary>查看时间线原文</summary>
+              <Fold title="查看时间线原文">
                 <Document key={asset.id} url={asset.url} />
-              </details>
+              </Fold>
             ) : (
-              <Document item={asset} key={asset.id} url={asset.url} word={asset.format === 'docx' && asset.id} />
+              <Document
+                item={asset}
+                key={asset.id}
+                url={asset.url}
+                word={asset.format === 'docx' && asset.id}
+              />
             )}
           </div>
           {asset.type === 'video' && (!asset.format || asset.format === 'mp4') && (
@@ -515,8 +521,7 @@ export function Assets({ id }) {
           )}
           {asset.hasMarkers && <Markers key={'markers-' + asset.id} asset={asset} />}
           {asset.related?.length > 0 && (
-            <details className="production-tools">
-              <summary>文内关联素材 · {asset.related.length}</summary>
+            <Fold tool title={<>文内关联素材 · {asset.related.length}</>}>
               <div className="actions">
                 {asset.related
                   .map((key) => findId(s.assets, key))
@@ -527,7 +532,7 @@ export function Assets({ id }) {
                     </Action>
                   ))}
               </div>
-            </details>
+            </Fold>
           )}
           <AssetActions key={asset.id} asset={asset} close={close} show={show} />
           <External href={asset.url}>
@@ -540,15 +545,17 @@ export function Assets({ id }) {
 }
 function Document({ url, word, item }) {
   const [text, set] = useState('')
-  React.useEffect(() => {
-    fetch(word ? scope + '/api/assets/' + word + '/text' : url)
-      .then(async (r) => {
-        if (!r.ok) throw Error()
-        return word ? (await r.json()).body : r.text()
-      })
-      .then(set)
-      .catch(() => set('文件读取失败，请刷新。'))
-  }, [url, word])
+  useLoad(
+    [url, word],
+    async (signal) => {
+      if (word) return (await api('assets/' + word + '/text', null, signal)).body
+      const response = await fetch(url, { signal })
+      if (!response.ok) throw Error()
+      return response.text()
+    },
+    set,
+    () => set('文件读取失败，请刷新。'),
+  )
   const script =
     item &&
     text &&

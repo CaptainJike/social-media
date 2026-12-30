@@ -225,7 +225,7 @@ export function server(
         }
       }
       if (kind === 'render')
-        return json({ id: await render(library, dir, action, db.read().episodes) })
+        return json({ id: await render(library, dir, action, db.episode(action)) })
       return await assetVideo(library, res, action, false, kind === 'splice')
     } finally {
       rendering = false
@@ -298,7 +298,7 @@ export function server(
       if (path === '/api/knowledge' && req.method === 'GET') {
         refresh()
         return json({
-          ...graph(sql, lib, db.read(), settings().options.currency),
+          ...graph(sql, lib, settings().options.currency),
           ai: ai.config(),
         })
       }
