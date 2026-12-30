@@ -235,10 +235,10 @@ export function Tabs({ options, value, change, label, children, className = 'tab
   )
 }
 
-export function NewTopicButton({ primary = true }) {
+export function NewTopicButton({ primary = true, agent = false }) {
   const { edit } = useApp()
   return (
-    <Action primary={primary} icon={Plus} onClick={() => edit({})}>新建选题</Action>
+    <Action primary={primary} icon={Plus} onClick={() => edit({ agent })}>新建选题</Action>
   )
 }
 export function Modal({ title, close, children, wide, onSubmit, formClass, submit }) {

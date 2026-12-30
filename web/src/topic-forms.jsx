@@ -36,12 +36,14 @@ export function Editor({ topic: t = {}, close }) {
             pendingScore: t.pendingScore,
             research: t.research,
             knowledge: draft.knowledge,
+            original: t.original,
           },
           createProject ? '选题已保存，已创建制作项目' : '选题已保存',
         )
         if (next) {
           close()
           if (createProject) location.hash = 'projects/' + next.episodes[0].id
+          else if (t.agent && (!location.hash || location.hash.startsWith('#agent'))) location.hash = 'home'
         }
       }}
     >
@@ -51,6 +53,7 @@ export function Editor({ topic: t = {}, close }) {
       )}
       {t.reference && <input type="hidden" name="reference" value={t.reference} />}
       <Field label="选题标题 *" required maxLength={90} placeholder="这期帮观众做什么决定？" {...bind('title')} />
+      {t.original && <Hint>已带入原稿 {t.original.length} 字，开场和原稿分别保存。</Hint>}
       <Pair>
         <Field
           name="kind"

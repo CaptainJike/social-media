@@ -7,6 +7,7 @@ import {
   Copy, Undo2,
 } from 'lucide-react'
 import { ratios } from '../../modules/topics/preferences.mjs'
+import { splitScript } from '../../modules/editor/script.mjs'
 import { preflight } from '../../modules/topics/preflight.mjs'
 import { api, uploadAsset } from './scope'
 import {
@@ -21,21 +22,6 @@ const scriptOf = (shots) => shots.map((s) => s.line).join('\n')
 const blank = (line = '', asset = '') => ({ line, visual: '', asset, offsetFrames: 0, frames: 90 })
 const seconds = (f) => +(f / 30).toFixed(3)
 const kinds = { local: '字幕草稿', opentv: 'OpenTV 画布', concat: 'Concat 工程' }
-function splitScript(script) {
-  const lines = []
-  for (const chunk of script.split(/\r?\n|(?<=[。！？!?])/u)) {
-    let line = ''
-    for (const char of chunk.trim()) {
-      if (line.length + char.length > 24) {
-        lines.push(line)
-        line = ''
-      }
-      line += char
-    }
-    if (line) lines.push(line)
-  }
-  return lines
-}
 export function Storyboard({ id }) {
   const { s } = useApp()
   const e = findId(s.episodes, id)
@@ -77,7 +63,7 @@ function Board({ episode: e, initial }) {
   const { s, refresh, notify } = useApp()
   const topic = findId(s.topics, e.topic)
   const [board, set] = useState(() =>
-    initial.revision ? initial : { ...initial, script: topic?.hook || '' },
+    initial.revision ? initial : { ...initial, script: initial.original || topic?.hook || '' },
   )
   const [sources, catalog] = useState(initial.sources),
     [outputs, results] = useState(initial.outputs)
@@ -378,6 +364,7 @@ function Board({ episode: e, initial }) {
   )
   const scriptPanel = () => (
     <section className="panel story-script">
+      {initial.original?.length > 6000 && <Hint>原稿已完整保留。当前分镜最多保存 6000 字，请先选取一段。</Hint>}
       <Section>
         <h3>脚本</h3>
         <small>{check.chars} 字 · 每镜最多 24 字</small>

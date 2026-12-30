@@ -60,7 +60,7 @@ export function readOutputs(db, dir, episode) {
   })
 }
 
-export function saveBoard(db, lib, action) {
+export function saveBoard(db, lib, action, onCommit) {
   return transaction(db, () => {
     const { episode, revision, ratio, script, shots } = action
     const current = getEpisode(db, episode)
@@ -110,11 +110,12 @@ export function saveBoard(db, lib, action) {
       before.ratio === ratio &&
       JSON.stringify(before.shots) === JSON.stringify(clean)
     )
-      return before
+      return onCommit ? onCommit(before) : before
     db.insert('storyboards', { episode }, { revision: revision + 1, ratio, script })
     db.run('DELETE FROM storyboard_shots WHERE episode=?', episode)
     const add = db.prepare('INSERT INTO storyboard_shots VALUES(?,?,?,?,?,?,?)')
     clean.forEach((s, i) => add.run(episode, i, s.line, s.visual, s.asset, s.offsetFrames, s.frames))
-    return readBoard(db, episode, ratio)
+    const saved = readBoard(db, episode, ratio)
+    return onCommit ? onCommit(saved) : saved
   })
 }

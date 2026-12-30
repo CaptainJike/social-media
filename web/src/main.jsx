@@ -33,6 +33,7 @@ import {
   Moon,
   Sun,
   Monitor,
+  Sparkles,
 } from 'lucide-react'
 import { IconButton, deferred, NewTopicButton, AppContext, versions, isFirstProject, useSelectionMotion } from './ui'
 import { Topics, Home, Editor } from './topics'
@@ -43,6 +44,7 @@ import './theme.css'
 import './operations.css'
 
 const Storyboard = deferred(() => import('./storyboard'), 'Storyboard')
+const Agent = deferred(() => import('./agent'), 'Agent')
 const SubtitleEditor = deferred(() => import('./subtitle-editor'), 'SubtitleEditor')
 const Ledger = deferred(() => import('./ledger'), 'Ledger')
 const Knowledge = deferred(() => import('./knowledge'), 'Knowledge')
@@ -70,14 +72,14 @@ const routes = new Map([...primary, ...secondary].map((entry) => [entry[0], entr
 const route = () => location.hash.slice(1).split('/')
 const themeKey = 'studio:theme:' + scope
 const themes = { dark: [Moon, '夜间'], light: [Sun, '日间'], auto: [Monitor, '跟随系统'] }
-function Theme() {
+function Theme({ initial = 'dark' }) {
   const { notify } = React.useContext(AppContext)
   const [theme, set] = useState(() => {
     try {
       const value = localStorage.getItem(themeKey)
       if (Object.hasOwn(themes, value)) return value
     } catch {}
-    return 'dark'
+    return initial
   })
   React.useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -271,6 +273,7 @@ function App() {
       </div>
     )
   const [current, , title, View] = routes.get(page) ?? primary[0]
+  const agent = scope && (page === 'agent' || (!page && !s.production.sessions.some((item) => item.ended == null)))
   const key =
     page === 'report' ? 'report-' + id + '-' + draft : ['topics', 'publish'].includes(page) ? id : undefined
   const count = pendingReviews(versions(s)).length
@@ -281,7 +284,15 @@ function App() {
   })
   return (
     <AppContext.Provider value={{ s, refresh, notify, busy, run, edit }}>
-      {page === 'captions' && draft ? (
+      {agent ? (
+        <Agent
+          key={[id, draft].join('/')}
+          episode={id && id !== 'topic' && id !== 'new' ? id : null}
+          topic={id === 'topic' ? draft : null}
+          manage={manage}
+          theme={<Theme initial="light" />}
+        />
+      ) : page === 'captions' && draft ? (
         <SubtitleEditor
           key={[id, draft, reviewId].join('/')}
           episodeId={id}
@@ -339,6 +350,7 @@ function App() {
                 {today}
               </span>
               <div className="grow" />
+              {scope && <a className="btn soft" href="#agent"><Sparkles size={16} />创作 Agent</a>}
               {page === 'captions' ||
               page === 'breakdowns' ||
               (!s.projects.length && !s.connections.some((x) => x.kind === 'opentv')) ? (
@@ -389,7 +401,7 @@ function App() {
           </main>
         </div>
       )}
-      {picker && <picker.Dialog items={picker.items} page={current} close={() => setPicker(null)} />}
+      {picker && <picker.Dialog items={picker.items} page={agent ? 'agent' : current} close={() => setPicker(null)} />}
       {topic && <Editor topic={topic} close={() => edit(null)} />}
       {message && (
         <div role="status" className={'toast ' + (message.error ? 'err' : '')}>

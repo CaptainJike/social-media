@@ -39,7 +39,8 @@ export function ScriptCheck({ initial = '', name = '', asset = '' }) {
             asset,
             budget: 0,
             hook: h,
-            evidence: [tags, text].filter(Boolean).join('\n').slice(0, 1500),
+            evidence: tags,
+            original: text,
           })
         }
       >
@@ -79,7 +80,7 @@ export function ScriptCheck({ initial = '', name = '', asset = '' }) {
         <>
           <strong>用原稿中的一句开头</strong>
           {result.hooks.map(renderHook)}
-          <small>先填标题。选题开头最多 240 字，证据栏带入话题及原稿共 1500 字以内，保存后进入选题池。</small>
+          <small>选中开头后会保留整篇原稿。立项后可在脚本与分镜中继续编辑。</small>
         </>
       )}
     </Fold>

@@ -27,6 +27,7 @@ import { store } from './store.mjs'
 import { distillation, templates } from '../storage/distillation.mjs'
 import { graph, saveKnowledge } from '../storage/knowledge.mjs'
 import { captions } from './captions.mjs'
+import { creator } from './agent.mjs'
 import { mediaParser, savedMedia } from '../modules/extraction/media-parser.mjs'
 import { breakdowns } from '../modules/extraction/breakdowns.mjs'
 
@@ -76,7 +77,7 @@ export function workspace(
   dir,
   account,
   registry,
-  { online = canvasOnline, mediaWorker, recognize, douyinWorker, analysisTransport } = {},
+  { online = canvasOnline, mediaWorker, recognize, douyinWorker, analysisTransport, agentInference } = {},
 ) {
   const db = store(dir)
   const sql = db.db
@@ -99,6 +100,19 @@ export function workspace(
     }
   }
   const processor = captions(dir, account.preset, published)
+  function acquire() {
+    check(!rendering, '当前账号已有合成任务，请稍后再试', 409)
+    rendering = true
+    return () => { rendering = false }
+  }
+  function retain(episode, draft) {
+    try {
+      retainAssembly(sql, dir, episode, draft, probes)
+    } catch {
+      console.warn('剪辑已生成，旧底片未能全部清理。')
+    }
+  }
+  const agent = creator({ store: db, dir, refresh, settings, profile, processor, acquire, retain, infer: agentInference })
   const publisher = account.id && douyin(sql, dir, refresh, douyinWorker)
   const parser = mediaParser(dir, mediaWorker)
   const references = breakdowns(sql, mediaWorker, recognize, () => settings().options)
@@ -136,21 +150,14 @@ export function workspace(
   }
 
   async function media(kind, action, json, res) {
-    check(!rendering, '本机已有合成任务，请稍后再试', 409)
-    const library = refresh()
-    rendering = true
+    const release = acquire()
     try {
+      const library = refresh()
       if (kind === 'assemble') {
         const result = await withSignal(res, (signal) =>
           buildEdit(sql, library, dir, action, settings().options, signal),
         )
-        if (action.kind === 'local' && !result.reused) {
-          try {
-            retainAssembly(sql, dir, action.episode, result.target, probes)
-          } catch {
-            console.warn('剪辑已生成，旧底片未能全部清理。')
-          }
-        }
+        if (action.kind === 'local' && !result.reused) retain(action.episode, result.target)
         refresh()
         return json(result)
       }
@@ -170,13 +177,14 @@ export function workspace(
       }
       return await assetVideo(library, res, action, false, kind === 'splice')
     } finally {
-      rendering = false
+      release()
     }
   }
 
   // One dispatch table per account. Only these endpoints accept a JSON POST.
   const posts = {
     action: run,
+    agent: (a) => a.mode === 'cancel' ? agent.cancel(a.id) : agent.enqueue(a),
     profile: updateProfile,
     settings: (a) => savePreferences(sql, account, a),
     session: (a) => recordSession(sql, a, registry, account),
@@ -266,6 +274,14 @@ export function workspace(
     if (!['GET', 'HEAD'].includes(req.method)) return json({ error: '不支持此操作' }, 405)
     if (path === '/api/returns' && returns) return json({ token: returns.state().token })
     if (path === '/api/editors') return json(localEditors())
+    const original = path.match(/^\/api\/agent\/topic\/([\w-]+)$/)
+    if (original) {
+      const source = sql.get('SELECT original FROM topics LEFT JOIN topic_scripts ON topic=topics.id WHERE topics.id=?', original[1])
+      check(source, '选题不存在，请重新选择本账号的选题。', 404)
+      return json(source)
+    }
+    const task = path.match(/^\/api\/agent\/(status\/)?([\w-]{1,128})$/)
+    if (task) return json(task[1] ? agent.status(task[2]) : agent.view(task[2]))
     const board = path.match(/^\/api\/board\/([\w-]+)$/)
     if (board) {
       refresh()
@@ -293,6 +309,7 @@ export function workspace(
       return json({
         account,
         profile: profile(),
+        agentRuns: agent.recent(),
         ...past,
         production: { ...production(sql), ...past.production },
         topicScores: listTopicScores(sql),
@@ -337,6 +354,7 @@ export function workspace(
     return servePage(req, res, path)
   }
   function close() {
+    agent.close()
     publisher?.close()
     returns?.close()
     processor.close()

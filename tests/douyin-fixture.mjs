@@ -123,7 +123,10 @@ function pick(input) {
     const data = await page.evaluate(() => ({ ...sessionStorage }))
     equal(data.published, undefined)
     equal(data.count, phase === 'ready' || scenario === 'failure' ? '1' : undefined)
-    if (phase === 'ready') {
+    if (phase === 'ready' && scenario === 'agent') {
+      equal(data.cover, undefined)
+      deepEqual(await page.locator('[data-mention]').allInnerTexts(), [])
+    } else if (phase === 'ready') {
       equal(data.cover, 'cover.png')
       equal(await page.locator('#declaration').innerText(), '内容由AI生成')
       deepEqual(await page.locator('[data-mention]').allInnerTexts(), ['#摄影', '#测试'])

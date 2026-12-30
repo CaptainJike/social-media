@@ -22,7 +22,7 @@ function offsetLabel(minutes) {
         : abs + ' 分钟'
   return minutes === 0 ? '准时' : (minutes > 0 ? '晚 ' : '早 ') + value
 }
-function Edit({ post, v, close }) {
+export function Edit({ post, v, close, copy }) {
   const { s, run } = useApp()
   const [phase, setPhase] = useState(post?.phase ?? '计划中')
   const { picker, preview } = useCover(v?.cover, post?.cover)
@@ -66,7 +66,7 @@ function Edit({ post, v, close }) {
         />
       </Pair>
       <DateField name="planned" label="计划时间（本地）" value={post?.planned} />
-      <Field multi name="copy" label="发布文案" maxLength={3000} value={post?.copy ?? v?.episode.title} />
+      <Field multi name="copy" label="发布文案" maxLength={3000} value={post?.copy ?? copy ?? v?.episode.title} />
       {picker}
       {preview}
       {receipt && (

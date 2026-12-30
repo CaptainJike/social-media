@@ -26,7 +26,7 @@ const phases = {
   interrupted: '助手已中断，请检查原窗口及作品管理。不会自动重传。',
 }
 
-export function Douyin({ v, close }) {
+export function Douyin({ v, close, suggestion }) {
   const { s } = useApp()
   const [state, update] = useState()
   const [busy, setBusy] = useState(false)
@@ -108,7 +108,7 @@ export function Douyin({ v, close }) {
               <CopyForm
                 key={revision}
                 v={v}
-                draft={draft}
+                draft={draft || suggestion}
                 disabled={locked}
                 send={send}
                 edit={() => {

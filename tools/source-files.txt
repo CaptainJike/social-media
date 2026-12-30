@@ -20,6 +20,7 @@ modules/analytics/calibration.mjs
 modules/analytics/duration.mjs
 modules/analytics/record.mjs
 modules/analytics/sessions.mjs
+modules/editor/arrange.mjs
 modules/editor/drafts.py
 modules/editor/editor.css
 modules/editor/editor.html
@@ -28,6 +29,7 @@ modules/editor/frame.mjs
 modules/editor/inspection.mjs
 modules/editor/moli_hud.py
 modules/editor/probe.mjs
+modules/editor/script.mjs
 modules/editor/subtitle_files.py
 modules/editor/timeline.mjs
 modules/editor/video_common.py
@@ -45,6 +47,7 @@ modules/publishing/douyin_upload.py
 modules/publishing/operations.mjs
 modules/topics/commands.mjs
 modules/topics/dates.mjs
+modules/topics/director.mjs
 modules/topics/distill.mjs
 modules/topics/feed.mjs
 modules/topics/labels.mjs
@@ -60,6 +63,7 @@ package.json
 public/brand.svg
 requirements.in
 requirements.lock
+server/agent.mjs
 server/asset-video.mjs
 server/caption_worker.py
 server/captions.mjs
@@ -97,11 +101,13 @@ storage/migrations/012-score-evidence.sql
 storage/migrations/013-knowledge.sql
 storage/migrations/014-distillation.sql
 storage/migrations/015-operations.sql
+storage/migrations/016-agent.sql
 storage/retention.mjs
 storage/returns.mjs
 storage/scores.mjs
 storage/storyboards.mjs
 tests/accounts.test.mjs
+tests/agent.test.mjs
 tests/breakdowns.test.mjs
 tests/browser.test.mjs
 tests/captions.test.mjs
@@ -200,6 +206,8 @@ vendor/media-parser/utils/web_fetcher.py
 web/src/accounts.css
 web/src/accounts.jsx
 web/src/agenda.jsx
+web/src/agent.css
+web/src/agent.jsx
 web/src/breakdowns.css
 web/src/breakdowns.jsx
 web/src/captions.css

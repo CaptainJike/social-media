@@ -225,7 +225,7 @@ test('versioned account defaults, independent content rules, platform and net fo
   equal(row.platform, '旅行平台')
   equal((await A.read()).metrics.length, 0)
   const check = openDatabase(accountDir)
-  equal(check.prepare('PRAGMA user_version').get().user_version, 15)
+  equal(check.prepare('PRAGMA user_version').get().user_version, 16)
   check.close()
 })
 

@@ -67,6 +67,7 @@ function prepare(mode) {
         f === 'modules/analytics/duration.mjs' ||
         f === 'modules/analytics/calibration.mjs' ||
         f.startsWith('modules/editor/editor.') ||
+        f === 'modules/editor/script.mjs' ||
         f === 'modules/editor/frame.mjs',
     )
   const uiKey = fingerprint(uiFiles)

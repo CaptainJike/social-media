@@ -1,4 +1,6 @@
 import http from 'node:http'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { check } from '../modules/input.mjs'
 import { defaults } from '../modules/topics/preferences.mjs'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -82,7 +84,45 @@ export function captions(dir, preset, published = () => {}) {
     }
     return engine.ready
   }
+  // Use the same account-private worker, revision checks and publish callback as the manual editor.
+  async function exchange(route, body, signal) {
+    const { connection, nonce } = await connect()
+    signal.throwIfAborted()
+    return new Promise((resolve, reject) => {
+      const headers = { host: 'localhost', 'x-studio-nonce': nonce, 'content-type': 'application/json' }
+      const req = http.request({
+        ...connection, path: '/api/drafts/' + route, method: body ? 'POST' : 'GET', headers,
+        agent: false, signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+      }, (res) => {
+        let data = ''
+        res.setEncoding('utf8')
+        res.on('data', (chunk) => { data += chunk })
+        res.on('error', reject)
+        res.on('end', () => {
+          try {
+            const reply = JSON.parse(data)
+            check(res.statusCode === 200, reply.error || '无法读取导出状态', res.statusCode)
+            resolve(reply)
+          } catch (error) { reject(error) }
+        })
+      })
+      req.on('error', reject)
+      req.end(body ? JSON.stringify(body) : undefined)
+    })
+  }
   return {
+    async exportBoard(draft, episode, signal, progress) {
+      check(/^[a-f0-9]{24}$/.test(draft), '草稿编号不正确')
+      const { token } = await exchange(draft + '/export', { episode, rev: 1 }, signal)
+      check(/^[a-f0-9]{32}$/.test(token), '未取得导出任务', 502)
+      for (;;) {
+        const row = await exchange('export/' + token, null, signal)
+        if (row.status === 'done') return row.version
+        check(row.status === 'processing', '字幕导出失败，请检查草稿与本机空间。', 422)
+        progress(row.percent)
+        await sleep(400, undefined, { signal })
+      }
+    },
     close() {
       engine?.child.stdin.end()
     },

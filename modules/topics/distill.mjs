@@ -104,7 +104,7 @@ function inputFor(records, local) {
   return { input: JSON.stringify(input), sampled }
 }
 
-async function localCompletion({ dir, instructions, input, signal }) {
+export async function localCompletion({ dir, instructions, input, signal, outputSchema = schema }) {
   if (!capabilities(dir).distill) fail('请先准备本地蒸馏模型，或切换为 OpenAI。', 503)
   const temp = mkdtempSync(join(dir, '.distill-'))
   try {
@@ -137,7 +137,7 @@ async function localCompletion({ dir, instructions, input, signal }) {
         '--temp',
         '0.25',
         '--json-schema',
-        JSON.stringify(schema),
+        JSON.stringify(outputSchema),
       ],
       { cwd: temp, env: runtimeEnv(), signal, maxBuffer: 512 * 1024 },
     )

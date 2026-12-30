@@ -16,6 +16,7 @@ export function boardView(db, lib, dir, id, options) {
   const episode = getEpisode(db, id)
   return {
     ...readBoard(db, id, options.ratio),
+    original: db.get('SELECT original FROM topic_scripts JOIN episodes ON topic_scripts.topic=episodes.topic WHERE episodes.id=?', id)?.original,
     sources: [...sources(lib, episode).values()],
     outputs: readOutputs(db, dir, id),
   }

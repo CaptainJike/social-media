@@ -86,6 +86,7 @@ const migrations = [
   '013-knowledge.sql',
   '014-distillation.sql',
   '015-operations.sql',
+  '016-agent.sql',
 ]
 export const schemaVersion = migrations.length
 export function openDatabase(dir) {

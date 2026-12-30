@@ -206,6 +206,7 @@ export function Projects({ id }) {
           <Badge tone={current?.result === '通过' ? 'green' : 'blue'}>{deliveryStage(e, current)}</Badge>
         </Heading>
         <Actions>
+          {s.account.id && <Link soft href={'#agent/' + e.id}>交给 Agent</Link>}
           <a className={current || p ? 'btn soft' : 'btn primary'} href={'#projects/' + e.id + '/board'}>
             <Layers3 size={16} />
             脚本与分镜

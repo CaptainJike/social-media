@@ -1,4 +1,4 @@
-import { fail } from '../modules/input.mjs'
+import { check, fail } from '../modules/input.mjs'
 import { lookup, openDatabase, readState, persistState, transaction } from '../storage/database.mjs'
 import { latestTopicScore, listTopicScores, readResearch, saveTopicScore } from '../storage/scores.mjs'
 import { change } from '../modules/topics/commands.mjs'
@@ -13,11 +13,19 @@ export function store(dir) {
     episode: ({ episode, project }) =>
       episode ? find('episodes', 'id=?', episode) : project && find('episodes', 'project=?', project),
     read: () => transaction(db, () => ({ ...readState(db), ...operations(db) }), 'DEFERRED'),
-    run(action, library, options) {
+    run(action, library, options, onCommit) {
       return transaction(db, () => {
         const { type, id, watch, knowledge, pendingScore, research, reference } = action
         const revision = db.get('SELECT revision FROM workspace').revision
         if (action.revision !== revision) fail('其他页面刚更新了记录，请刷新后重试', 409)
+        if (type === 'review' && action.boardRevision != null) {
+          const version = library.captionVersions.find((v) => v.key === action.version)
+          check(version?.draft && db.get(
+            'SELECT 1 FROM storyboards b JOIN edit_outputs o ON o.episode=b.episode AND o.revision=b.revision ' +
+            'JOIN drafts d ON d.id=o.target WHERE b.episode=? AND b.revision=? AND d.id=? AND d.rev=?',
+            action.episode, action.boardRevision, version.draft, version.revision,
+          ), '这版分镜或字幕已经变化，请重开作品核对后再定稿。', 409)
+        }
         if (reference && !db.get('SELECT id FROM breakdowns WHERE id=?', reference))
           fail('关联的口播记录不存在')
 
@@ -53,6 +61,11 @@ export function store(dir) {
           fail('知识来源不存在，请重新选择')
         const state = { version: 1, revision: revision + 1 }
         persistState(db, state, changes)
+        if (topic && action.original != null) {
+          const text = action.original
+          check(typeof text === 'string' && text.length <= 12000 && !text.includes('\0'), '原稿最多 12000 字')
+          db.run('INSERT INTO topic_scripts VALUES (?,?)', topic.id, text)
+        }
         if (changes.metrics) linkObservation(db, action, changes.metrics)
         if (topic && knowledge != null) db.run('INSERT INTO topic_origins VALUES (?,?)', topic.id, knowledge)
 
@@ -82,6 +95,7 @@ export function store(dir) {
           }
         }
         // Corrected receipts may also update multiple linked observations.
+        onCommit?.(changes)
         if (action.delta !== true || type === 'publication') return { ...readState(db), ...extra }
         return { ...state, changes, ...extra }
       })

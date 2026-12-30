@@ -61,6 +61,7 @@ export function Topics({ home = false, id }) {
         {status === '候选' ? (
           <div className="choice">
             <Action soft onClick={() => view(item.id)}>选这条 <ChevronRight size={14} /></Action>
+            {s.account.id && <Link text href={'#agent/topic/' + item.id}>交给 Agent</Link>}
             <Action link disabled={busy} onClick={() => act('skip', item.id)}>跳过</Action>
           </div>
         ) : (
