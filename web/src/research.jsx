@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { useApp } from './ui'
+import { Select, Action, External, useApp } from './ui'
 import { legacyLabels, v2Labels } from '../../modules/topics/preflight.mjs'
 import './catalog.css'
 
@@ -11,9 +11,7 @@ function evidence(r) {
       r.grade && '证据等级 ' + r.grade,
       r.format && '形式 ' + r.format,
       r.needs_quota == null ? '' : r.needs_quota ? '需要额度' : '无需额度',
-      ...Object.entries(legacyScores).map(([key, name]) =>
-        r[key] == null ? '' : name + ' ' + r[key],
-      ),
+      ...Object.entries(legacyScores).map(([key, name]) => (r[key] == null ? '' : name + ' ' + r[key])),
     ]
       .filter(Boolean)
       .join(' · ')
@@ -47,9 +45,7 @@ export function Research() {
       <summary>
         历史选题与采样　{candidates} 条候选 · {rows.length - candidates} 条采样
       </summary>
-      <p className="helper">
-        以下为采集当日的记录，可能含跨榜重复作品。使用前请核实来源、当前热度与额度。
-      </p>
+      <p className="helper">以下为采集当日的记录，可能含跨榜重复作品。使用前请核实来源、当前热度与额度。</p>
       <div className="catalog-bar">
         <input
           type="search"
@@ -58,12 +54,13 @@ export function Research() {
           value={query}
           onChange={(e) => search(e.target.value)}
         />
-        <select aria-label="选择采样来源" value={filter} onChange={(e) => select(e.target.value)}>
-          <option value="">全部来源</option>
-          {[...new Set(rows.map((r) => r.batch))].map((x) => (
-            <option key={x}>{x}</option>
-          ))}
-        </select>
+        <Select
+          aria-label="选择采样来源"
+          value={filter}
+          onValue={select}
+          empty="全部来源"
+          options={[...new Set(rows.map((r) => r.batch))]}
+        />
         <small>{list.length} 条</small>
       </div>
       <div className="history-items">
@@ -77,8 +74,8 @@ export function Research() {
               <strong>{title}</strong>
               <p className="helper">{evidence(r)}</p>
               <div className="actions">
-                <button
-                  className="soft"
+                <Action
+                  soft
                   onClick={() =>
                     edit({
                       asset: r.asset,
@@ -91,15 +88,11 @@ export function Research() {
                   }
                 >
                   引用为新选题
-                </button>
+                </Action>
                 <a className="textlink" href={'#assets/' + r.asset}>
                   查看采集原文
                 </a>
-                {url && (
-                  <a className="textlink" href={url} target="_blank" rel="noopener noreferrer">
-                    原始链接
-                  </a>
-                )}
+                {url && <External href={url}>原始链接</External>}
               </div>
             </article>
           )

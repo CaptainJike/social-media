@@ -1,3 +1,4 @@
+import { fail } from '../modules/input.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, readFileSync, chmodSync } from 'node:fs'
 import { join } from 'node:path'
@@ -83,7 +84,8 @@ function encode(key, value) {
   return key === 'resolved' ? Number(value) : value
 }
 function decode({ position, ...row }) {
-  for (const [key, value] of Object.entries(row)) {
+  for (const key in row) {
+    const value = row[key]
     if (value === null && optional.has(key)) delete row[key]
     if (value !== null && money.has(key)) row[key] = value / 100
     if (key === 'resolved') row[key] = !!value
@@ -108,6 +110,7 @@ export function persistState(db, state, previous = {}) {
   if (state.version !== 1 || !Number.isSafeInteger(state.revision))
     throw Error('工作台数据版本不受支持')
   for (const table of tables) {
+    if (state[table] === previous[table]) continue
     const fields = db
       .prepare('PRAGMA table_info(' + table + ')')
       .all()
@@ -126,7 +129,7 @@ export function persistState(db, state, previous = {}) {
           .join(','),
     )
     state[table].forEach((row, position) => {
-      if (JSON.stringify(previous[table]?.[position]) === JSON.stringify(row)) return
+      if (previous[table]?.[position] === row) return
       if (!row.id || Object.keys(row).some((k) => !fields.includes(k)))
         throw Error(table + ' 存在未知字段或缺失 ID')
       upsert.run(...fields.map((k) => (k === 'position' ? position : encode(k, row[k]))))
@@ -160,9 +163,8 @@ export function referenceStore(db) {
     return transaction(db, () => {
       const record = read(id)
       const cue = record?.segments[edit.index]
-      if (!cue) throw Object.assign(Error('片段不存在'), { status: 404 })
-      if (edit.version !== record.version)
-        throw Object.assign(Error('记录已在其他页面更新，请刷新'), { status: 409 })
+      if (!cue) fail('片段不存在', 404)
+      if (edit.version !== record.version) fail('记录已在其他页面更新，请刷新', 409)
       const next = edit.text.trim(),
         original = cue.original ?? cue.text
       db.prepare('UPDATE segments SET text=?,original=? WHERE breakdown=? AND position=?').run(

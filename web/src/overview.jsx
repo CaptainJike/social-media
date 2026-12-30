@@ -1,3 +1,4 @@
+import { findId, ready, watchState } from './versions.mjs'
 import React from 'react'
 import {
   ArrowUpRight,
@@ -11,12 +12,11 @@ import {
 import { useApp, versions, latestExports } from './ui'
 import { scope } from './scope'
 import { Agenda } from './agenda'
-import { ready, watchState } from './versions.mjs'
 import { Galaxy } from './galaxy'
 
 function continueWork(s, latest, reviews, topic) {
   const timer = s.production?.sessions.find((entry) => entry.ended == null)
-  const active = timer && s.episodes.find((e) => e.id === timer.episode)
+  const active = timer && findId(s.episodes, timer.episode)
   if (active)
     return {
       title: timer.stage + '计时中 · ' + active.title,
@@ -27,8 +27,7 @@ function continueWork(s, latest, reviews, topic) {
     return { title: '有作品到了复盘时间', href: '#report/due', action: '填入数据' }
   if (s.publications.some((p) => ['计划中', '待核对'].includes(p.phase)))
     return { title: '核对计划与实际发布', href: '#publish/plan', action: '查看发布计划' }
-  if (ready(s).length)
-    return { title: '定稿后，确认作品去向', href: '#publish/next', action: '登记发布去向' }
+  if (ready(s).length) return { title: '定稿后，确认作品去向', href: '#publish/next', action: '登记发布去向' }
   const review = reviews.find((v) => v.episode.stage !== '暂停')
   if (review)
     return {
@@ -37,10 +36,8 @@ function continueWork(s, latest, reviews, topic) {
       action: '进入审片',
     }
   const next = s.episodes.find((e) => e.stage !== '暂停' && !latest.has(e.id))
-  if (next)
-    return { title: '继续制作 · ' + next.title, href: '#projects/' + next.id, action: '打开项目' }
-  if (topic)
-    return { title: '备选灵感 · ' + topic.title, href: '#topics/' + topic.id, action: '查看选题' }
+  if (next) return { title: '继续制作 · ' + next.title, href: '#projects/' + next.id, action: '打开项目' }
+  if (topic) return { title: '备选灵感 · ' + topic.title, href: '#topics/' + topic.id, action: '查看选题' }
 }
 
 export function Overview() {

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { referenceStore, transaction } from './database.mjs'
-import { check } from './storyboards.mjs'
+import { check } from '../modules/input.mjs'
 import { analyzeSamples } from '../modules/topics/distill.mjs'
 import { manifest } from '../tools/runtime.mjs'
 

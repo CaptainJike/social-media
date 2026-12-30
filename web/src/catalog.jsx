@@ -1,17 +1,16 @@
+import { findId, exportsFor } from './versions.mjs'
+import { useVideoTask } from './task'
 import React, { useEffect, useState, useRef } from 'react'
 import { scope } from './scope'
-import { useApp, Modal } from './ui'
+import { Select, Action, Alert, useApp, Modal } from './ui'
 import './catalog.css'
 
-export const previewUrl = (a) =>
-  a.format === 'mov' ? scope + '/api/assets/' + a.id + '/preview' : a.url
+export const previewUrl = (a) => (a.format === 'mov' ? scope + '/api/assets/' + a.id + '/preview' : a.url)
 
 const sort = new Intl.Collator('zh').compare
 const choices = (items, select) => [...new Set(items.flatMap(select))].sort(sort)
 const groups = (a) =>
-  a.categories?.length
-    ? a.categories
-    : [a.preset ? '修复成片' : a.id?.startsWith('node-') ? 'OpenTV' : '其他素材']
+  a.categories?.length ? a.categories : [a.preset ? '修复成片' : a.id?.startsWith('node-') ? 'OpenTV' : '其他素材']
 
 export function CatalogTools({ items, children }) {
   const [limit, extend] = useState(15)
@@ -80,28 +79,18 @@ export function CatalogTools({ items, children }) {
           onChange={(e) => search(e.target.value)}
         />
         {collections.length > 0 && (
-          <select
+          <Select
             aria-label="按作品或资料组筛选"
             value={collection}
             onChange={(e) => {
               group(e.target.value)
               pick('')
             }}
-          >
-            <option value="">全部作品与资料</option>
-            {collections.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
+            empty="全部作品与资料"
+            options={collections}
+          />
         )}
-        <select aria-label="筛选素材分类" value={category} onChange={(e) => pick(e.target.value)}>
-          <option value="">全部分类</option>
-          {options.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
+        <Select aria-label="筛选素材分类" value={category} onValue={pick} empty="全部分类" options={options} />
         <small>
           {filtered.length} / {items.length} 项
         </small>
@@ -135,46 +124,16 @@ export function CatalogTools({ items, children }) {
 }
 export function AssetActions({ asset: a, close, show }) {
   const { s, edit } = useApp()
-  const [target, select] = useState(''),
-    [url, save] = useState(''),
-    [error, warn] = useState(''),
-    [busy, setBusy] = useState(false)
-  const controller = useRef()
-  useEffect(
-    () => () => {
-      controller.current?.abort()
-      if (url) URL.revokeObjectURL(url)
-    },
-    [url],
-  )
+  const [target, select] = useState('')
+  const { url, error, busy, run, reset } = useVideoTask()
   const sources = [
     ...s.captionVersions,
-    ...s.projects.flatMap((p) => p.exports),
+    ...exportsFor(s.projects),
     ...s.assets.filter((x) => x.type === 'video' && x.format === 'mp4' && x.usage !== 'overlay'),
   ].filter((x) => !x.format || x.format === 'mp4')
   const face = a.parts || []
-  async function render() {
-    const ctrl = new AbortController()
-    controller.current = ctrl
-    setBusy(true)
-    warn('')
-    try {
-      const r = await fetch(scope + '/api/overlay', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target, asset: a.id }),
-        signal: ctrl.signal,
-      })
-      if (!r.ok) throw Error((await r.json()).error)
-      const result = await r.blob()
-      if (!ctrl.signal.aborted) save(URL.createObjectURL(result))
-    } catch (e) {
-      if (!ctrl.signal.aborted) warn(e.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  const indexed = s.assets.some((i) => i.id === a.id)
+  const render = () => run('overlay', { target, asset: a.id })
+  const indexed = !!findId(s.assets, a.id)
   return (
     <div className="asset-actions">
       <p className="helper">
@@ -189,29 +148,29 @@ export function AssetActions({ asset: a, close, show }) {
       </p>
       {face.map((p) => {
         const full = p.full === a.id
-        const other = s.assets.find((i) => i.id === (full ? p.layer : p.full))
+        const other = findId(s.assets, full ? p.layer : p.full)
         return (
           <div key={p.kind + p.number} className="catalog-pair">
             <span>{[p.kind, p.label, p.use_case].filter(Boolean).join(' · ')}</span>
             {other && (
-              <button type="button" className="link" onClick={() => show(other)}>
+              <Action link onClick={() => show(other)}>
                 查看{full ? '透明层' : '完整图'}
-              </button>
+              </Action>
             )}
           </div>
         )
       })}
       <div className="actions">
         {indexed && (
-          <button
-            className="primary"
+          <Action
+            primary
             onClick={() => {
               close()
               edit({ asset: a.id, source: a.title })
             }}
           >
             用于新选题
-          </button>
+          </Action>
         )}
         {a.type === 'video' && (!a.format || a.format.toLowerCase() === 'mp4') && (
           <a className="btn soft" href={'#captions/asset-' + a.id}>
@@ -221,10 +180,7 @@ export function AssetActions({ asset: a, close, show }) {
         <a
           className="btn"
           href={a.url}
-          download={
-            a.title +
-            (!a.format || a.title.toLowerCase().endsWith('.' + a.format) ? '' : '.' + a.format)
-          }
+          download={a.title + (!a.format || a.title.toLowerCase().endsWith('.' + a.format) ? '' : '.' + a.format)}
         >
           下载原件
         </a>
@@ -236,32 +192,22 @@ export function AssetActions({ asset: a, close, show }) {
             选择同画幅的 MP4，最长 5 分钟。保持时长，沿用原音轨。合成后可下载，关闭窗口即释放预览。
           </p>
           <div className="catalog-bar">
-            <select
+            <Select
               aria-label="选择叠加目标"
               value={target}
               disabled={busy}
               onChange={(e) => {
                 select(e.target.value)
-                save('')
-                warn('')
+                reset()
               }}
-            >
-              <option value="">选择本账号的视频</option>
-              {sources.map((v) => (
-                <option key={v.url} value={v.url.split('/').pop()}>
-                  {v.title}
-                </option>
-              ))}
-            </select>
-            <button type="button" disabled={busy || !target} className="primary" onClick={render}>
+              empty="选择本账号的视频"
+              options={sources.map((v) => [v.url.split('/').pop(), v.title, v.url])}
+            />
+            <Action primary disabled={busy || !target} onClick={render}>
               {busy ? '正在合成…' : '合成预览'}
-            </button>
+            </Action>
           </div>
-          {error && (
-            <p role="alert" className="warn">
-              {error}
-            </p>
-          )}
+          <Alert>{error}</Alert>
           {url && (
             <div className="viewer">
               <video
@@ -322,31 +268,19 @@ export function ImportedRecords({ report }) {
   const [detail, open] = useState(null)
   const rows = report ? s.observations : s.generationRuns
   if (!rows?.length) return null
-  const credits = rows.every((x) => x.credits != null)
-    ? rows.reduce((sum, x) => sum + x.credits, 0)
-    : null
+  const credits = rows.every((x) => x.credits != null) ? rows.reduce((sum, x) => sum + x.credits, 0) : null
   return (
     <section className="panel imported">
       <div className="section">
         <h3>{report ? '作品观测记录' : '视频生成耗时'}</h3>
-        <small>
-          {report ? '按原始观察窗口展示' : rows.length + ' 次任务 · ' + val(credits, ' 积分')}
-        </small>
+        <small>{report ? '按原始观察窗口展示' : rows.length + ' 次任务 · ' + val(credits, ' 积分')}</small>
       </div>
-      {!report && (
-        <p className="helper">
-          积分单独统计。未提供单价，未折算为人民币。平台未给出的时间显示为「—」。
-        </p>
-      )}
+      {!report && <p className="helper">积分单独统计。未提供单价，未折算为人民币。平台未给出的时间显示为「—」。</p>}
       {rows.map((r) => (
-        <article
-          key={r.task || [r.title, r.published_day, r.published_time, r.observation].join('/')}
-        >
+        <article key={r.task || [r.title, r.published_day, r.published_time, r.observation].join('/')}>
           <div className="catalog-pair">
             <strong>
-              {report
-                ? r.title
-                : r.production + ' · ' + r.model + ' · ' + val(r.requested_seconds, ' 秒')}
+              {report ? r.title : r.production + ' · ' + r.model + ' · ' + val(r.requested_seconds, ' 秒')}
             </strong>
             <div className="actions">
               {r.asset && (
@@ -355,8 +289,8 @@ export function ImportedRecords({ report }) {
                 </a>
               )}
               {report ? (
-                <button
-                  className="soft"
+                <Action
+                  soft
                   onClick={() =>
                     edit({
                       asset: r.asset || '',
@@ -374,7 +308,7 @@ export function ImportedRecords({ report }) {
                   }
                 >
                   引用到选题
-                </button>
+                </Action>
               ) : (
                 <button onClick={() => open(r)}>任务详情</button>
               )}
@@ -383,8 +317,7 @@ export function ImportedRecords({ report }) {
           {report ? (
             <>
               <small>
-                {r.published_day} {r.published_time} · {r.observation} · 时长{' '}
-                {val(r.seconds, ' 秒')}
+                {r.published_day} {r.published_time} · {r.observation} · 时长 {val(r.seconds, ' 秒')}
               </small>
               <div className="catalog-numbers">
                 {[
@@ -402,8 +335,8 @@ export function ImportedRecords({ report }) {
                 ))}
               </div>
               <p className="helper">
-                赞 {val(r.likes)} · 赞率 {pct(r.like_rate)} · 评论 {val(r.comments)} · 收藏{' '}
-                {val(r.saves)} · 当时账号粉丝 {val(r.account_followers)}
+                赞 {val(r.likes)} · 赞率 {pct(r.like_rate)} · 评论 {val(r.comments)} · 收藏 {val(r.saves)} ·
+                当时账号粉丝 {val(r.account_followers)}
               </p>
             </>
           ) : (

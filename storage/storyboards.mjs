@@ -1,11 +1,10 @@
+import { check } from '../modules/input.mjs'
 import { realpathSync, statSync } from 'node:fs'
 import { join, extname } from 'node:path'
 import { transaction } from './database.mjs'
 import { ratios } from '../modules/topics/preferences.mjs'
 
-export function check(ok, message, status = 400) {
-  if (!ok) throw Object.assign(Error(message), { status })
-}
+export { check }
 export function getEpisode(db, id) {
   const episode =
     typeof id === 'string' &&

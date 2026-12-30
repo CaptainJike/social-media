@@ -1,3 +1,4 @@
+import { fail } from '../input.mjs'
 // Local adapter for ucmao/media-parser. No remote Flask app, in-page scripts or user cookies.
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -119,7 +120,7 @@ async function inspect(file) {
     )
     data = JSON.parse(stdout)
   } catch (e) {
-    if (e.code === 'ENOENT') throw Object.assign(new Error('请先安装 FFprobe'), { status: 503 })
+    if (e.code === 'ENOENT') fail('请先安装 FFprobe', 503)
     throw failure('NOT_VIDEO')
   }
   const v = data.streams?.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic)

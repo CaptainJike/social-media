@@ -1,6 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { versions, latestExports, ready, latestScoreFor } from '../web/src/versions.mjs'
+import {
+  findId,
+  forEpisode,
+  coversFor,
+  sourceVideos,
+  versions,
+  latestExports,
+  ready,
+  latestScoreFor,
+} from '../web/src/versions.mjs'
 
 test('version lists reuse one unchanged snapshot and preserve review order, scope and ties', () => {
   function state(title) {
@@ -52,4 +61,22 @@ test('version lists reuse one unchanged snapshot and preserve review order, scop
   assert.equal(ready(edited).length, 0)
   assert.equal(ready(a).length, 1)
   assert.equal(ready({ ...a, publications: [] }).length, 2)
+})
+
+test('素材和项目记录以各账号的列表为界，同名同 ID 互不覆盖', () => {
+  const photo = { id: 'a', title: '样例', type: 'image', format: 'PNG', episode: 'x' }
+  const clip = { ...photo, type: 'video', format: 'MP4', url: '/media/example' }
+  const a = [photo, { ...photo, id: 'b', episode: 'y' }]
+  const b = [clip]
+  assert.equal(findId(a, 'a'), photo)
+  assert.equal(findId(b, 'a'), clip)
+  assert.deepEqual(coversFor(b), [])
+  assert.deepEqual(sourceVideos(a), [])
+  assert.deepEqual(sourceVideos(b), [clip])
+  assert.deepEqual(forEpisode(a, 'x'), [photo])
+  assert.deepEqual(forEpisode(b, 'x'), [clip])
+  assert.equal(forEpisode(b, 'x'), forEpisode(b, 'x'))
+  assert.deepEqual(forEpisode(b, 'y'), [])
+  assert.equal(findId([...b, photo], 'a'), clip)
+  assert.equal(findId(a, 'a'), photo)
 })

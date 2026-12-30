@@ -1,3 +1,4 @@
+import { useTask } from './task'
 import React, { useEffect, useState, useMemo, useRef } from 'react'
 import {
   BookOpen,
@@ -24,7 +25,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { scope } from './scope'
-import { useApp, Field, Modal, IconButton, TabButton, Empty, clock } from './ui'
+import { Action, Select, useApp, Field, Modal, IconButton, TabButton, Empty, clock } from './ui'
 import { Analyze, ModelSettings, Report, topicFrom, request } from './distill'
 import { Galaxy } from './galaxy'
 import './knowledge.css'
@@ -55,8 +56,7 @@ const cardAppearance = {
 }
 const appearance = (n) => cardAppearance[n.kind] || types[typeOf(n)]
 const color = (n) => appearance(n)[1]
-const path = (atlas, node) =>
-  '#' + (atlas ? 'atlas' : 'knowledge') + '/' + encodeURIComponent(node.key)
+const path = (atlas, node) => '#' + (atlas ? 'atlas' : 'knowledge') + '/' + encodeURIComponent(node.key)
 function SymbolIcon({ node }) {
   const Icon = appearance(node)[0]
   return <Icon aria-hidden="true" />
@@ -80,12 +80,7 @@ function sampleText(rows, kind) {
     intro,
     ...rows.map(({ sample: r, title }) =>
       [
-        [
-          r.author || '作者待核实',
-          excerpt(title, 50),
-          clock(Math.round(r.duration)),
-          r.count + ' 段',
-        ].join(' · '),
+        [r.author || '作者待核实', excerpt(title, 50), clock(Math.round(r.duration)), r.count + ' 段'].join(' · '),
         '开场　' + (r.opening || '无口播'),
         r.middle && kind === video ? '中段　' + r.middle : '',
         r.count > 1 ? '收尾 ' + clock(Math.floor(r.closeAt)) + '　' + r.ending : '',
@@ -110,9 +105,7 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
         saved &&
         kinds.includes(saved.kind) &&
         Array.isArray(saved.sources) &&
-        [saved.title, saved.tags, saved.body, ...saved.sources].every(
-          (value) => typeof value === 'string',
-        )
+        [saved.title, saved.tags, saved.body, ...saved.sources].every((value) => typeof value === 'string')
       )
         return saved
     } catch {}
@@ -130,16 +123,12 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
       n.key !== initial.key &&
       (!distill || n.sample) &&
       !sources.includes(n.key) &&
-      [n.title, n.kind, n.sample?.author, n.tags]
-        .join(' ')
-        .toLowerCase()
-        .includes(query.toLowerCase()),
+      [n.title, n.kind, n.sample?.author, n.tags].join(' ').toLowerCase().includes(query.toLowerCase()),
   )
   const valid =
     selected.length === sources.length &&
     (!distill ||
-      ((kind === author ? sources.length >= 2 : sources.length === 1) &&
-        selected.every((n) => n.sample)))
+      ((kind === author ? sources.length >= 2 : sources.length === 1) && selected.every((n) => n.sample)))
   const [body, write] = useState(draft.body || '')
   function discard() {
     try {
@@ -194,33 +183,15 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
           value={kind}
           onChange={(e) => setKind(e.target.value)}
         />
-        <Field
-          controlled
-          name="title"
-          label="卡片标题"
-          required
-          maxLength={120}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        <Field
-          controlled
-          name="tags"
-          label="标签"
-          maxLength={160}
-          placeholder="用空格分隔"
-          value={tags}
-          onChange={(e) => setTags(e.target.value)}
-        />
+        <Field name="title" label="卡片标题" required maxLength={120} value={title} onValue={setTitle} />
+        <Field name="tags" label="标签" maxLength={160} placeholder="用空格分隔" value={tags} onValue={setTags} />
         <fieldset className="source-box" disabled={analyzing || !!initial.analysis}>
           <strong>来源 · {sources.length}</strong>
           <p className="helper">{help}</p>
           {sources.map((k) => (
             <div className="actions" key={k}>
               <span className="grow">{index.get(k)?.title || '来源已失效，请移除后再保存'}</span>
-              <IconButton label="移除来源" onClick={() => choose(sources.filter((id) => id !== k))}>
-                <X />
-              </IconButton>
+              <IconButton label="移除来源" onClick={() => choose(sources.filter((id) => id !== k))} icon={X} />
             </div>
           ))}
           {sources.length < (kind === video ? 1 : 20) && (
@@ -245,9 +216,7 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
                 {list.map((n) => (
                   <option key={n.key} value={n.key}>
                     {n.sample?.author || n.kind} · {n.title}
-                    {n.sample
-                      ? ' · ' + clock(Math.round(n.sample.duration)) + ' · ' + n.key.slice(-6)
-                      : ''}
+                    {n.sample ? ' · ' + clock(Math.round(n.sample.duration)) + ' · ' + n.key.slice(-6) : ''}
                   </option>
                 ))}
               </select>
@@ -269,7 +238,6 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
           <Analyze {...{ ai, change, selected, kind, valid, lock, done }} busy={analyzing} />
         )}
         <Field
-          controlled
           multi
           name="body"
           label={initial.analysis ? '补充笔记' : distill ? '蒸馏结论' : '正文'}
@@ -277,7 +245,7 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
           rows={5}
           maxLength={6000}
           value={body}
-          onChange={(e) => write(e.target.value)}
+          onValue={write}
           placeholder={
             kind === author
               ? '反复出现的受众、开场、节奏和例外'
@@ -287,8 +255,7 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
           }
         />
         <footer>
-          <button
-            type="button"
+          <Action
             disabled={busy}
             onClick={() => {
               discard()
@@ -296,15 +263,14 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
             }}
           >
             放弃草稿
-          </button>
+          </Action>
           {summary && (
-            <button
-              type="button"
+            <Action
               disabled={busy || body.includes(summary) || body.length + summary.length + 2 > 6000}
               onClick={() => write([body, summary].filter(Boolean).join('\n\n'))}
             >
               插入样本摘要
-            </button>
+            </Action>
           )}
           <button className="primary" disabled={busy || analyzing || !valid}>
             {busy ? '保存中…' : '保存知识卡'}
@@ -385,17 +351,14 @@ function Sky({ node, links, open }) {
         ))}
       </div>
       <div className="map-controls">
-        <button className="link" onClick={() => toggle(!cloud)}>
-          <Orbit />
+        <Action link onClick={() => toggle(!cloud)} icon={Orbit}>
           {cloud ? '切换星系' : '切换星云'}
-        </button>
-        <IconButton label="旋转星图" onClick={() => turn(angle + Math.PI / 3)}>
-          <RotateCw />
-        </IconButton>
+        </Action>
+        <IconButton label="旋转星图" onClick={() => turn(angle + Math.PI / 3)} icon={RotateCw} />
         {links.length > 6 ? (
-          <button className="link" onClick={() => show(skip + 6 >= links.length ? 0 : page + 1)}>
+          <Action link onClick={() => show(skip + 6 >= links.length ? 0 : page + 1)}>
             换一组 {page + 1}/{Math.ceil(links.length / 6)}
-          </button>
+          </Action>
         ) : (
           <span>{links.length} 条关联</span>
         )}
@@ -417,16 +380,12 @@ function Deck({ list, node, open }) {
         ))}
       </div>
       <div className="map-controls">
-        <IconButton label="上一张" disabled={list.length < 2} onClick={() => open(at(-1))}>
-          <ChevronLeft />
-        </IconButton>
+        <IconButton label="上一张" disabled={list.length < 2} onClick={() => open(at(-1))} icon={ChevronLeft} />
         <a className="jump" href={path(true, node)}>
           <Orbit />
           定位到星图
         </a>
-        <IconButton label="下一张" disabled={list.length < 2} onClick={() => open(at(1))}>
-          <ChevronRight />
-        </IconButton>
+        <IconButton label="下一张" disabled={list.length < 2} onClick={() => open(at(1))} icon={ChevronRight} />
       </div>
     </div>
   )
@@ -467,16 +426,12 @@ function Inspector({ node, links, open, save, busy, form, index }) {
       {node.tags && <small>{node.tags}</small>}
       <p className="inspector-copy">{node.body}</p>
       {node.analysis && <Report analysis={node.analysis} />}
-      {node.sources?.some((k) => !index.has(k)) && (
-        <p className="warn">部分来源已移走，保留原笔记。</p>
-      )}
+      {node.sources?.some((k) => !index.has(k)) && <p className="warn">部分来源已移走，保留原笔记。</p>}
       {links.length > 0 ? (
         <div className="relation-list">
           {links.map(({ node: n, label }) => (
             <button key={n.key} onClick={() => open(n)}>
-              <small>
-                {node.analysis && n.sample ? '样本 ' + (node.sources.indexOf(n.key) + 1) : label}
-              </small>
+              <small>{node.analysis && n.sample ? '样本 ' + (node.sources.indexOf(n.key) + 1) : label}</small>
               <span>{n.title}</span>
               <ChevronRight />
             </button>
@@ -487,11 +442,7 @@ function Inspector({ node, links, open, save, busy, form, index }) {
       )}
       <div className="actions">
         {s && (
-          <button
-            onClick={() =>
-              form({ kind: video, sources: [node.key], title: excerpt(node.title, 120) })
-            }
-          >
+          <button onClick={() => form({ kind: video, sources: [node.key], title: excerpt(node.title, 120) })}>
             {video}
           </button>
         )}
@@ -511,9 +462,9 @@ function Inspector({ node, links, open, save, busy, form, index }) {
             编辑知识卡
           </button>
         )}
-        <button className="primary" onClick={draft}>
+        <Action primary onClick={draft}>
           用于新选题
-        </button>
+        </Action>
       </div>
     </section>
   )
@@ -534,8 +485,8 @@ export function Knowledge({ atlas = false, id, action }) {
   const [data, set] = useState(null),
     [error, fail] = useState(''),
     [tick, reload] = useState(0)
-  const [busy, lock] = useState(false),
-    [form, edit] = useState(null)
+  const { busy, run } = useTask({ notify })
+  const [form, edit] = useState(null)
   const [query, search] = useState(''),
     [kind, filter] = useState(''),
     [tab, select] = useState('全部')
@@ -572,13 +523,7 @@ export function Knowledge({ atlas = false, id, action }) {
         (n) =>
           (tab === '全部' || (tab === '我的卡片' ? n.sources : n.pinned)) &&
           (!kind || n.kind === kind) &&
-          [
-            n.kind,
-            n.title,
-            n.body,
-            n.tags,
-            ...Object.values(n.analysis || {}).filter((v) => typeof v === 'string'),
-          ]
+          [n.kind, n.title, n.body, n.tags, ...Object.values(n.analysis || {}).filter((v) => typeof v === 'string')]
             .join(' ')
             .toLowerCase()
             .includes(query.trim().toLowerCase()),
@@ -603,10 +548,8 @@ export function Knowledge({ atlas = false, id, action }) {
     edit(null)
     if (action) location.hash = 'knowledge'
   }
-  async function save(body) {
-    if (busy) return
-    lock(true)
-    try {
+  function save(body) {
+    return run(async () => {
       const result = await request(body)
       if (body.type === 'save') {
         edit(null)
@@ -615,11 +558,7 @@ export function Knowledge({ atlas = false, id, action }) {
       } else notify(body.active ? '已收藏' : '已取消收藏')
       reload((x) => x + 1)
       return true
-    } catch (e) {
-      notify(e.message, true)
-    } finally {
-      lock(false)
-    }
+    })
   }
   if (error)
     return (
@@ -654,9 +593,7 @@ export function Knowledge({ atlas = false, id, action }) {
         <div className="actions">
           <a
             className="btn"
-            href={
-              atlas ? '#knowledge' : '#atlas' + (node ? '/' + encodeURIComponent(node.key) : '')
-            }
+            href={atlas ? '#knowledge' : '#atlas' + (node ? '/' + encodeURIComponent(node.key) : '')}
           >
             {atlas ? <BookOpen /> : <Orbit />}
             {atlas ? '浏览知识库' : '探索星图'}
@@ -667,10 +604,9 @@ export function Knowledge({ atlas = false, id, action }) {
             抽灵感
           </button>
         </div>
-        <button className="primary" onClick={() => edit({})}>
-          <Plus />
+        <Action primary onClick={() => edit({})} icon={Plus}>
           新建知识卡
-        </button>
+        </Action>
       </div>
       {!atlas && (
         <div className="pair labs">
@@ -732,19 +668,16 @@ export function Knowledge({ atlas = false, id, action }) {
             more(18)
           }}
         />
-        <select
+        <Select
           aria-label="筛选知识类型"
           value={kind}
           onChange={(e) => {
             filter(e.target.value)
             more(18)
           }}
-        >
-          <option value="">全部类型</option>
-          {[...new Set([...data.kinds, ...nodes.map((n) => n.kind)])].map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </select>
+          empty="全部类型"
+          options={[...new Set([...data.kinds, ...nodes.map((n) => n.kind)])]}
+        />
         <small>{matches.length} 条</small>
       </div>
       {matches.length ? (
@@ -763,9 +696,7 @@ export function Knowledge({ atlas = false, id, action }) {
         </div>
       ) : (
         <div className="panel">
-          <Empty
-            text={nodes.length ? '没有匹配的资料' : '还没有资料，先写一张卡片，或提取第一条口播。'}
-          >
+          <Empty text={nodes.length ? '没有匹配的资料' : '还没有资料，先写一张卡片，或提取第一条口播。'}>
             {!nodes.length && (
               <a className="btn" href="#breakdowns">
                 去爆款拆解

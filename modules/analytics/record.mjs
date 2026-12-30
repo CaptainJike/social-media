@@ -1,24 +1,23 @@
-export function recordMetrics(s, a, { getEpisode, str, check, created, id, windows }) {
+import { fail } from '../input.mjs'
+export function recordMetrics(s, a, { getEpisode, edit, str, check, created, id, windows }) {
   const e = getEpisode(),
     url = str(a.url, 500, true)
   check(/^https?:\/\/[^\s]+$/i.test(url), '请输入作品链接')
-  const old = a.id == null ? null : s.metrics.find((x) => x.id === a.id)
+  const old = a.id == null ? null : edit('metrics')
   check(a.id == null || old?.episode === e.id, '复盘记录不属于该项目，请核对账号和项目')
   if (old && a.expectedUpdated !== undefined && a.expectedUpdated !== old.updated)
-    throw Object.assign(Error('复盘记录已更新，请先复制输入再刷新'), { status: 409 })
+    fail('复盘记录已更新，请先复制输入再刷新', 409)
   const other = s.metrics.find(
     (x) => x.episode === e.id && x.window === a.window && x.url === url && x.id !== old?.id,
   )
   if (other)
-    throw Object.assign(
-      Error(
-        '该链接和窗口已有记录（' +
-          (other.platform || '平台未填') +
-          ' · ' +
-          (other.plays ?? '—') +
-          ' 播放）。请核对后更新原记录。',
-      ),
-      { status: 409 },
+    fail(
+      '该链接和窗口已有记录（' +
+        (other.platform || '平台未填') +
+        ' · ' +
+        (other.plays ?? '—') +
+        ' 播放）。请核对后更新原记录。',
+      409,
     )
   check((old && old.window === a.window) || windows.includes(a.window), '观察窗口无效')
   const row = { episode: e.id, window: a.window, url, updated: created }
@@ -67,5 +66,5 @@ export function recordMetrics(s, a, { getEpisode, str, check, created, id, windo
   }
   if (row.startAt && row.endAt) check(row.startAt < row.endAt, '期末时间必须晚于期初')
   if (old) Object.assign(old, row)
-  else s.metrics.unshift({ ...row, id })
+  else s.metrics = [{ ...row, id }, ...s.metrics]
 }

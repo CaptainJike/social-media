@@ -1,3 +1,4 @@
+import { fail } from '../modules/input.mjs'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, realpathSync } from 'node:fs'
@@ -6,10 +7,6 @@ import { createInterface } from 'node:readline'
 import { episodeVersion } from '../modules/topics/commands.mjs'
 import { transaction } from '../storage/database.mjs'
 import { python, root, runtimeEnv } from '../tools/runtime.mjs'
-
-function fail(message, status = 400) {
-  throw Object.assign(Error(message), { status })
-}
 
 function copy({ title, description, tags, cover, ai }) {
   if (

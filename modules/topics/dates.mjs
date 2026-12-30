@@ -16,11 +16,16 @@ export function isValidSource(url) {
 }
 
 // Collection dates are local calendar days, independent of clock time and DST.
-export function localDay(now = new Date()) {
-  const date = new Date(now)
+export function localDate(value, milliseconds = false) {
+  if (value == null || value === '') return ''
+  const date = new Date(value)
   if (!Number.isFinite(date.getTime())) return ''
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+  return new Date(+date - date.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, milliseconds ? -1 : 19)
 }
+
+export const localDay = (now = new Date()) => localDate(now).slice(0, 10)
 
 export function collectionIssue(collected, now = new Date(), maxAgeDays = 14) {
   if (!collected) return '需补采集日期'

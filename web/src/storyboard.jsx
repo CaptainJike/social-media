@@ -1,3 +1,5 @@
+import { useTask } from './task'
+import { findId } from './versions.mjs'
 import { TemplatePicker } from './distill'
 import React, { useEffect, useRef, useState } from 'react'
 import {
@@ -18,7 +20,7 @@ import { ratios } from '../../modules/topics/preferences.mjs'
 import { preflight } from '../../modules/topics/preflight.mjs'
 import { api } from './scope'
 import { uploadAsset } from './asset-upload'
-import { IconButton, useApp, versions, versionLabel } from './ui'
+import { Action, Select, IconButton, useApp, versions, versionLabel } from './ui'
 import { RuntimeTools } from './runtime'
 import './storyboard.css'
 
@@ -43,7 +45,7 @@ function splitScript(script) {
 }
 export function Storyboard({ id }) {
   const { s } = useApp()
-  const e = s.episodes.find((x) => x.id === id)
+  const e = findId(s.episodes, id)
   const [initial, set] = useState(null),
     [error, fail] = useState('')
   useEffect(() => {
@@ -90,15 +92,12 @@ function TimeField({ label, value, change, min = 0, disabled }) {
 
 function Board({ episode: e, initial }) {
   const { s, refresh, notify } = useApp()
-  const topic = s.topics.find((t) => t.id === e.topic)
-  const [board, set] = useState(() =>
-    initial.revision ? initial : { ...initial, script: topic?.hook || '' },
-  )
+  const topic = findId(s.topics, e.topic)
+  const [board, set] = useState(() => (initial.revision ? initial : { ...initial, script: topic?.hook || '' }))
   const [sources, catalog] = useState(initial.sources),
     [outputs, results] = useState(initial.outputs)
-  const [selected, select] = useState(0),
-    [busy, work] = useState(''),
-    [error, fail] = useState('')
+  const [selected, select] = useState(0)
+  const { busy, error, fail, task, cancel } = useTask({ cancelled: '已取消生成，分镜已保留。' })
   const [last, remember] = useState(null),
     [dirty, mark] = useState(false),
     [editors, show] = useState(null)
@@ -106,8 +105,7 @@ function Board({ episode: e, initial }) {
   const [duration, limit] = useState(null)
   const leaving = useRef(false)
   const upload = useRef(),
-    player = useRef(),
-    controller = useRef()
+    player = useRef()
   const { script, shots, ratio, revision } = board
   const shot = shots[selected]
   const byId = React.useMemo(() => new Map(sources.map((a) => [a.id, a])), [sources])
@@ -143,7 +141,6 @@ function Board({ episode: e, initial }) {
       window.removeEventListener('hashchange', stay, true)
     }
   }, [dirty, locked, own])
-  useEffect(() => () => controller.current?.abort(), [])
   useEffect(() => {
     limit(null)
     filter('')
@@ -182,9 +179,7 @@ function Board({ episode: e, initial }) {
     })
     if (
       shots.some((x, j) => !used.has(j) && (x.asset || x.visual)) &&
-      !window.confirm(
-        '改写或删除的台词将解除原镜头的素材和画面说明，未改动的镜头会保留。继续拆分？',
-      )
+      !window.confirm('改写或删除的台词将解除原镜头的素材和画面说明，未改动的镜头会保留。继续拆分？')
     )
       return
     replace(rows, 0)
@@ -199,21 +194,6 @@ function Board({ episode: e, initial }) {
     const data = await api('board/' + own)
     catalog(data.sources)
     results(data.outputs)
-  }
-  async function task(name, fn) {
-    if (controller.current) return
-    const ctrl = new AbortController()
-    controller.current = ctrl
-    work(name)
-    fail('')
-    try {
-      await fn(ctrl.signal)
-    } catch (err) {
-      fail(ctrl.signal.aborted ? '已取消生成，分镜已保留。' : err.message)
-    } finally {
-      controller.current = null
-      work('')
-    }
   }
   async function save() {
     const saved = await api('board', { episode: own, script, ratio, shots, revision })
@@ -270,10 +250,7 @@ function Board({ episode: e, initial }) {
   const options = React.useMemo(
     () =>
       sources
-        .filter(
-          (a) =>
-            !term || a.id === shot?.asset || (a.title + ' ' + a.group).toLowerCase().includes(term),
-        )
+        .filter((a) => !term || a.id === shot?.asset || (a.title + ' ' + a.group).toLowerCase().includes(term))
         .map((a) => (
           <option key={a.id} value={a.id}>
             {a.group} · {a.title}
@@ -291,8 +268,8 @@ function Board({ episode: e, initial }) {
         </a>
         <h2>{e.title}</h2>
         <small>{dirty ? '未保存' : revision ? '已保存 · 第 ' + revision + ' 版' : '新分镜'}</small>
-        <button
-          className="soft"
+        <Action
+          soft
           disabled={locked}
           onClick={() =>
             task('正在保存…', async () => {
@@ -300,10 +277,10 @@ function Board({ episode: e, initial }) {
               notify('脚本与分镜已保存')
             })
           }
+          icon={Save}
         >
-          <Save size={15} />
           保存分镜
-        </button>
+        </Action>
       </div>
       <fieldset disabled={locked}>
         <section className="panel story-script">
@@ -311,11 +288,7 @@ function Board({ episode: e, initial }) {
             <h3>脚本</h3>
             <small>{check.chars} 字 · 每镜最多 24 字</small>
           </div>
-          <TemplatePicker
-            topic={e.topic}
-            script={script}
-            apply={(value) => update({ script: value })}
-          />
+          <TemplatePicker topic={e.topic} script={script} apply={(value) => update({ script: value })} />
           <textarea
             aria-label="脚本正文"
             rows={shots.length ? 2 : 5}
@@ -325,9 +298,9 @@ function Board({ episode: e, initial }) {
             onChange={(ev) => update({ script: ev.target.value })}
           />
           <div className="actions">
-            <button className="soft" onClick={split} disabled={!script.trim() || !changed}>
+            <Action soft onClick={split} disabled={!script.trim() || !changed}>
               {shots.length ? '更新分镜' : '拆成分镜'}
-            </button>
+            </Action>
             <button
               onClick={() => replace([...shots, blank()], shots.length)}
               disabled={changed || shots.length >= 40}
@@ -336,13 +309,13 @@ function Board({ episode: e, initial }) {
               添加空镜头
             </button>
             {changed && shots.length > 0 && (
-              <button className="link" onClick={() => update({ script: scriptOf(shots) })}>
+              <Action link onClick={() => update({ script: scriptOf(shots) })}>
                 还原镜头台词
-              </button>
+              </Action>
             )}
             {last && (
-              <button
-                className="link"
+              <Action
+                link
                 onClick={() => {
                   set({ ...last.board, revision })
                   choose(last.selected)
@@ -350,10 +323,10 @@ function Board({ episode: e, initial }) {
                   remember(null)
                   fail('')
                 }}
+                icon={Undo2}
               >
-                <Undo2 size={15} />
                 撤销编排
-              </button>
+              </Action>
             )}
             <small>
               {changed && shots.length
@@ -419,9 +392,8 @@ function Board({ episode: e, initial }) {
                       selected,
                     )
                   }
-                >
-                  <Trash2 />
-                </IconButton>
+                  icon={Trash2}
+                />
               </div>
             </section>
             <section className="panel story-edit">
@@ -465,14 +437,12 @@ function Board({ episode: e, initial }) {
               {duration && (
                 <small>
                   原片 {duration.toFixed(2)} 秒　
-                  <button
-                    className="link"
-                    onClick={() =>
-                      edit({ frames: Math.max(6, Math.round(duration * 30) - shot.offsetFrames) })
-                    }
+                  <Action
+                    link
+                    onClick={() => edit({ frames: Math.max(6, Math.round(duration * 30) - shot.offsetFrames) })}
                   >
                     用到片尾
-                  </button>
+                  </Action>
                 </small>
               )}
               {duration && shot.offsetFrames + shot.frames > Math.round(duration * 30) ? (
@@ -482,10 +452,9 @@ function Board({ episode: e, initial }) {
             <section className="panel story-media">
               <div className="section">
                 <h3>画面素材</h3>
-                <button className="link" onClick={() => upload.current.click()}>
-                  <Upload size={15} />
+                <Action link onClick={() => upload.current.click()} icon={Upload}>
                   批量导入
-                </button>
+                </Action>
                 <input
                   hidden
                   ref={upload}
@@ -509,10 +478,7 @@ function Board({ episode: e, initial }) {
                       ev.target.currentTime = seconds(shot.offsetFrames)
                     }}
                     onTimeUpdate={(ev) => {
-                      if (
-                        !ev.target.paused &&
-                        ev.target.currentTime >= seconds(shot.offsetFrames + shot.frames)
-                      )
+                      if (!ev.target.paused && ev.target.currentTime >= seconds(shot.offsetFrames + shot.frames))
                         ev.target.pause()
                     }}
                   />
@@ -523,10 +489,9 @@ function Board({ episode: e, initial }) {
                 )}
               </div>
               {selectedVideo && (
-                <button className="link" onClick={preview}>
-                  <Play size={14} />
+                <Action link onClick={preview} icon={Play}>
                   从入点试看
-                </button>
+                </Action>
               )}
               {sources.length > 6 && (
                 <input
@@ -557,31 +522,22 @@ function Board({ episode: e, initial }) {
         <section className="panel story-output">
           <div className="actions">
             <h3>剪辑工程</h3>
-            <select
+            <Select
               aria-label="剪辑画幅"
               disabled={locked}
               value={ratio}
               onChange={(ev) => update({ ratio: ev.target.value })}
-            >
-              {ratios.map(([key, label]) => (
-                <option key={key} value={key}>
-                  {key === 'source' ? '跟随首镜' : label}
-                </option>
-              ))}
-            </select>
-            <small>
-              {missing
-                ? '还有 ' + missing + ' 镜未配图或视频'
-                : seconds(frames) + ' 秒 · 素材已配齐'}
-            </small>
-            <button
-              className="primary"
+              options={ratios.map(([key, label]) => [key, key === 'source' ? '跟随首镜' : label])}
+            />
+            <small>{missing ? '还有 ' + missing + ' 镜未配图或视频' : seconds(frames) + ' 秒 · 素材已配齐'}</small>
+            <Action
+              primary
               disabled={locked || !canCut || !s.runtime.captions}
               onClick={() => build('local')}
+              icon={Film}
             >
-              <Film size={16} />
               {current.some((x) => x.kind === 'local') ? '继续编辑字幕' : '生成剪辑并校对字幕'}
-            </button>
+            </Action>
           </div>
           <p className="helper">
             自动保存分镜后按顺序剪辑，保留视频原声，静图段留静音。台词生成可编辑字幕。画面说明仅供分镜参考。
@@ -615,9 +571,9 @@ function Board({ episode: e, initial }) {
                 ) : (
                   <small>Concat 未检测到，可指定 SOCIAL_MEDIA_CONCAT_BIN。</small>
                 )}
-                <button className="link" disabled={locked} onClick={() => task('正在同步…', load)}>
+                <Action link disabled={locked} onClick={() => task('正在同步…', load)}>
                   刷新画布素材
-                </button>
+                </Action>
               </div>
             )}
           </details>
@@ -655,20 +611,16 @@ function Board({ episode: e, initial }) {
                     </a>
                   ) : (
                     <span className="story-links">
-                      <button
-                        className="link"
+                      <Action
+                        link
                         disabled={locked}
-                        onClick={() =>
-                          task('正在显示工程…', () =>
-                            api('reveal-edit', { episode: own, id: o.id }),
-                          )
-                        }
+                        onClick={() => task('正在显示工程…', () => api('reveal-edit', { episode: own, id: o.id }))}
+                        icon={FolderOpen}
                       >
-                        <FolderOpen size={14} />
                         在访达中显示
-                      </button>
-                      <button
-                        className="link"
+                      </Action>
+                      <Action
+                        link
                         aria-label={'复制' + kinds[o.kind] + '第' + o.revision + '版目录'}
                         onClick={async () => {
                           try {
@@ -678,10 +630,10 @@ function Board({ episode: e, initial }) {
                             fail(o.folder)
                           }
                         }}
+                        icon={Copy}
                       >
-                        <Copy size={14} />
                         复制工程目录
-                      </button>
+                      </Action>
                     </span>
                   )}
                 </div>
@@ -693,9 +645,7 @@ function Board({ episode: e, initial }) {
       {(busy || error) && (
         <div className="story-status" role="status">
           {error || busy}
-          {busy.startsWith('正在生成') && (
-            <button onClick={() => controller.current?.abort()}>取消生成</button>
-          )}
+          {busy.startsWith('正在生成') && <button onClick={cancel}>取消生成</button>}
         </div>
       )}
     </div>

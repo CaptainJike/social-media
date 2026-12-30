@@ -1,7 +1,7 @@
+import { useCover, formValues, Action, Modal, Field, useApp, versionLabel } from './ui'
 import React, { useEffect, useRef, useState } from 'react'
 import { Upload, ScanSearch, ExternalLink } from 'lucide-react'
 import { api } from './scope'
-import { Modal, Field, useApp, versionLabel } from './ui'
 import { RuntimeTools } from './runtime'
 import './douyin.css'
 
@@ -101,8 +101,7 @@ export function Douyin({ v, close }) {
                   {draft.description} {draft.tags}
                 </p>
                 <small>
-                  {draft.cover ? '含封面' : '不传封面'} ·{' '}
-                  {draft.ai ? '声明内容由 AI 生成' : '手动核对声明'}
+                  {draft.cover ? '含封面' : '不传封面'} · {draft.ai ? '声明内容由 AI 生成' : '手动核对声明'}
                 </small>
               </div>
             ) : (
@@ -119,10 +118,7 @@ export function Douyin({ v, close }) {
               />
             )}
             {message && !(edited && !locked) && (
-              <p
-                role="status"
-                className={job?.message || phase === 'interrupted' ? 'warn' : 'info'}
-              >
+              <p role="status" className={job?.message || phase === 'interrupted' ? 'warn' : 'info'}>
                 {message}
               </p>
             )}
@@ -131,23 +127,19 @@ export function Douyin({ v, close }) {
                 <button disabled={busy} onClick={() => send('cancel')}>
                   取消选片
                 </button>
-                <button disabled={busy} className="primary" onClick={() => send(phase)}>
+                <Action primary disabled={busy} onClick={() => send(phase)}>
                   {phase === 'login' ? '已登录，继续查重' : '账号正确、无重复，确认上传'}
-                </button>
+                </Action>
               </footer>
             )}
-            {active && !waiting && (
-              <small>关闭本弹窗不会终止任务。操作完毕请关闭助手的浏览器标签页。</small>
-            )}
+            {active && !waiting && <small>关闭本弹窗不会终止任务。操作完毕请关闭助手的浏览器标签页。</small>}
             {selection && !active && (
               <div className="douyin-receipt">
                 <b>
                   {selection.ready ? '曾进入预览' : '可能已上传'} ·{' '}
                   {new Date(selection.selected).toLocaleString('zh-CN')}
                 </b>
-                <p>
-                  为避免重复，已锁定相同视频。选片记录无法证明上传或发布成功，请到作品管理核对。
-                </p>
+                <p>为避免重复，已锁定相同视频。选片记录无法证明上传或发布成功，请到作品管理核对。</p>
                 {reset ? (
                   <>
                     <p className="warn">
@@ -166,32 +158,33 @@ export function Douyin({ v, close }) {
                     </div>
                   </>
                 ) : (
-                  <button className="soft" disabled={locked} onClick={() => askReset(true)}>
+                  <Action soft disabled={locked} onClick={() => askReset(true)}>
                     需要重新上传？
-                  </button>
+                  </Action>
                 )}
               </div>
             )}
             {!installed && <RuntimeTools parts={['douyin']} compact />}
             {installed && !active && (
-              <button className="soft" disabled={locked} onClick={() => send('manage')}>
-                <ExternalLink size={16} /> 仅打开作品管理
-              </button>
+              <Action soft disabled={locked} onClick={() => send('manage')} icon={ExternalLink}>
+                {' '}
+                仅打开作品管理
+              </Action>
             )}
           </>
         )}
         {error && (
           <div role="alert" className="warn">
             {error}{' '}
-            <button
-              className="link"
+            <Action
+              link
               onClick={() => {
                 fail('')
                 send('status')
               }}
             >
               刷新状态
-            </button>
+            </Action>
           </div>
         )}
       </div>
@@ -201,32 +194,18 @@ export function Douyin({ v, close }) {
 
 function CopyForm({ v, draft, disabled, send, edit }) {
   const { s } = useApp()
-  const images = s.assets.filter((a) => a.type === 'image' && /^(png|jpe?g)$/i.test(a.format))
-  const [cover, choose] = useState(draft?.cover ?? (v.cover ? 'version' : ''))
-  const preview = cover === 'version' ? v.cover : images.find((a) => a.id === cover)?.url
-  const covers = [
-    ['', '不上传封面'],
-    ...(v.cover ? [['version', '使用此版封面']] : []),
-    ...images.map((a) => [a.id, a.title]),
-  ]
+  const { picker, preview } = useCover(v.cover, draft?.cover, true)
   function submit(ev) {
-    ev.preventDefault()
-    const data = new FormData(ev.currentTarget)
+    const data = formValues(ev)
     send(ev.nativeEvent.submitter?.value === 'open' ? 'open' : 'check', {
-      ...Object.fromEntries(data),
-      ai: data.get('ai') === 'yes',
+      ...data,
+      ai: data.ai === 'yes',
     })
   }
   return (
     <form onSubmit={submit} onChange={edit}>
       <fieldset disabled={disabled}>
-        <Field
-          label="作品标题"
-          name="title"
-          required
-          maxLength={90}
-          value={draft?.title ?? v.episode.title}
-        />
+        <Field label="作品标题" name="title" required maxLength={90} value={draft?.title ?? v.episode.title} />
         <Field
           label="作品简介"
           name="description"
@@ -243,13 +222,7 @@ function CopyForm({ v, draft, disabled, send, edit }) {
           placeholder="空格或逗号分隔，例如 #摄影 #教程"
         />
         <div className="pair">
-          <Field
-            label="封面"
-            name="cover"
-            value={cover}
-            options={covers}
-            onChange={(e) => choose(e.target.value)}
-          />
+          {picker}
           <Field
             label="自主声明"
             name="ai"
@@ -260,14 +233,8 @@ function CopyForm({ v, draft, disabled, send, edit }) {
             ]}
           />
         </div>
-        {preview ? (
-          <img className="douyin-cover" src={preview} alt="待上传封面" />
-        ) : (
-          <small>可从素材库选择 JPG 或 PNG 封面，也可在抖音编辑页设置。</small>
-        )}
-        <p className="helper">
-          预检只在本机保存。查重会把标题发给抖音，确认后才上传文件。最后由你在抖音点击发布。
-        </p>
+        {preview || <small>可从素材库选择 JPG 或 PNG 封面，也可在抖音编辑页设置。</small>}
+        <p className="helper">预检只在本机保存。查重会把标题发给抖音，确认后才上传文件。最后由你在抖音点击发布。</p>
         <footer>
           <button type="submit" value="check">
             <ScanSearch size={16} />

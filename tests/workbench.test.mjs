@@ -93,3 +93,21 @@ test('RSS discovery limits age, removes duplicates, rejects non-web links and mi
   assert.equal(result.length, 1)
   assert.equal(result[0].title, 'AI 线索')
 })
+
+test('进度修改只替换当前项目，失败时保留原值及修订号', async (t) => {
+  const { read, post } = await fixture(t)
+  const initial = await read()
+  const action = { type: 'stage', episode: initial.episodes[0].id, stage: '写稿中', revision: 0 }
+  assert.equal((await post({ ...action, progress: 'x'.repeat(1001) })).status, 400)
+  assert.equal((await read()).revision, 0)
+  assert.equal((await post({ ...action, progress: '待校对' })).status, 200)
+  const saved = await read()
+  assert.equal(saved.revision, 1)
+  assert.deepEqual(saved.episodes[0], {
+    ...initial.episodes[0],
+    stage: '写稿中',
+    progress: '待校对',
+  })
+  for (const key of ['topics', 'notes', 'fees', 'reviews', 'metrics'])
+    assert.deepEqual(saved[key], initial[key])
+})

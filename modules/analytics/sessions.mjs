@@ -1,11 +1,9 @@
+import { check, fail } from '../input.mjs'
 import { randomUUID, createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { transaction, schemaVersion } from '../../storage/database.mjs'
 export const stages = ['选题', '脚本', '素材与分镜', '剪辑', '验收', '发布与复盘']
-function check(ok, msg, status = 400) {
-  if (!ok) throw Object.assign(Error(msg), { status })
-}
 // The registry transaction serializes handoffs even across two local servers.
 // No active-account state or project data is stored in the registry.
 function running(db, registry, account) {
@@ -84,11 +82,10 @@ export function recordSession(
         .update(JSON.stringify([old.account, old.id, account.id, episode, stage]))
         .digest('hex')
       if (replace !== code)
-        throw Object.assign(
-          Error(
-            (old.path ? '其他账号' : '本账号') + '已有人工计时。确认结束旧计时并开始当前项目？',
-          ),
-          { status: 409, code },
+        fail(
+          (old.path ? '其他账号' : '本账号') + '已有人工计时。确认结束旧计时并开始当前项目？',
+          409,
+          code,
         )
       check(now >= old.started, '本机时钟早于开始时间，请先校正')
     } else check(replace === undefined, '原计时已结束，请重新开始', 409)

@@ -1,5 +1,6 @@
+import { useTask } from './task'
 import { RuntimeTools } from './runtime'
-import { scope } from './scope'
+import { scope, request as send, asJson } from './scope'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight,
@@ -16,19 +17,10 @@ import {
   Plus,
   Search,
 } from 'lucide-react'
-import { IconButton, Badge, clock, day, Empty, useApp } from './ui'
+import { Action, External, IconButton, Badge, clock, day, Empty, useApp } from './ui'
 import './breakdowns.css'
 
-const api = scope + '/api/breakdowns'
-async function request(path = '', options) {
-  const response = await fetch(api + path, options)
-  const data = await response.json()
-  if (!response.ok) throw Error(data.error || '无法读取提取结果')
-  return data
-}
-function asJson(method, body) {
-  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-}
+const request = (path = '', options) => send('breakdowns' + path, options, '无法读取提取结果')
 function srtTime(seconds) {
   return new Date(Math.round(seconds * 1000)).toISOString().slice(11, 23).replace('.', ',')
 }
@@ -37,8 +29,7 @@ function download(record, srt) {
   const content = srt
     ? record.segments
         .map(
-          ({ start, end, text }, i) =>
-            i + 1 + '\n' + srtTime(start) + ' --> ' + srtTime(end) + '\n' + text + '\n',
+          ({ start, end, text }, i) => i + 1 + '\n' + srtTime(start) + ' --> ' + srtTime(end) + '\n' + text + '\n',
         )
         .join('\n')
     : [
@@ -86,10 +77,9 @@ function Intake({ busy, submit }) {
           <AudioLines size={17} />
           提取口播
         </button>
-        <button type="button" disabled={busy} onClick={() => picker.current.click()}>
-          <FileAudio size={17} />
+        <Action disabled={busy} onClick={() => picker.current.click()} icon={FileAudio}>
           本地音视频
-        </button>
+        </Action>
         <input
           type="file"
           hidden
@@ -117,12 +107,11 @@ function Intake({ busy, submit }) {
 
 function SpeechLine({ cue, index, item, marked, mark, onSave }) {
   const [draft, change] = useState(null)
-  const [saving, lock] = useState(false)
   const { notify } = useApp()
-  async function save(e) {
+  const { busy: saving, run } = useTask({ notify })
+  function save(e) {
     e.preventDefault()
-    lock(true)
-    try {
+    return run(async () => {
       const result = await request(
         '/' + item.id,
         asJson('PATCH', { index, text: draft, version: item.version || 0 }),
@@ -130,11 +119,7 @@ function SpeechLine({ cue, index, item, marked, mark, onSave }) {
       onSave(result)
       change(null)
       notify('校对已保存')
-    } catch (e) {
-      notify(e.message, true)
-    } finally {
-      lock(false)
-    }
+    })
   }
   return (
     <li className={marked ? 'marked' : ''}>
@@ -158,27 +143,19 @@ function SpeechLine({ cue, index, item, marked, mark, onSave }) {
             <button className="soft" disabled={saving || !draft.trim()}>
               保存校对
             </button>
-            <button type="button" className="soft" disabled={saving} onClick={() => change(null)}>
+            <Action soft disabled={saving} onClick={() => change(null)}>
               取消
-            </button>
+            </Action>
             {cue.original && (
-              <button type="button" className="soft" onClick={() => change(cue.original)}>
+              <Action soft onClick={() => change(cue.original)}>
                 填回原文
-              </button>
+              </Action>
             )}
           </div>
         </form>
       )}
-      {draft === null && (
-        <IconButton onClick={() => change(cue.text)} label="校对这句话">
-          <PencilLine />
-        </IconButton>
-      )}
-      <IconButton
-        aria-pressed={marked}
-        label={marked ? '移除标记' : '标记为拆解证据'}
-        onClick={() => mark(index)}
-      >
+      {draft === null && <IconButton onClick={() => change(cue.text)} label="校对这句话" icon={PencilLine} />}
+      <IconButton aria-pressed={marked} label={marked ? '移除标记' : '标记为拆解证据'} onClick={() => mark(index)}>
         <Bookmark fill={marked ? 'currentColor' : 'none'} />
       </IconButton>
     </li>
@@ -217,8 +194,7 @@ function Result({ item, onSave }) {
     .map((cue, i) => ({ cue, i }))
     .filter(
       ({ cue, i }) =>
-        (!filtered || marked.includes(i)) &&
-        cue.text.toLowerCase().includes(query.trim().toLowerCase()),
+        (!filtered || marked.includes(i)) && cue.text.toLowerCase().includes(query.trim().toLowerCase()),
     )
   const picked = segments.filter((_, i) => marked.includes(i))
   function mark(i) {
@@ -262,10 +238,10 @@ function Result({ item, onSave }) {
             {clock(Math.round(item.sourceDuration || item.duration))} · {segments.length} 段
           </span>
           {source && (
-            <a href={source} target="_blank" rel="noreferrer">
+            <External href={source} className="">
               查看原作
               <ArrowUpRight size={14} />
-            </a>
+            </External>
           )}
         </div>
         <h2>{title}</h2>
@@ -287,18 +263,15 @@ function Result({ item, onSave }) {
         )}
         <div className="ref-row ref-tools">
           <h3>口播时间轴</h3>
-          <button className="soft" onClick={copy}>
-            <Copy size={14} />
+          <Action soft onClick={copy} icon={Copy}>
             复制口播
-          </button>
-          <button className="soft" onClick={() => download(item, false)}>
-            <Download size={14} />
+          </Action>
+          <Action soft onClick={() => download(item, false)} icon={Download}>
             TXT
-          </button>
-          <button className="soft" onClick={() => download(item, true)}>
-            <Download size={14} />
+          </Action>
+          <Action soft onClick={() => download(item, true)} icon={Download}>
             SRT
-          </button>
+          </Action>
         </div>
         <div className="ref-row ref-search">
           <label>
@@ -362,10 +335,9 @@ function Result({ item, onSave }) {
             ? '已标记 ' + picked.length + ' 段，将连同出处和笔记带入草稿。'
             : '点时间轴右侧的书签，把关键句和时间点带入草稿。'}
         </p>
-        <button className="primary" onClick={propose}>
-          <Plus size={17} />
+        <Action primary onClick={propose} icon={Plus}>
           拟选题
-        </button>
+        </Action>
       </section>
     </>
   )
@@ -493,11 +465,7 @@ export function Breakdowns({ id }) {
         ) : (
           <section className="panel ref-result">
             <Empty
-              text={
-                selected && !error
-                  ? '正在读取口播…'
-                  : '从一个公开链接或本地文件开始，提取带时间码的口播。'
-              }
+              text={selected && !error ? '正在读取口播…' : '从一个公开链接或本地文件开始，提取带时间码的口播。'}
             />
           </section>
         )}
@@ -506,19 +474,13 @@ export function Breakdowns({ id }) {
             <History size={17} />
             提取记录 <span className="count">{items.length}</span>
           </h2>
-          {items.length === 0 && (
-            <p className="ref-tip">只保存文案、时间轴和来源，处理完成后清理临时音视频。</p>
-          )}
+          {items.length === 0 && <p className="ref-tip">只保存文案、时间轴和来源，处理完成后清理临时音视频。</p>}
           {items.map((row) => (
-            <a
-              key={row.id}
-              href={'#breakdowns/' + row.id}
-              aria-current={selected === row.id ? 'page' : undefined}
-            >
+            <a key={row.id} href={'#breakdowns/' + row.id} aria-current={selected === row.id ? 'page' : undefined}>
               <strong>{row.title}</strong>
               <span>
-                {row.author || row.platform} · {clock(Math.round(row.duration))} ·{' '}
-                {day(row.created)} {selected === row.id && <Check size={15} />}
+                {row.author || row.platform} · {clock(Math.round(row.duration))} · {day(row.created)}{' '}
+                {selected === row.id && <Check size={15} />}
               </span>
             </a>
           ))}

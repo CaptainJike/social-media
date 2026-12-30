@@ -1,16 +1,35 @@
-import { Windows, localDate, watchState } from './publish'
-import { versions } from './ui'
+import { addGroup } from '../../modules/topics/records.mjs'
+import { forEpisode, findId } from './versions.mjs'
+import {
+  DateField,
+  formValues,
+  Select,
+  Action,
+  External,
+  versions,
+  useApp,
+  Badge,
+  day,
+  money,
+  totals,
+  Field,
+  Empty,
+  Submit,
+  Modal,
+} from './ui'
+import { Windows, watchState } from './publish'
 import { duration } from '../../modules/analytics/duration.mjs'
 import { ImportedTiming, CalibrationPanel } from './production'
 import { ImportedRecords } from './catalog'
 import React, { useState } from 'react'
 import { Plus, ArrowUpRight, ReceiptText, Wallet, Clock3 } from 'lucide-react'
-import { useApp, Badge, day, money, totals, Field, Empty, Submit, Modal } from './ui'
-function localTime(iso) {
-  if (!iso) return ''
-  const d = new Date(iso)
-  return new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
+function Amount({ name, label }) {
+  const { s } = useApp()
+  return (
+    <Field type="number" min="0" step=".01" name={name} label={label + '（' + s.options.currency + '）'} required />
+  )
 }
+
 function WorkTotal({ rows }) {
   const { total, overlap } = duration(rows)
   if (!rows.length) return null
@@ -25,17 +44,8 @@ function PossibleDuplicates({ rows }) {
   const groups = new Map()
   for (const r of rows) {
     if (r.plays == null) continue
-    const key = JSON.stringify([
-      r.episode,
-      r.window,
-      r.platform,
-      r.plays,
-      r.followers,
-      r.finish,
-      r.retention,
-    ])
-    if (!groups.has(key)) groups.set(key, [])
-    groups.get(key).push(r)
+    const key = JSON.stringify([r.episode, r.window, r.platform, r.plays, r.followers, r.finish, r.retention])
+    addGroup(groups, key, r)
   }
   const matches = [...groups.values()].filter((items) => items.length > 1)
   if (!matches.length) return null
@@ -52,12 +62,10 @@ function PossibleDuplicates({ rows }) {
 }
 function observation(s, watch) {
   if (!watch) return null
-  const p = s.publications.find((x) => x.id === watch.publication)
-  const existing = s.metrics.find((m) => m.id === watch.metric)
-  const match = s.metrics.find(
-    (m) => m.episode === p.episode && m.url === p.url && m.window === watch.window,
-  )
-  const times = s.production.sessions.filter((x) => x.episode === p.episode && x.ended != null)
+  const p = findId(s.publications, watch.publication)
+  const existing = findId(s.metrics, watch.metric)
+  const match = s.metrics.find((m) => m.episode === p.episode && m.url === p.url && m.window === watch.window)
+  const times = forEpisode(s.production.sessions, p.episode).filter((x) => x.ended != null)
   const length = versions(s).find((x) => x.key === p.version)?.duration
   return {
     ...(existing ?? match),
@@ -89,24 +97,18 @@ export function Ledger({ id, detail, report = false }) {
         : null,
     ),
     [status, change] = useState('待对账')
-  const e = s.episodes.find((x) => x.id === id)
+  const e = findId(s.episodes, id)
   const single = report && id === 'post'
-  const linked = single
-    ? new Set(s.watches.filter((w) => w.publication === detail).map((w) => w.metric))
-    : null
-  const rows = (report ? s.metrics : s.fees).filter((x) =>
-    linked ? linked.has(x.id) : !e || x.episode === e.id,
-  )
+  const linked = single ? new Set(s.watches.filter((w) => w.publication === detail).map((w) => w.metric)) : null
+  const rows = (report ? s.metrics : s.fees).filter((x) => (linked ? linked.has(x.id) : !e || x.episode === e.id))
   const costs = report ? null : totals(rows)
-  const projects = s.episodes.map((x) => [x.id, x.title])
   function close() {
     set(null)
     if (report && id === 'due') location.hash = 'report'
   }
   async function submit(ev) {
-    ev.preventDefault()
     const type = report ? 'metrics' : modal.id ? 'settle' : 'fee'
-    const fields = Object.fromEntries(new FormData(ev.currentTarget))
+    const fields = formValues(ev, report ? ['startAt', 'endAt', 'captured'] : [])
     const copy = ev.nativeEvent.submitter?.value === 'copy'
     if (modal.watch) {
       Object.assign(fields, {
@@ -116,49 +118,37 @@ export function Ledger({ id, detail, report = false }) {
         url: modal.url,
         window: modal.window,
       })
-      if (
-        modal.association &&
-        !window.confirm('已有相同链接和窗口的观察，确认核对数值并关联到本次发布？')
-      )
-        return
+      if (modal.association && !window.confirm('已有相同链接和窗口的观察，确认核对数值并关联到本次发布？')) return
     }
     if (report && modal.id) {
       fields.episode = modal.episode
       if (!copy) fields.expectedUpdated = modal.updated
       if (copy && !window.confirm('保留原观察，另存为不同链接或窗口的新观察？')) return
     }
-    if (report)
-      for (const key of ['startAt', 'endAt', 'captured'])
-        if (fields[key]) fields[key] = new Date(fields[key]).toISOString()
     if (await run({ type, id: copy ? undefined : modal.id, ...fields }, '已保存到本机')) close()
   }
   return (
     <>
       <div className="section toolbar">
-        <select
+        <Select
           value={e?.id || ''}
           aria-label="筛选项目"
           onChange={(ev) => (location.hash = (report ? 'report' : 'fees') + '/' + ev.target.value)}
-        >
-          <option value="">全部项目</option>
-          {projects.map(([k, name]) => (
-            <option value={k} key={k}>
-              {name}
-            </option>
-          ))}
-        </select>
+          empty="全部项目"
+          options={s.episodes}
+        />
         {!single && (
-          <button
-            disabled={!projects.length}
-            className="primary"
+          <Action
+            primary
+            disabled={!s.episodes.length}
             onClick={() => {
               change('待对账')
               set({})
             }}
+            icon={Plus}
           >
-            <Plus size={16} />
             {report ? '记录数据' : '登记费用'}
-          </button>
+          </Action>
         )}
       </div>
       {!report && (
@@ -176,13 +166,9 @@ export function Ledger({ id, detail, report = false }) {
           ))}
         </div>
       )}
-      {!report && (
-        <WorkTotal rows={s.production.sessions.filter((x) => !e || x.episode === e.id)} />
-      )}
+      {!report && <WorkTotal rows={e ? forEpisode(s.production.sessions, e.id) : s.production.sessions} />}
       {!e && !report && <ImportedTiming />}
-      {report && !e && (
-        <Windows open={(w) => set(observation(s, w))} postId={id === 'post' ? detail : null} />
-      )}
+      {report && !e && <Windows open={(w) => set(observation(s, w))} postId={id === 'post' ? detail : null} />}
       {single && (
         <a className="textlink" href="#report">
           查看全部项目和观察
@@ -218,12 +204,12 @@ export function Ledger({ id, detail, report = false }) {
               {rows.map((x) => (
                 <tr key={x.id}>
                   <td>
-                    <strong>{s.episodes.find((ep) => ep.id === x.episode)?.title}</strong>
+                    <strong>{findId(s.episodes, x.episode)?.title}</strong>
                     {report ? (
-                      <a target="_blank" rel="noreferrer" className="textlink" href={x.url}>
+                      <External href={x.url}>
                         {x.platform} {x.window}
                         <ArrowUpRight size={14} />
-                      </a>
+                      </External>
                     ) : (
                       <>
                         <small>{x.title}</small>
@@ -242,13 +228,7 @@ export function Ledger({ id, detail, report = false }) {
                           <>
                             <span>{x.endTotal - x.startTotal}</span>
                             <small>
-                              实测{' '}
-                              {
-                                +((Date.parse(x.endAt) - Date.parse(x.startAt)) / 3600000).toFixed(
-                                  2,
-                                )
-                              }{' '}
-                              小时
+                              实测 {+((Date.parse(x.endAt) - Date.parse(x.startAt)) / 3600000).toFixed(2)} 小时
                             </small>
                           </>
                         ) : (
@@ -256,14 +236,12 @@ export function Ledger({ id, detail, report = false }) {
                         )}
                       </td>
                       <td data-title="千播涨粉">
-                        {x.plays && x.followers != null
-                          ? ((1000 * x.followers) / x.plays).toFixed(2)
-                          : '—'}
+                        {x.plays && x.followers != null ? ((1000 * x.followers) / x.plays).toFixed(2) : '—'}
                       </td>
                       <td data-title="耗时">{x.hours != null ? x.hours + ' h' : '—'}</td>
                       <td>
-                        <button
-                          className="link"
+                        <Action
+                          link
                           onClick={() =>
                             set(
                               observation(
@@ -274,7 +252,7 @@ export function Ledger({ id, detail, report = false }) {
                           }
                         >
                           更新
-                        </button>
+                        </Action>
                       </td>
                     </>
                   ) : (
@@ -289,9 +267,9 @@ export function Ledger({ id, detail, report = false }) {
                         {x.status === '已结算' ? (
                           '已核实'
                         ) : (
-                          <button className="link" onClick={() => set(x)}>
+                          <Action link onClick={() => set(x)}>
                             对账
-                          </button>
+                          </Action>
                         )}
                       </td>
                     </>
@@ -302,11 +280,7 @@ export function Ledger({ id, detail, report = false }) {
           </table>
         ) : (
           <Empty
-            text={
-              report
-                ? '暂无项目复盘。可按 ' + s.options.windows.join('、') + ' 记录数据。'
-                : '暂无费用记录'
-            }
+            text={report ? '暂无项目复盘。可按 ' + s.options.windows.join('、') + ' 记录数据。' : '暂无费用记录'}
           />
         )}
       </div>
@@ -330,25 +304,15 @@ export function Ledger({ id, detail, report = false }) {
             {modal.watch && (
               <>
                 <p>
-                  {s.episodes.find((e) => e.id === modal.episode)?.title} · {modal.platform} ·{' '}
-                  {modal.window}
+                  {findId(s.episodes, modal.episode)?.title} · {modal.platform} · {modal.window}
                 </p>
                 <small>
                   发布于 {new Date(modal.published).toLocaleString()} · {modal.url}
                 </small>
                 {modal.association && (
-                  <p className="helper">
-                    已有同链接同窗口的观察。请核对数据和采集时间，保存后关联。
-                  </p>
+                  <p className="helper">已有同链接同窗口的观察。请核对数据和采集时间，保存后关联。</p>
                 )}
-                <Field
-                  name="captured"
-                  type="datetime-local"
-                  step="1"
-                  required
-                  label="实际采集时间（本地）"
-                  value={localDate(modal.captured)}
-                />
+                <DateField name="captured" required label="实际采集时间（本地）" value={modal.captured} />
                 <small>
                   已结束的计时可带入新观察，请核实工时。
                   {modal.short ? '本片不足 5 秒，五秒留存不适用。' : ''}
@@ -360,7 +324,7 @@ export function Ledger({ id, detail, report = false }) {
                 name="episode"
                 disabled={!!modal.id}
                 label="制作项目"
-                options={projects}
+                options={s.episodes}
                 value={modal.episode || e?.id}
               />
             )}
@@ -374,19 +338,11 @@ export function Ledger({ id, detail, report = false }) {
                       label="发布平台"
                       value={modal.platform || s.profile.platform}
                     />
-                    <Field
-                      name="url"
-                      type="url"
-                      required
-                      label="已发布作品链接"
-                      value={modal.url}
-                    />
+                    <Field name="url" type="url" required label="已发布作品链接" value={modal.url} />
                     <Field
                       name="window"
                       options={
-                        modal.window
-                          ? [...new Set([...s.options.windows, modal.window])]
-                          : s.options.windows
+                        modal.window ? [...new Set([...s.options.windows, modal.window])] : s.options.windows
                       }
                       label="观察窗口"
                       value={modal.window}
@@ -427,12 +383,10 @@ export function Ledger({ id, detail, report = false }) {
                         label={(i ? '期末' : '期初') + '粉丝数'}
                         value={modal[key + 'Total']}
                       />
-                      <Field
+                      <DateField
                         name={key + 'At'}
-                        type="datetime-local"
-                        step="1"
                         label={(i ? '期末' : '期初') + '采集时间'}
-                        value={localTime(modal[key + 'At'])}
+                        value={modal[key + 'At']}
                       />
                     </div>
                   ))}
@@ -443,33 +397,14 @@ export function Ledger({ id, detail, report = false }) {
                 <p>
                   {modal.title} · 预估 {money(modal.estimate, s.options.currency)}
                 </p>
-                <Field
-                  type="number"
-                  min="0"
-                  step=".01"
-                  name="actual"
-                  label={'账单实付（' + s.options.currency + '）'}
-                  required
-                />
+                <Amount name="actual" label="账单实付" />
               </>
             ) : (
               <>
-                <Field
-                  name="title"
-                  label="费用说明"
-                  required
-                  placeholder="模型、时长、规格或返工原因"
-                />
+                <Field name="title" label="费用说明" required placeholder="模型、时长、规格或返工原因" />
                 <Field name="task" label="任务编号（如有）" />
                 <div className="pair">
-                  <Field
-                    type="number"
-                    min="0"
-                    step=".01"
-                    name="estimate"
-                    label={'预估（' + s.options.currency + '）'}
-                    required
-                  />
+                  <Amount name="estimate" label="预估" />
                   <Field
                     name="status"
                     label="状态"
@@ -478,16 +413,7 @@ export function Ledger({ id, detail, report = false }) {
                     onChange={(ev) => change(ev.target.value)}
                   />
                 </div>
-                {status === '已结算' && (
-                  <Field
-                    type="number"
-                    min="0"
-                    step=".01"
-                    name="actual"
-                    label={'账单实付（' + s.options.currency + '）'}
-                    required
-                  />
-                )}
+                {status === '已结算' && <Amount name="actual" label="账单实付" />}
               </>
             )}
             <footer>

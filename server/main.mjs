@@ -1,3 +1,4 @@
+import { readJSON } from '../modules/input.mjs'
 import http from 'node:http'
 import { createHash } from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -13,15 +14,7 @@ export function instanceId(directory = defaultData) {
     .update(JSON.stringify([base, resolve(directory)]))
     .digest('hex')
 }
-async function accountBody(req) {
-  let raw = ''
-  req.setEncoding('utf8')
-  for await (const chunk of req) {
-    raw += chunk
-    if (raw.length > 512) throw Object.assign(Error('名称过长'), { status: 413 })
-  }
-  return JSON.parse(raw)
-}
+const accountBody = (req) => readJSON(req, 512, '名称过长')
 
 export function server(directory = defaultData, overrides = {}) {
   const accounts = registry(directory)
@@ -41,8 +34,7 @@ export function server(directory = defaultData, overrides = {}) {
         return json({ app: 'social-media', instance: instanceId(directory) })
       if (path === '/api/accounts') {
         if (req.method === 'GET') return json({ accounts: accounts.list() })
-        if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json')
-          return json({ error: '需要 JSON' }, 415)
+        if (req.method !== 'POST') return json({ error: '需要 JSON' }, 415)
         const body = await accountBody(req)
         if (!body || Object.keys(body).length !== 1 || typeof body.name !== 'string')
           return json({ error: '只允许输入账号名称' }, 400)
@@ -58,8 +50,6 @@ export function server(directory = defaultData, overrides = {}) {
       if (match[2] !== '/' && from && from[1] !== profile.id)
         return json({ error: '请在所属账号内操作' }, 403)
       if (match[2] === '/api/rename' && req.method === 'POST') {
-        if (req.headers['content-type'] !== 'application/json')
-          return json({ error: '需要 JSON' }, 415)
         const updated = accounts.rename(profile.id, (await accountBody(req))?.name)
         if (apps.has(profile.id)) apps.get(profile.id).account.name = updated.name
         return json(updated)

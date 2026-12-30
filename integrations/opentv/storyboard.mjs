@@ -1,6 +1,6 @@
 import { basename, dirname } from 'node:path'
 import { realpathSync } from 'node:fs'
-import { check } from '../../storage/storyboards.mjs'
+import { check } from '../../modules/input.mjs'
 
 // A separate local OpenTV project for this revision. No provider, generation or execution calls.
 export async function createCanvas(plan, home, call) {

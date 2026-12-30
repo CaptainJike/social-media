@@ -226,7 +226,7 @@ export function rankedCandidates(items, opts) {
     )
 }
 
-export function preflight({
+function inspectScript({
   title = '',
   text = '',
   tags = '',
@@ -238,7 +238,6 @@ export function preflight({
     .split(/\r?\n/)
     .map((x) => x.trim())
     .filter(Boolean)
-  const length = (s) => Array.from(s.replace(/\s+/g, '')).length
   const issues = []
   if (!title.trim()) issues.push('还没有标题')
   if (!lines.length) issues.push('还没有口播稿')
@@ -254,39 +253,36 @@ export function preflight({
   if (new Set(topics).size < topics.length) issues.push('有重复话题')
   {
     const { titleLimit, tagCount, lineLimit, watchWords } = options
-    if (titleLimit && length(title) > titleLimit) issues.push('标题超过 ' + titleLimit + ' 字')
+    if (titleLimit && charLen(title) > titleLimit) issues.push('标题超过 ' + titleLimit + ' 字')
     if (tagCount && topics.length !== tagCount)
       issues.push('当前 ' + topics.length + ' 个话题，账号参考为 ' + tagCount + ' 个')
     const long = lines
-      .map((x, i) => (lineLimit && length(x) > lineLimit ? i + 1 : null))
+      .map((x, i) => (lineLimit && charLen(x) > lineLimit ? i + 1 : null))
       .filter(Boolean)
     if (long.length) issues.push('字幕超过 ' + lineLimit + ' 字的行 · ' + long.join('、'))
     const risky = watchWords.filter((w) => text.includes(w))
     if (risky.length) issues.push('复核账号用语 · ' + risky.join('、'))
   }
-  const facts = lines.filter((l) => /\d|结果|发现|实测/.test(l))
-  const hooks = [
-    ...new Set([lines[0], facts[0], lines.find((l) => /[?？]/.test(l))].filter(Boolean)),
-  ]
-  return { issues, hooks, chars: length(text), lines: lines.length }
+  const fact = lines.find((l) => /\d|结果|发现|实测/.test(l))
+  const hooks = [...new Set([lines[0], fact, lines.find((l) => /[?？]/.test(l))].filter(Boolean))]
+  return {
+    title,
+    lines,
+    options,
+    check: { issues, hooks, chars: charLen(text), lines: lines.length },
+  }
 }
 
+export function preflight(input) {
+  return inspectScript(input).check
+}
+
+const clampScore = (n) => Math.max(0, Math.min(100, n))
 const charLen = (s) => Array.from((s || '').replace(/\s+/g, '')).length
 
 // Rule-based script stage pre-evaluation. Never claims semantic AI judgment.
-export function evaluateScript({
-  title = '',
-  text = '',
-  tags = '',
-  branded = false,
-  options = defaults(branded ? 'molicat' : 'standard'),
-} = {}) {
-  const check = preflight({ title, text, tags, branded, options })
-  const lines = text
-    .trim()
-    .split(/\r?\n/)
-    .map((x) => x.trim())
-    .filter(Boolean)
+export function evaluateScript(input = {}) {
+  const { title, lines, options, check } = inspectScript(input)
   const notes = []
 
   // 1. Hook (30%)
@@ -307,7 +303,7 @@ export function evaluateScript({
   } else {
     notes.push('补充口播稿后才能评估开头钩子')
   }
-  hook = Math.max(0, Math.min(100, hook))
+  hook = clampScore(hook)
 
   // 2. Headline (25%) — moved here from topic scoring
   let headline = 0
@@ -332,7 +328,7 @@ export function evaluateScript({
   } else {
     notes.push('尚未填写标题')
   }
-  headline = Math.max(0, Math.min(100, headline))
+  headline = clampScore(headline)
 
   // 3. Information density & evidence (25%)
   let density = 0
@@ -349,7 +345,7 @@ export function evaluateScript({
       notes.push('口播正文偏短（少于 40 字）')
     }
   }
-  density = Math.max(0, Math.min(100, density))
+  density = clampScore(density)
 
   // 4. Pacing & compliance (20%)
   let pacing = lines.length ? 100 : 0
@@ -366,7 +362,7 @@ export function evaluateScript({
       notes.push('有 ' + longWithoutBreak + ' 行超过 28 字，建议拆分提升节奏')
     }
   }
-  pacing = Math.max(0, Math.min(100, pacing))
+  pacing = clampScore(pacing)
 
   const hasContent = Boolean(t || lines.length)
   const score = hasContent
@@ -420,7 +416,7 @@ export function evaluateDelivery({ version, openCount = 0, motion = null, option
   } else {
     blockers.push('缺少有效画面尺寸')
   }
-  video = Math.max(0, Math.min(100, video))
+  video = clampScore(video)
 
   // 2. Audio & duration (20%)
   let audio = 0
@@ -450,7 +446,7 @@ export function evaluateDelivery({ version, openCount = 0, motion = null, option
       warnings.push('请复核静止画面占比（' + motion.stillPercent + '%）')
     }
   }
-  review = Math.max(0, Math.min(100, review))
+  review = clampScore(review)
 
   const score = Math.round((video * 30 + audio * 20 + captions * 25 + review * 25) / 10) / 10
   const ready = blockers.length === 0

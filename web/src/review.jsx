@@ -1,3 +1,4 @@
+import { findId, forEpisode } from './versions.mjs'
 import { Douyin } from './douyin'
 import { ScriptCheck, DeliveryCheck } from './production'
 import { Footage } from './footage'
@@ -17,6 +18,8 @@ import {
   MoveRight,
 } from 'lucide-react'
 import {
+  Select,
+  Action,
   IconButton,
   TabButton,
   useApp,
@@ -56,8 +59,7 @@ export function Review({ id }) {
   const list = versions(s)
   // A decision must not switch the player to the next project while the user is still watching.
   const initial = useRef()
-  const v =
-    list.find((x) => x.key === (id || initial.current)) || (id ? undefined : nextReview(list))
+  const v = list.find((x) => x.key === (id || initial.current)) || (id ? undefined : nextReview(list))
   useEffect(() => {
     if (v) initial.current = v.key
   }, [v?.key])
@@ -96,17 +98,15 @@ export function Review({ id }) {
   return (
     <>
       <div className="section versionnav">
-        <select
+        <Select
           aria-label="审片版本"
           value={v.key}
           onChange={(ev) => (location.hash = 'review/' + ev.target.value)}
-        >
-          {list.map((x) => (
-            <option key={x.key} value={x.key}>
-              {x.episode.title} / {versionLabel(x)} · {reviewLabel(x.result)}
-            </option>
-          ))}
-        </select>
+          options={list.map((x) => [
+            x.key,
+            x.episode.title + ' / ' + versionLabel(x) + ' · ' + reviewLabel(x.result),
+          ])}
+        />
         <a className="btn" href={'#projects/' + v.episode.id}>
           返回项目
         </a>
@@ -136,8 +136,8 @@ function Player({ v, list }) {
     [cover, preview] = useState(false),
     [section, tab] = useState('修改笔记')
   const e = v.episode,
-    t = s.topics.find((t) => t.id === e.topic)
-  const all = s.notes.filter((n) => n.episode === e.id)
+    t = findId(s.topics, e.topic)
+  const all = forEpisode(s.notes, e.id)
   const notes = all.filter((n) => n.version === v.key).sort((a, b) => a.time - b.time)
   const history = all.filter((n) => n.version !== v.key)
   const open = notes.filter((n) => !n.resolved)
@@ -216,10 +216,7 @@ function Player({ v, list }) {
   return (
     <div className={'reviewgrid' + (wide ? ' landscape' : '')}>
       <section className="playerbox">
-        <div
-          className="screen"
-          style={wide ? { aspectRatio: v.width + '/' + v.height } : undefined}
-        >
+        <div className="screen" style={wide ? { aspectRatio: v.width + '/' + v.height } : undefined}>
           <video
             ref={video}
             playsInline
@@ -245,11 +242,7 @@ function Player({ v, list }) {
           </p>
         )}
         <div className="controls">
-          <button
-            onClick={() => show(!sub)}
-            disabled={v.burned || !cues.length}
-            className={sub ? 'ison' : ''}
-          >
+          <button onClick={() => show(!sub)} disabled={v.burned || !cues.length} className={sub ? 'ison' : ''}>
             <Captions size={18} />
             {v.burned ? '已嵌入 HUD 字幕' : !cues.length ? '无字幕' : sub ? '字幕已开' : '字幕已关'}
           </button>
@@ -278,39 +271,30 @@ function Player({ v, list }) {
           v.width &&
           v.height &&
           s.options.ratio !== 'source' &&
-          Math.abs(
-            v.width / v.height -
-              { vertical: 9 / 16, horizontal: 16 / 9, square: 1 }[s.options.ratio],
-          ) > 0.01 && <p className="warn">此工程的画幅与账号默认设置不同，请核对画幅设置。</p>}
+          Math.abs(v.width / v.height - { vertical: 9 / 16, horizontal: 16 / 9, square: 1 }[s.options.ratio]) >
+            0.01 && <p className="warn">此工程的画幅与账号默认设置不同，请核对画幅设置。</p>}
         {format === 'mp4' && <Footage key={v.url} source={v} player={video} />}
         {open.length > 0 && (
-          <small>
-            定稿前请先处理当前版本的笔记。{v.draft && '点击「编辑字幕」可定位到首条未处理笔记。'}
-          </small>
+          <small>定稿前请先处理当前版本的笔记。{v.draft && '点击「编辑字幕」可定位到首条未处理笔记。'}</small>
         )}
         <DeliveryCheck key={'delivery-' + v.key} version={v} openCount={open.length} />
-        {!!cues.length && (
-          <ScriptCheck key={v.key} initial={cues.map((x) => x.text).join('\n')} name={v.title} />
-        )}
+        {!!cues.length && <ScriptCheck key={v.key} initial={cues.map((x) => x.text).join('\n')} name={v.title} />}
         <div className="downloads">
           {v.draft && (
-            <a
-              className="btn soft"
-              href={'#captions/' + e.id + '/' + v.draft + (open.length ? '/' + v.key : '')}
-            >
+            <a className="btn soft" href={'#captions/' + e.id + '/' + v.draft + (open.length ? '/' + v.key : '')}>
               <Captions size={15} /> 编辑字幕
             </a>
           )}
           {format === 'mp4' && v.duration > 0 && v.duration <= 300 && (
-            <button
-              className="soft"
+            <Action
+              soft
               onClick={() => {
                 seek(video.current.currentTime)
                 openEditor(true)
               }}
             >
               编辑信息卡
-            </button>
+            </Action>
           )}
           <div className="export-files">
             <a download={v.title + '.' + format} href={v.url}>
@@ -322,21 +306,15 @@ function Player({ v, list }) {
               </a>
             )}
             {v.csv && (
-              <a
-                download={v.title + '.csv'}
-                href={v.csv}
-                aria-label="关键词 CSV"
-                title="关键词 CSV"
-              >
+              <a download={v.title + '.csv'} href={v.csv} aria-label="关键词 CSV" title="关键词 CSV">
                 <Download size={15} /> CSV
               </a>
             )}
           </div>
           {v.cover && (
-            <button className="link" onClick={() => preview(true)}>
-              <ImageIcon size={15} />
+            <Action link onClick={() => preview(true)} icon={ImageIcon}>
               封面裁切
-            </button>
+            </Action>
           )}
         </div>
         <div className="tabs">
@@ -366,14 +344,12 @@ function Player({ v, list }) {
               </div>
             </form>
             <div className="scrollnotes">
-              {!notes.length && (
-                <p className="helper">本版还没有笔记。暂停视频，记下想改的地方。</p>
-              )}
+              {!notes.length && <p className="helper">本版还没有笔记。暂停视频，记下想改的地方。</p>}
               {notes.map((n) => (
                 <div className={'note ' + (n.resolved ? 'done' : '')} key={n.id}>
-                  <button className="link" onClick={() => seek(n.time)}>
+                  <Action link onClick={() => seek(n.time)}>
                     {stamp(n.time)}
-                  </button>
+                  </Action>
                   <span className="grow">{n.text}</span>
                   {resolveButton(n)}
                 </div>
@@ -404,11 +380,7 @@ function Player({ v, list }) {
         ) : section === '字幕时间轴' ? (
           <div className="scrollnotes">
             {cues.map((c, i) => (
-              <button
-                key={i}
-                className={'cue ' + (range === c ? 'current' : '')}
-                onClick={() => seek(c.start)}
-              >
+              <button key={i} className={'cue ' + (range === c ? 'current' : '')} onClick={() => seek(c.start)}>
                 <Play size={14} />
                 {stamp(c.start)}　{c.text}
               </button>
@@ -426,33 +398,35 @@ function Player({ v, list }) {
         )}
         <footer>
           {v.result !== '待审核' && (
-            <button className="link" disabled={busy} onClick={() => review('待审核')}>
+            <Action link disabled={busy} onClick={() => review('待审核')}>
               重新审片
-            </button>
+            </Action>
           )}
           <button disabled={busy || v.result === '需修改'} onClick={() => review('需修改')}>
             需修改
           </button>
           {v.result === '通过' && format === 'mp4' && s.account.id ? (
-            <button
-              className="primary"
+            <Action
+              primary
               disabled={busy}
               onClick={() => {
                 video.current.pause()
                 publish(true)
               }}
+              icon={Upload}
             >
-              <Upload size={16} /> 发布到抖音
-            </button>
+              {' '}
+              发布到抖音
+            </Action>
           ) : (
-            <button
+            <Action
+              primary
               disabled={busy || !!open.length || v.result === '通过'}
-              className="primary"
               onClick={() => review('通过')}
+              icon={Check}
             >
-              <Check size={16} />
               确认定稿
-            </button>
+            </Action>
           )}
         </footer>
         {v.result === '通过' && (

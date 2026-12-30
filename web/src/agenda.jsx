@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
-import { scope, api } from './scope'
-import { useApp, Modal } from './ui'
+import { scope, api, accountIndex } from './scope'
+import { Select, useApp, Modal } from './ui'
 
 export function useChoice(name) {
   const key = 'studio:' + name + ':' + scope
@@ -32,16 +32,11 @@ export function Agenda() {
     async function load() {
       const request = ++n
       try {
-        const list = fetch('/api/accounts').then((r) => {
-          if (!r.ok) throw Error()
-          return r.json()
-        })
+        const list = accountIndex()
         const ids = [s.account.id]
         if (picked.length) {
           const { accounts } = await list
-          ids.push(
-            ...picked.filter((id) => id !== s.account.id && accounts.some((x) => x.id === id)),
-          )
+          ids.push(...picked.filter((id) => id !== s.account.id && accounts.some((x) => x.id === id)))
         }
         const [{ accounts }, results] = await Promise.all([list, api('agenda', { ids })])
         if (request === n) set({ ...results, choices: accounts })
@@ -83,14 +78,13 @@ export function Agenda() {
       <div className="section toolbar">
         <h2>今日待办</h2>
         <div className="actions">
-          <select aria-label="可用时间" value={limit} onChange={(ev) => filter(ev.target.value)}>
-            <option value="">不限时长</option>
-            {[5, 15, 30, 60].map((n) => (
-              <option key={n} value={n}>
-                {n} 分钟内
-              </option>
-            ))}
-          </select>
+          <Select
+            aria-label="可用时间"
+            value={limit}
+            onValue={filter}
+            empty="不限时长"
+            options={[5, 15, 30, 60].map((n) => [n, n + ' 分钟内'])}
+          />
           <button onClick={() => show(true)}>汇总账号 · {data.accounts.length}</button>
         </div>
       </div>
@@ -98,8 +92,7 @@ export function Agenda() {
         .filter((x) => x.unavailable)
         .map((x) => (
           <p className="warn" key={x.id}>
-            {data.choices.find((a) => a.id === x.id)?.name}{' '}
-            暂不可用，请检查账号或先在本机打开以升级。
+            {data.choices.find((a) => a.id === x.id)?.name} 暂不可用，请检查账号或先在本机打开以升级。
           </p>
         ))}
       {!rows.length && (
@@ -150,9 +143,7 @@ export function Agenda() {
                 {x.name}
               </label>
             ))}
-            <small>
-              所选可用账号累计人工用时 {(data.total / 3600000).toFixed(2)} 小时（截至上次汇总）
-            </small>
+            <small>所选可用账号累计人工用时 {(data.total / 3600000).toFixed(2)} 小时（截至上次汇总）</small>
             <footer>
               <button className="primary">应用选择</button>
             </footer>

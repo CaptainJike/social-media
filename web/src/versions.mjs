@@ -1,3 +1,5 @@
+import { firstBy, groupEpisodes, groupBy } from '../../modules/topics/records.mjs'
+
 // A refresh or save replaces the React state object. Never key across accounts by record ID.
 function perSnapshot(build) {
   const cache = new WeakMap()
@@ -7,29 +9,33 @@ function perSnapshot(build) {
   }
 }
 
-// Reviews and scores arrive newest first. Re-approval must not select an older decision.
-const firstBy = (rows, field) => {
-  const first = new Map()
-  for (const row of rows) if (!first.has(row[field])) first.set(row[field], row)
-  return first
-}
-const projects = perSnapshot((s) => firstBy(s.projects, 'id'))
-const scores = perSnapshot((s) => firstBy(s.topicScores || [], 'topic'))
-export const projectFor = (s, e) => projects(s).get(e?.project)
-export const latestScoreFor = (s, id) => scores(s).get(id) ?? null
+const byId = perSnapshot((rows) => firstBy(rows, 'id'))
+const byTopic = perSnapshot((rows) => firstBy(rows, 'topic'))
+const byVersion = perSnapshot((rows) => firstBy(rows, 'version'))
+export const byStatus = perSnapshot((rows) => groupBy(rows, (t) => t.status))
+const byEpisode = perSnapshot(groupEpisodes)
+export const findId = (rows, id) => byId(rows).get(id)
+export const forEpisode = (rows, id) => byEpisode(rows).get(id) ?? []
+export const projectFor = (s, e) => findId(s.projects, e?.project)
+export const latestScoreFor = (s, id) => (s.topicScores && byTopic(s.topicScores).get(id)) ?? null
+export const reviewFor = (s, key) => byVersion(s.reviews).get(key)
+export const coversFor = perSnapshot((assets) =>
+  assets.filter((a) => a.type === 'image' && /^(png|jpe?g)$/i.test(a.format)),
+)
+export const sourceVideos = perSnapshot((assets) =>
+  assets.filter((a) => a.type === 'video' && a.url && (!a.format || a.format.toLowerCase() === 'mp4')),
+)
+export const exportsFor = perSnapshot((projects) => projects.flatMap((p) => p.exports))
 
 export const versions = perSnapshot((s) => {
-  const captions = new Map()
-  for (const v of s.captionVersions) {
-    if (!captions.has(v.episodeId)) captions.set(v.episodeId, [])
-    captions.get(v.episodeId).push(v)
-  }
-  const reviews = firstBy(s.reviews, 'version')
+  const captions = groupBy(s.captionVersions, (v) => v.episodeId)
   return s.episodes
     .flatMap((episode) =>
-      [...(projectFor(s, episode)?.exports || []), ...(captions.get(episode.id) || [])].map(
-        (v) => ({ ...v, episode, result: reviews.get(v.key)?.result || '待审核' }),
-      ),
+      [...(projectFor(s, episode)?.exports || []), ...(captions.get(episode.id) || [])].map((v) => ({
+        ...v,
+        episode,
+        result: reviewFor(s, v.key)?.result || '待审核',
+      })),
     )
     .sort((a, b) => b.updated - a.updated)
 })

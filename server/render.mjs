@@ -1,3 +1,4 @@
+import { check, fail } from '../modules/input.mjs'
 import { mp4Output, movInput } from '../modules/editor/inspection.mjs'
 import { cardFrame } from '../modules/editor/frame.mjs'
 import { execFile } from 'node:child_process'
@@ -7,21 +8,18 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 const execute = promisify(execFile)
-function assert(ok, message) {
-  if (!ok) throw Object.assign(Error(message), { status: 400 })
-}
 const inside = (x, min, max) => Number.isFinite(x) && x >= min && x <= max
 function card(row, duration, frame) {
   const { title, value, start, end, x, y, width, png } = row
-  assert(
+  check(
     [title, value].every((s) => typeof s === 'string' && s.trim() && s.length <= 48),
     '请填写卡片的标签和重点',
   )
-  assert(
+  check(
     inside(start, 0, duration) && inside(end, start + 0.3, duration),
     '卡片时间超出视频或短于 0.3 秒',
   )
-  assert(
+  check(
     Number.isInteger(width) &&
       width >= 200 &&
       width <= 432 &&
@@ -29,12 +27,12 @@ function card(row, duration, frame) {
       inside(y, frame.top, frame.bottom),
     '信息卡超出安全区',
   )
-  assert(
+  check(
     typeof png === 'string' && png.startsWith('data:image/png;base64,') && png.length < 240000,
     '无效的卡片图片',
   )
   const image = Buffer.from(png.slice(22), 'base64')
-  assert(
+  check(
     image.length >= 32 &&
       image.readUInt32BE(0) === 0x89504e47 &&
       image.readUInt32BE(16) === width &&
@@ -50,7 +48,7 @@ export async function render(lib, dir, payload, episodes = []) {
   const episode = episodes.find((e) =>
     payload.episode ? e.id === payload.episode : payload.project && e.project === payload.project,
   )
-  assert(
+  check(
     episode && (!payload.project || episode.project === payload.project),
     '请选择当前账号的制作项目',
   )
@@ -61,16 +59,16 @@ export async function render(lib, dir, payload, episodes = []) {
     lib.captionVersions.find(
       (v) => (v.draft || v.returned) && v.key === payload.source && v.episodeId === episode.id,
     )
-  assert(
+  check(
     source && source.duration > 0 && source.duration <= 300,
     '请使用 5 分钟以内、能读取时长的原片。文件变更后请刷新。',
   )
   const frame = cardFrame(source)
-  assert(
+  check(
     frame.width >= 2 && frame.height >= 2 && frame.width <= 8192 && frame.height <= 8192,
     '不支持的原片尺寸',
   )
-  assert(Array.isArray(payload.cards) && payload.cards.length <= 8, '每版最多 8 张卡片')
+  check(Array.isArray(payload.cards) && payload.cards.length <= 8, '每版最多 8 张卡片')
   const cards = payload.cards.map((x) => card(x, source.duration, frame))
   const id = randomUUID(),
     temp = join(dir, 'renders', '.' + id)
@@ -131,8 +129,6 @@ export async function render(lib, dir, payload, episodes = []) {
   } catch (err) {
     await rm(temp, { force: true, recursive: true })
     console.error('本地合成失败', err.stderr?.slice(0, 300) || err.code)
-    throw Object.assign(Error('本地合成失败，请检查 FFmpeg、视频音轨和磁盘空间。原件未修改。'), {
-      status: 422,
-    })
+    fail('本地合成失败，请检查 FFmpeg、视频音轨和磁盘空间。原件未修改。', 422)
   }
 }

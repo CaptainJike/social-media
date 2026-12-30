@@ -1,24 +1,20 @@
+import { useTask } from './task'
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Sparkles, Settings2 } from 'lucide-react'
 import { api } from './scope'
-import { Field, Modal, useApp, Empty } from './ui'
+import { formValues, Action, Alert, Field, Modal, useApp, Empty } from './ui'
 import { RuntimeTools } from './runtime'
 
-export const request = (body, signal, suffix = '') =>
-  api('knowledge' + suffix, body, signal, '知识库读取失败')
+export const request = (body, signal, suffix = '') => api('knowledge' + suffix, body, signal, '知识库读取失败')
 
 export function ModelSettings({ ai, change, disabled }) {
   const [open, show] = useState(false)
-  const [busy, lock] = useState(false)
-  const [error, fail] = useState('')
+  const { busy, error, fail, run } = useTask()
   const [provider, select] = useState(ai.provider)
   const close = () => show(false)
-  async function update(values) {
-    if (busy) return
-    lock(true)
-    fail('')
-    try {
+  function update(values) {
+    return run(async () => {
       change(
         await request({
           type: 'configure',
@@ -30,42 +26,34 @@ export function ModelSettings({ ai, change, disabled }) {
         }),
       )
       close()
-    } catch (e) {
-      fail(e.message)
-    } finally {
-      lock(false)
-    }
+    })
   }
   return (
     <>
-      <button
-        type="button"
+      <Action
         disabled={disabled}
         onClick={() => {
           select(ai.provider)
           fail('')
           show(true)
         }}
+        icon={Settings2}
       >
-        <Settings2 />
         模型设置
-      </button>
+      </Action>
       {open &&
         createPortal(
           <Modal title="蒸馏模型设置" close={close}>
             <form
               onSubmit={(e) => {
-                e.preventDefault()
                 e.stopPropagation()
-                const values = Object.fromEntries(new FormData(e.currentTarget))
-                update(values)
+                update(formValues(e))
               }}
             >
               <Field
                 label="当前账号的分析方式"
-                controlled
                 value={provider}
-                onChange={(e) => select(e.target.value)}
+                onValue={select}
                 options={[
                   ['openai', 'OpenAI API'],
                   ['local', '本机离线 · ' + ai.localModel],
@@ -88,27 +76,19 @@ export function ModelSettings({ ai, change, disabled }) {
                     placeholder={ai.hasKey ? '已配置，留空保留' : '仅当前账号本次服务有效'}
                   />
                   <p className="helper">
-                    密钥仅保留在本机服务内存，重启后需重填。每次确认后向 api.openai.com
-                    发送所选样本，按 API 用量计费。若模型不支持推理强度，请选默认值。
+                    密钥仅保留在本机服务内存，重启后需重填。每次确认后向 api.openai.com 发送所选样本，按 API
+                    用量计费。若模型不支持推理强度，请选默认值。
                   </p>
                 </>
               ) : (
                 <RuntimeTools parts={['distill']} />
               )}
-              {error && (
-                <p role="alert" className="warn">
-                  {error}
-                </p>
-              )}
+              <Alert>{error}</Alert>
               <footer>
                 {ai.hasKey && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => update({ forget: true, provider: ai.provider })}
-                  >
+                  <Action disabled={busy} onClick={() => update({ forget: true, provider: ai.provider })}>
                     清除密钥
-                  </button>
+                  </Action>
                 )}
                 <button type="submit" className="primary" disabled={busy}>
                   保存模型设置
@@ -180,9 +160,7 @@ export function Analyze({ ai, change, selected, kind, valid, busy, lock, done })
         {model}
       </small>
       <small>
-        {cloud
-          ? '确认后发送所选标题、完整校对口播和时间码。'
-          : '仅在本机分析口播，长样本会分段节选。'}
+        {cloud ? '确认后发送所选标题、完整校对口播和时间码。' : '仅在本机分析口播，长样本会分段节选。'}
         分析单独存为知识卡，保留下方手写草稿。
       </small>
       {!ready && (
@@ -192,21 +170,15 @@ export function Analyze({ ai, change, selected, kind, valid, busy, lock, done })
       )}
       <div className="actions">
         {busy ? (
-          <button type="button" onClick={() => current.current?.abort()}>
-            取消分析
-          </button>
+          <Action onClick={() => current.current?.abort()}>取消分析</Action>
         ) : (
-          <button className="primary" type="button" disabled={!valid || !ready} onClick={run}>
+          <Action primary disabled={!valid || !ready} onClick={run}>
             分析并存入知识库
-          </button>
+          </Action>
         )}
         <ModelSettings {...{ ai, change, disabled: busy }} />
       </div>
-      {busy && (
-        <small role="status">
-          正在分析 {selected.length} 条口播，提炼人设、爆款假设与脚本模板…
-        </small>
-      )}
+      {busy && <small role="status">正在分析 {selected.length} 条口播，提炼人设、爆款假设与脚本模板…</small>}
       {error && (
         <small role="alert" className="warn">
           {error}
@@ -226,8 +198,7 @@ export function Report({ analysis: a }) {
         <Sparkles /> AI 深度分析 · {a.samples.length} 条样本
       </strong>
       <small>
-        {a.model} · {a.effort} · {a.sampled ? '节选口播' : '完整口播'} ·{' '}
-        {new Date(a.created).toLocaleDateString()}
+        {a.model} · {a.effort} · {a.sampled ? '节选口播' : '完整口播'} · {new Date(a.created).toLocaleDateString()}
       </small>
       {a.usage?.input != null && (
         <small>
@@ -288,10 +259,7 @@ function ScriptTemplate({ analysis, script, apply }) {
   const pattern = /【([^【】\n]{1,80})】/g
   const slots = [...new Set([...raw.matchAll(pattern)].map((m) => m[1]))]
   function render(text) {
-    return text.replace(
-      pattern,
-      (match, k) => (Object.hasOwn(values, k) && values[k].trim()) || match,
-    )
+    return text.replace(pattern, (match, k) => (Object.hasOwn(values, k) && values[k].trim()) || match)
   }
   const template = render(raw)
   const next = [script, template].filter(Boolean).join('\n')
@@ -317,23 +285,16 @@ function ScriptTemplate({ analysis, script, apply }) {
         {next.length > 6000 ? '完整模板合并后超过 6000 字。' : ''}
       </small>
       <div className="actions">
-        <button
-          type="button"
-          disabled={script.includes(template) || next.length > 6000}
-          onClick={() => apply(next)}
-        >
+        <Action disabled={script.includes(template) || next.length > 6000} onClick={() => apply(next)}>
           追加脚本模板
-        </button>
+        </Action>
         {script.trim() && (
-          <button
-            type="button"
-            disabled={
-              script.includes(continuation) || script.length + 1 + continuation.length > 6000
-            }
+          <Action
+            disabled={script.includes(continuation) || script.length + 1 + continuation.length > 6000}
             onClick={() => apply(script + '\n' + continuation)}
           >
             只追加后三段
-          </button>
+          </Action>
         )}
       </div>
     </>
@@ -370,9 +331,7 @@ export function TemplatePicker({ topic, script, apply }) {
         <div className="ai-lab">
           {error ? (
             <Empty text={error}>
-              <button type="button" onClick={() => retry(tick + 1)}>
-                重试
-              </button>
+              <Action onClick={() => retry(tick + 1)}>重试</Action>
             </Empty>
           ) : !data ? (
             <small>正在读取…</small>
@@ -382,13 +341,9 @@ export function TemplatePicker({ topic, script, apply }) {
             <>
               <Field
                 label="选择蒸馏卡"
-                options={data.cards.map((n) => [
-                  n.key,
-                  n.kind + ' · ' + n.title + ' · ' + n.analysis.model,
-                ])}
-                controlled
+                options={data.cards.map((n) => [n.key, n.kind + ' · ' + n.title + ' · ' + n.analysis.model])}
                 value={card.key}
-                onChange={(e) => pick(e.target.value)}
+                onValue={pick}
               />
               {a.stale && <small className="warn">样本已校对或移走，当前为历史分析。</small>}
               <small>{a.persona}</small>
@@ -398,9 +353,7 @@ export function TemplatePicker({ topic, script, apply }) {
               ) : (
                 <>
                   <p>{a.topic + '\n' + a.hook}</p>
-                  <button type="button" onClick={() => apply(topicFrom(card))}>
-                    填入选题并关联
-                  </button>
+                  <Action onClick={() => apply(topicFrom(card))}>填入选题并关联</Action>
                 </>
               )}
             </>

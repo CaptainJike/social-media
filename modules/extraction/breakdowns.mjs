@@ -1,3 +1,4 @@
+import { fail, readJSON } from '../input.mjs'
 import { referenceStore } from '../../storage/database.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -9,24 +10,11 @@ import { transcribe } from '../transcription/transcribe.mjs'
 const api = '/api/breakdowns'
 const limit = 512 * 1024 * 1024
 const hash = (value) => createHash('sha256').update(value).digest('hex')
-function fail(message, status = 400) {
-  throw Object.assign(new Error(message), { status })
-}
 
-async function readJSON(req) {
-  if (req.headers['content-type'] !== 'application/json') fail('需要 JSON', 415)
-  req.setEncoding('utf8')
-  let body = ''
-  for await (const chunk of req) {
-    body += chunk
-    if (body.length > 32768) fail('分享文字过长', 413)
-  }
-  return JSON.parse(body)
-}
 async function receive(req, file) {
   const type = req.headers['content-type']
   if (type === 'application/json') {
-    const input = await readJSON(req)
+    const input = await readJSON(req, 32768, '分享文字过长')
     if (
       typeof input?.text !== 'string' ||
       !input.text.trim() ||
@@ -126,7 +114,7 @@ export function breakdowns(
     return { id, reused: false }
   }
   async function correct(req, id) {
-    const edit = await readJSON(req)
+    const edit = await readJSON(req, 32768, '分享文字过长')
     if (
       !Number.isInteger(edit?.index) ||
       edit.index < 0 ||

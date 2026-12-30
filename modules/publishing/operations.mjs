@@ -1,9 +1,7 @@
+import { check } from '../input.mjs'
 import { randomUUID } from 'node:crypto'
 import { episodeVersion } from '../topics/commands.mjs'
 
-function check(ok, message, status = 400) {
-  if (!ok) throw Object.assign(Error(message), { status })
-}
 function text(value = '', limit = 60) {
   check(typeof value === 'string' && value.trim().length <= limit, '请核对文字长度')
   return value.trim()

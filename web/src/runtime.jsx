@@ -1,7 +1,8 @@
-import React, { useState } from 'react'
+import { useTask } from './task'
+import React from 'react'
 import { Download, CheckCircle2 } from 'lucide-react'
 import { api } from './scope'
-import { useApp } from './ui'
+import { Action, Alert, useApp } from './ui'
 
 const labels = {
   captions: ['视频与字幕', '本地缩放、字幕编辑与导出 · 约 124 MB'],
@@ -13,20 +14,13 @@ const labels = {
 }
 export function RuntimeTools({ parts = Object.keys(labels), compact = false }) {
   const { s, refresh, notify } = useApp()
-  const [active, set] = useState('')
-  const [error, fail] = useState('')
-  async function install(part) {
-    set(part)
-    fail('')
-    try {
+  const { busy: active, error, task } = useTask()
+  function install(part) {
+    return task(part, async () => {
       await api('install', { part })
       await refresh()
       notify('已准备好' + labels[part][0])
-    } catch (e) {
-      fail(e.message)
-    } finally {
-      set('')
-    }
+    })
   }
   const missing = parts.filter((k) => !s.runtime[k === 'speech' ? 'model' : k])
   if (compact && !missing.length) return null
@@ -41,30 +35,15 @@ export function RuntimeTools({ parts = Object.keys(labels), compact = false }) {
               <b>{label}</b>
               <small>{hint}</small>
             </div>
-            <button
-              type="button"
-              className={ready ? 'link' : 'soft'}
-              disabled={!!active}
-              onClick={() => install(k)}
-            >
+            <Action className={ready ? 'link' : 'soft'} disabled={!!active} onClick={() => install(k)}>
               {ready ? <CheckCircle2 size={15} /> : <Download size={15} />}
-              {active === k
-                ? '准备中…'
-                : ready
-                  ? '已安装 · 检查'
-                  : k === 'speech'
-                    ? '下载模型'
-                    : '安装' + label}
-            </button>
+              {active === k ? '准备中…' : ready ? '已安装 · 检查' : k === 'speech' ? '下载模型' : '安装' + label}
+            </Action>
           </div>
         )
       })}
       <small>依赖大小按本机分步安装的磁盘占用估算。按需联网，工具与模型共用，不上传素材。</small>
-      {error && (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Alert>{error}</Alert>
     </div>
   )
 }

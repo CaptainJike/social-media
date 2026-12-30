@@ -1,3 +1,4 @@
+import { check } from '../input.mjs'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { extname } from 'node:path'
@@ -37,14 +38,11 @@ export function mp4Output(target, quality = '15', preset = 'fast') {
   ]
 }
 
-function requireInput(ok, message) {
-  if (!ok) throw Object.assign(Error(message), { status: 400 })
-}
 export async function videoSource(lib, id, signal, selected) {
-  requireInput(typeof id === 'string' && id.length < 128, '请从当前账号选择视频')
+  check(typeof id === 'string' && id.length < 128, '请从当前账号选择视频')
   const file = lib.files.get(id)
   const matches = (v) => v?.url === '/media/' + id
-  requireInput(
+  check(
     file &&
       extname(file).toLowerCase() === '.mp4' &&
       (selected
@@ -57,7 +55,7 @@ export async function videoSource(lib, id, signal, selected) {
   const args = [...movInput, file]
   const streams = await streamsOf(args, 'codec_type,width,height,duration,avg_frame_rate', signal)
   const v = streams.find((x) => x.codec_type === 'video')
-  requireInput(
+  check(
     v && v.duration > 0 && v.duration <= 300 && v.width * v.height <= 4096 * 2160,
     '请选择时长不超过 5 分钟、分辨率不超过 4K 的有效视频',
   )
@@ -210,7 +208,7 @@ export function audioInput(i, info) {
 }
 
 function pair(lib, { asset, next }, signal) {
-  requireInput(asset !== next, '请选择另一条视频')
+  check(asset !== next, '请选择另一条视频')
   return Promise.all([asset, next].map((id) => videoSource(lib, id, signal)))
 }
 
@@ -230,11 +228,11 @@ export async function spliceArgs(lib, action, signal) {
   const [first, second] = await pair(lib, action, signal)
   const a = first.info,
     b = second.info
-  requireInput(
+  check(
     a.width * b.height === a.height * b.width && a.width % 2 === 0 && a.height % 2 === 0,
     '拼接需要相同宽高比，首段的宽高须为偶数',
   )
-  requireInput(a.duration + b.duration <= 300, '拼接总时长不能超过 5 分钟')
+  check(a.duration + b.duration <= 300, '拼接总时长不能超过 5 分钟')
   const rate = a.rate > 0 && a.rate <= 60 ? a.rate : 30
   const sound = a.audio || b.audio
   const filter = []

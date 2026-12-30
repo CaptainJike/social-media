@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { check } from '../../storage/storyboards.mjs'
+import { check } from '../../modules/input.mjs'
 
 // Only operate on the project created in this call. Concat owns its format, media bin and edits.
 export async function createTimeline(plan, location, call) {

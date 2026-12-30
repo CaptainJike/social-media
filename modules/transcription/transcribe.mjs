@@ -1,3 +1,4 @@
+import { fail } from '../input.mjs'
 import { execFile } from 'node:child_process'
 import { python, runtimeEnv } from '../../tools/runtime.mjs'
 import { fileURLToPath } from 'node:url'
@@ -35,7 +36,7 @@ export async function transcribe(file, options = {}) {
   }
   if (result.error) {
     const code = result.error
-    throw Object.assign(Error(messages[code] || messages.ASR), { status: 422, code })
+    fail(messages[code] || messages.ASR, 422, code)
   }
   return result
 }

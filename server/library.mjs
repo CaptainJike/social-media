@@ -1,7 +1,8 @@
+import { firstBy, groupBy, addGroup } from '../modules/topics/records.mjs'
 import { loadReturns } from '../storage/returns.mjs'
 import { scanOpenTV } from '../integrations/opentv/index.mjs'
 import { readFileSync, realpathSync, statSync, lstatSync, readdirSync, existsSync } from 'node:fs'
-import { join, resolve, sep, extname, basename, dirname, normalize } from 'node:path'
+import { join, sep, extname, basename, dirname, normalize } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { savedMedia } from '../modules/extraction/media-parser.mjs'
@@ -83,8 +84,10 @@ export function loadLibrary(root, dir, database, account) {
   }
   function add(path, id) {
     const file = local(path)
-    if (!file || !statSync(file).isFile()) return null
-    id ||= digest(file + statSync(file).mtimeMs)
+    if (!file) return null
+    const stat = statSync(file)
+    if (!stat.isFile()) return null
+    id ||= digest(file + stat.mtimeMs)
     files.set(id, file)
     return '/media/' + id
   }
@@ -93,17 +96,13 @@ export function loadLibrary(root, dir, database, account) {
       (x) => x.asset,
     ),
   )
-  const sources = new Map()
-  for (const r of database?.prepare('SELECT * FROM asset_sources ORDER BY source').all() || []) {
-    if (!sources.has(r.asset)) sources.set(r.asset, [])
-    sources.get(r.asset).push(r)
-  }
+  const sources = groupBy(
+    database?.prepare('SELECT * FROM asset_sources ORDER BY source').all() || [],
+    (r) => r.asset,
+  )
   const faceInfo = new Map()
   for (const f of database?.prepare('SELECT * FROM face_parts').all() || []) {
-    for (const id of [f.full, f.layer]) {
-      if (!faceInfo.has(id)) faceInfo.set(id, [])
-      faceInfo.get(id).push(f)
-    }
+    for (const id of [f.full, f.layer]) addGroup(faceInfo, id, f)
   }
   // Recheck the directory chain on each scan, but only once per shared folder.
   const folders = new Map()
@@ -220,16 +219,11 @@ export function loadLibrary(root, dir, database, account) {
       if (add(join(dir, 'imports', item.sha256, 'video.mp4'), item.id)) assets.push(item)
     }
   }
+  const scanner = { local, add, entries, inspect, files, warnings, digest }
   try {
     scanOpenTV(linkedFolder, {
-      local,
-      add,
-      entries,
-      inspect,
-      files,
+      ...scanner,
       projects,
-      warnings,
-      digest,
       managed:
         account?.id && database
           ? new Set(
@@ -255,20 +249,12 @@ export function loadLibrary(root, dir, database, account) {
       const home = local(join(dir, 'edits', row.id))
       if (!home) continue
       const generated = []
-      scanOpenTV(home, {
-        local,
-        add,
-        entries,
-        inspect,
-        files,
-        projects: generated,
-        warnings,
-        digest,
-      })
+      scanOpenTV(home, { ...scanner, projects: generated })
       const project = generated.find((p) => p.folder === row.target)
       if (project) boards.push({ ...project, episode: row.episode })
     }
   }
+  const projectById = firstBy(projects, 'id')
   const owners = new Map(
     (database?.prepare('SELECT * FROM version_owners').all() || []).map((v) => [
       v.version,
@@ -281,7 +267,7 @@ export function loadLibrary(root, dir, database, account) {
       try {
         const folder = join(dir, 'renders', item.name)
         const meta = JSON.parse(readFileSync(local(join(folder, 'render.json')), 'utf8'))
-        const p = projects.find((x) => x.id === meta.project)
+        const p = projectById.get(meta.project)
         const hud = meta.type === 'captions'
         if (!p && !hud && !meta.episode) continue
         const path = local(join(folder, 'preview.mp4'))

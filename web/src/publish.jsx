@@ -1,38 +1,36 @@
-import { ready, watchState } from './versions.mjs'
+import { findId, reviewFor, ready, watchState } from './versions.mjs'
+import {
+  DateField,
+  useCover,
+  formValues,
+  Action,
+  Field,
+  Modal,
+  Submit,
+  Empty,
+  versionLabel,
+  versions,
+  useApp,
+} from './ui'
 export { watchState }
 import React, { useState, useEffect } from 'react'
-import { Field, Modal, Submit, Empty, versionLabel, versions, useApp } from './ui'
 
-export function localDate(ms) {
-  if (ms == null) return ''
-  const d = new Date(ms)
-  return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
-}
 const stamp = (ms) => (ms == null ? '未排期' : new Date(ms).toLocaleString())
 function offsetLabel(minutes) {
   const abs = Math.abs(minutes)
   const value =
-    abs >= 1440
-      ? (abs / 1440).toFixed(1) + ' 天'
-      : abs >= 60
-        ? (abs / 60).toFixed(1) + ' 小时'
-        : abs + ' 分钟'
+    abs >= 1440 ? (abs / 1440).toFixed(1) + ' 天' : abs >= 60 ? (abs / 60).toFixed(1) + ' 小时' : abs + ' 分钟'
   return minutes === 0 ? '准时' : (minutes > 0 ? '晚 ' : '早 ') + value
 }
 function Edit({ post, v, close }) {
   const { s, run } = useApp()
   const [phase, setPhase] = useState(post?.phase ?? '计划中')
-  const images = s.assets.filter((x) => x.type === 'image' && /^(jpg|jpeg|png)$/i.test(x.format))
+  const { picker, preview } = useCover(v?.cover, post?.cover)
   const receipt = phase === '已发布',
     archived = ['仅归档', '取消'].includes(phase)
-  const changed = post && post.approval !== s.reviews.find((x) => x.version === post.version)?.id
-  const [cover, choose] = useState(post?.cover ?? (v?.cover ? 'version' : ''))
-  const preview = cover === 'version' ? v?.cover : images.find((x) => x.id === cover)?.url
+  const changed = post && post.approval !== reviewFor(s, post.version)?.id
   async function save(event) {
-    event.preventDefault()
-    const fields = Object.fromEntries(new FormData(event.currentTarget))
-    for (const key of ['planned', 'published'])
-      if (fields[key]) fields[key] = new Date(fields[key]).toISOString()
+    const fields = formValues(event, ['planned', 'published'])
     const result = await run(
       {
         type: 'publication',
@@ -58,13 +56,8 @@ function Edit({ post, v, close }) {
           <Field
             name="phase"
             value={phase}
-            controlled
-            options={
-              post?.phase === '已发布'
-                ? ['已发布']
-                : ['计划中', '待核对', '已发布', '仅归档', '取消']
-            }
-            onChange={(ev) => setPhase(ev.target.value)}
+            options={post?.phase === '已发布' ? ['已发布'] : ['计划中', '待核对', '已发布', '仅归档', '取消']}
+            onValue={setPhase}
             label="当前状态"
           />
           <Field
@@ -75,55 +68,16 @@ function Edit({ post, v, close }) {
             required={!archived}
           />
         </div>
-        <Field
-          name="planned"
-          label="计划时间（本地）"
-          type="datetime-local"
-          step="1"
-          value={localDate(post?.planned)}
-        />
-        <Field
-          multi
-          name="copy"
-          label="发布文案"
-          maxLength={3000}
-          value={post?.copy ?? v?.episode.title}
-        />
-        <Field
-          name="cover"
-          label="封面"
-          controlled
-          value={cover}
-          onChange={(ev) => choose(ev.target.value)}
-          options={[
-            ['', '另行准备'],
-            ...(v?.cover ? [['version', '本版封面']] : []),
-            ...images.map((x) => [x.id, x.title]),
-            ...(cover && !preview ? [[cover, '原封面已失效，请重选']] : []),
-          ]}
-        />
-        {preview && <img className="douyin-cover" src={preview} alt="封面预览" />}
+        <DateField name="planned" label="计划时间（本地）" value={post?.planned} />
+        <Field multi name="copy" label="发布文案" maxLength={3000} value={post?.copy ?? v?.episode.title} />
+        {picker}
+        {preview}
         {receipt && (
           <>
-            <Field
-              name="published"
-              label="实际发布时间（本地）"
-              type="datetime-local"
-              step="1"
-              value={localDate(post?.published)}
-              required
-            />
-            <Field
-              name="url"
-              label="作品链接"
-              type="url"
-              maxLength={500}
-              value={post?.url}
-              required
-            />
+            <DateField name="published" label="实际发布时间（本地）" value={post?.published} required />
+            <Field name="url" label="作品链接" type="url" maxLength={500} value={post?.url} required />
             <label>
-              <input type="checkbox" name="confirmed" required />{' '}
-              我已核对实际发布账号、版本、时间和链接
+              <input type="checkbox" name="confirmed" required /> 我已核对实际发布账号、版本、时间和链接
             </label>
           </>
         )}
@@ -133,9 +87,7 @@ function Edit({ post, v, close }) {
           </label>
         )}
         <footer>
-          <button type="button" onClick={close}>
-            返回
-          </button>
+          <Action onClick={close}>返回</Action>
           <Submit>保存登记</Submit>
         </footer>
       </form>
@@ -149,9 +101,7 @@ export function Publish({ id }) {
     approved = list.filter((v) => v.result === '通过'),
     unknown = ready(s)
   const posts = [...s.publications].sort(
-    (a, b) =>
-      Number(!pending(a)) - Number(!pending(b)) ||
-      (a.planned ?? Infinity) - (b.planned ?? Infinity),
+    (a, b) => Number(!pending(a)) - Number(!pending(b)) || (a.planned ?? Infinity) - (b.planned ?? Infinity),
   )
   function pending(p) {
     return ['计划中', '待核对'].includes(p.phase)
@@ -174,9 +124,7 @@ export function Publish({ id }) {
           回到审片室
         </a>
       </div>
-      <p className="helper">
-        选择仅归档、计划发布或补登已发布作品。每个平台单独登记，按实际发布时间安排复盘。
-      </p>
+      <p className="helper">选择仅归档、计划发布或补登已发布作品。每个平台单独登记，按实际发布时间安排复盘。</p>
       {id && !editing && <p className="helper">原目标已变更或不再可用，请重新核对下方列表。</p>}
       {!approved.length && (
         <div className="panel">
@@ -198,9 +146,9 @@ export function Publish({ id }) {
             <a href={'#review/' + v.key} className="btn">
               核对成片
             </a>
-            <button className="primary" onClick={() => set({ v })}>
+            <Action primary onClick={() => set({ v })}>
               登记去向
-            </button>
+            </Action>
           </div>
         </div>
       ))}
@@ -219,8 +167,7 @@ export function Publish({ id }) {
                 {post.platform || '本地'} · {post.phase}
               </strong>
               <p>
-                {s.episodes.find((e) => e.id === post.episode)?.title} ·{' '}
-                {v ? versionLabel(v) : '版本失效'}
+                {findId(s.episodes, post.episode)?.title} · {v ? versionLabel(v) : '版本失效'}
               </p>
               <small>
                 {post.published != null
@@ -245,11 +192,7 @@ export function Publish({ id }) {
       })}
       {!posts.length && <p className="helper">尚无发布记录。抖音预检和选片记录单独保留。</p>}
       {editing && (
-        <Edit
-          post={editing.post}
-          v={editing.v ?? list.find((v) => v.key === editing.post.version)}
-          close={close}
-        />
+        <Edit post={editing.post} v={editing.v ?? list.find((v) => v.key === editing.post.version)} close={close} />
       )}
     </section>
   )
@@ -272,12 +215,10 @@ export function Windows({ open, postId }) {
     <section className="ops">
       <div className="section">
         <h3>到期复盘 · {due.length}</h3>
-        <button onClick={() => show(!all)}>
-          {all ? '仅看到期' : '全部窗口（' + tasks.length + '）'}
-        </button>
+        <button onClick={() => show(!all)}>{all ? '仅看到期' : '全部窗口（' + tasks.length + '）'}</button>
       </div>
       {(all ? tasks : due).map((w) => {
-        const p = s.publications.find((p) => p.id === w.publication)
+        const p = findId(s.publications, w.publication)
         const offset = Math.round((w.captured - w.due) / 60000)
         return (
           <div key={w.id} className="panel ops-row">
@@ -285,7 +226,7 @@ export function Windows({ open, postId }) {
               <strong>
                 {p.platform} · {w.window} · {watchState(w, now)}
               </strong>
-              <p>{s.episodes.find((e) => e.id === p.episode)?.title}</p>
+              <p>{findId(s.episodes, p.episode)?.title}</p>
               <small>
                 目标 {stamp(w.due)}
                 {w.deferred ? ' · 延至 ' + stamp(w.deferred) : ''}
@@ -293,9 +234,9 @@ export function Windows({ open, postId }) {
               </small>
             </div>
             <div className="actions">
-              <button disabled={busy} className="primary" onClick={() => open(w)}>
+              <Action primary disabled={busy} onClick={() => open(w)}>
                 {w.metric ? '核对数据' : '填入数据'}
-              </button>
+              </Action>
               {!w.metric && !w.skipped && (
                 <>
                   <button disabled={busy} onClick={() => set(w)}>
@@ -324,14 +265,7 @@ export function Windows({ open, postId }) {
               if (await change(defer.id, 'defer', date.toISOString())) set(null)
             }}
           >
-            <Field
-              type="datetime-local"
-              step="1"
-              required
-              name="until"
-              label="下次提醒（本地）"
-              value={localDate(Math.max(now, defer.due) + 3600000)}
-            />
+            <DateField required name="until" label="下次提醒（本地）" value={Math.max(now, defer.due) + 3600000} />
             <footer>
               <Submit>确认延后</Submit>
             </footer>

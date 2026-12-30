@@ -1,3 +1,4 @@
+import { check, fail } from '../modules/input.mjs'
 import {
   spliceArgs,
   movInput as input,
@@ -14,9 +15,6 @@ import { join, extname } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 
 const exec = promisify(execFile)
-function check(ok, message) {
-  if (!ok) throw Object.assign(Error(message), { status: 400 })
-}
 async function inspect(file, signal) {
   const [v] = await streamsOf(
     ['-select_streams', 'v:0', ...input, file],
@@ -107,7 +105,7 @@ export async function assetVideo(
   } catch (e) {
     if (res.destroyed || signal.aborted) return
     if (e.status) throw e
-    throw Object.assign(Error('本地合成失败，请检查音视频格式、可用空间和 FFmpeg'), { status: 422 })
+    fail('本地合成失败，请检查音视频格式、可用空间和 FFmpeg', 422)
   } finally {
     res.off('close', abort)
     await rm(folder, { recursive: true, force: true })

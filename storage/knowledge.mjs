@@ -1,8 +1,9 @@
+import { addGroup } from '../modules/topics/records.mjs'
 import { reviewLabel } from '../modules/topics/preflight.mjs'
 import { analyses } from './distillation.mjs'
 import { randomUUID } from 'node:crypto'
 import { readState, transaction } from './database.mjs'
-import { check } from './storyboards.mjs'
+import { check } from '../modules/input.mjs'
 
 export const kinds = [
   '创作笔记',
@@ -176,8 +177,7 @@ export function graph(db, lib, state = readState(db), currency) {
   const reports = analyses(db)
   const sources = new Map()
   for (const { card, source } of all('SELECT * FROM knowledge_sources ORDER BY rowid')) {
-    if (!sources.has(card)) sources.set(card, [])
-    sources.get(card).push(source)
+    addGroup(sources, card, source)
     link('card:' + card, source, '卡片来源')
   }
   for (const { id, kind, title, body, ...fields } of all(

@@ -1,8 +1,9 @@
+import { useTask } from './task'
 import { cardFrame } from '../../modules/editor/frame.mjs'
 import { api } from './scope'
 import React, { useMemo, useRef, useState } from 'react'
 import { Trash2, Plus, Film, Clock, LoaderCircle } from 'lucide-react'
-import { useApp, projectFor, Modal, stamp } from './ui'
+import { Action, useApp, projectFor, Modal, stamp } from './ui'
 
 function paint(c) {
   const canvas = document.createElement('canvas')
@@ -58,17 +59,15 @@ export function Composer({ v, time, close }) {
     p = projectFor(s, v.episode)
   const original =
     v.local && !v.draft
-      ? [
-          ...(p?.exports || []),
-          ...s.captionVersions.filter((x) => x.episodeId === v.episode.id),
-        ].find((x) => x.key === v.source)
+      ? [...(p?.exports || []), ...s.captionVersions.filter((x) => x.episodeId === v.episode.id)].find(
+          (x) => x.key === v.source,
+        )
       : v
   const frame = useMemo(() => cardFrame(original || v), [original, v])
   const [cards, set] = useState(v.cards || []),
     [index, select] = useState(0),
     [current, seek] = useState(time)
-  const [error, fail] = useState(''),
-    [saving, busy] = useState(false)
+  const { busy: saving, error, fail, run } = useTask()
   const player = useRef(),
     drag = useRef()
   const layers = useMemo(
@@ -109,10 +108,8 @@ export function Composer({ v, time, close }) {
     ])
     jump(start)
   }
-  async function save() {
-    busy(true)
-    fail('')
-    try {
+  function save() {
+    return run(async () => {
       const data = await api('render', {
         episode: v.episode.id,
         project: p?.id,
@@ -122,15 +119,9 @@ export function Composer({ v, time, close }) {
       await refresh()
       close()
       location.hash = 'review/' + data.id
-    } catch (err) {
-      fail(err.message)
-    } finally {
-      busy(false)
-    }
+    })
   }
-  const bad = layers.some(
-    (x) => x.invalid || x.start < 0 || x.end - x.start < 0.3 || x.end > original?.duration,
-  )
+  const bad = layers.some((x) => x.invalid || x.start < 0 || x.end - x.start < 0.3 || x.end > original?.duration)
   return (
     <Modal
       wide
@@ -185,15 +176,9 @@ export function Composer({ v, time, close }) {
                       change(
                         {
                           x: Math.round(
-                            clamp(
-                              d.left + (ev.clientX - d.x) * d.scale,
-                              frame.left,
-                              frame.right - l.width,
-                            ),
+                            clamp(d.left + (ev.clientX - d.x) * d.scale, frame.left, frame.right - l.width),
                           ),
-                          y: Math.round(
-                            clamp(d.top + (ev.clientY - d.y) * d.scale, frame.top, frame.bottom),
-                          ),
+                          y: Math.round(clamp(d.top + (ev.clientY - d.y) * d.scale, frame.top, frame.bottom)),
                         },
                         i,
                       )
@@ -206,10 +191,9 @@ export function Composer({ v, time, close }) {
           <section>
             <div className="section">
               <h3>信息卡 · {stamp(current)}</h3>
-              <button className="soft" disabled={saving || cards.length >= 8} onClick={add}>
-                <Plus size={15} />
+              <Action soft disabled={saving || cards.length >= 8} onClick={add} icon={Plus}>
                 在此添加
-              </button>
+              </Action>
             </div>
             <p className="helper">
               拖动信息卡调整位置，虚线表示安全区。预览按 9∶16 居中裁切，保留原音轨与独立字幕。
@@ -264,37 +248,32 @@ export function Composer({ v, time, close }) {
                   ))}
                 </div>
                 <div className="section">
-                  <button className="link" onClick={() => jump(card.start + 0.01)}>
-                    <Clock size={15} />
+                  <Action link onClick={() => jump(card.start + 0.01)} icon={Clock}>
                     定位卡片
-                  </button>
-                  <button
-                    className="link"
+                  </Action>
+                  <Action
+                    link
                     onClick={() => {
                       set(cards.filter((_, i) => i !== index))
                       select(0)
                     }}
+                    icon={Trash2}
                   >
-                    <Trash2 size={15} />
                     移除卡片
-                  </button>
+                  </Action>
                 </div>
               </fieldset>
             )}
-            {bad && (
-              <p className="warn">
-                请填满两行，文字过长请精简。每张卡至少显示 0.3 秒，且须在片长内。
-              </p>
-            )}
+            {bad && <p className="warn">请填满两行，文字过长请精简。每张卡至少显示 0.3 秒，且须在片长内。</p>}
             {error && <p className="warn">{error}</p>}
             <footer>
               <small>
                 {frame.width} × {frame.height} · 本地转码，原文件保留
               </small>
-              <button className="primary" onClick={save} disabled={saving || bad}>
+              <Action primary onClick={save} disabled={saving || bad}>
                 {saving ? <LoaderCircle size={16} /> : <Film size={16} />}
                 {saving ? '合成中…' : '另存为新版本'}
-              </button>
+              </Action>
             </footer>
           </section>
         </div>

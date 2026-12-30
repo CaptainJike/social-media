@@ -1,6 +1,7 @@
+import { findId, sourceVideos } from './versions.mjs'
 import { RuntimeTools } from './runtime'
 import { ratios, languages } from '../../modules/topics/preferences.mjs'
-import { scope } from './scope'
+import { scope, request } from './scope'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   UploadCloud,
@@ -16,19 +17,13 @@ import {
   ArrowRight,
   Film,
 } from 'lucide-react'
-import { IconButton, clock, useApp, Modal, topicVideo } from './ui'
+import { Action, Select, IconButton, clock, useApp, Modal, topicVideo } from './ui'
 import './captions.css'
 
 const base = scope + '/api/captions'
 const savedJob = scope + '.videoJob'
-async function call(path, options) {
-  const response = await fetch(base + path, options)
-  if (response.status === 204) return
-  const item = await response.json().catch(() => ({ error: '字幕引擎未就绪，请稍后重试' }))
-  if (!response.ok)
-    throw Object.assign(Error(item.error || '视频处理请求失败'), { status: response.status })
-  return item
-}
+const call = (path, options) =>
+  request('captions' + path, options, '视频处理请求失败', '字幕引擎未就绪，请稍后重试')
 function date(t) {
   return new Date(t * 1000).toLocaleString('zh-CN', {
     month: '2-digit',
@@ -49,18 +44,16 @@ function AssignVersion({ v }) {
     )
   return (
     <>
-      <button className="soft" onClick={() => toggle(true)}>
+      <Action soft onClick={() => toggle(true)}>
         归入项目
-      </button>
+      </Action>
       {open && (
         <Modal title="归入项目并审片" close={() => toggle(false)}>
           <form
             onSubmit={async (ev) => {
               ev.preventDefault()
               const episode = new FormData(ev.currentTarget).get('owner')
-              if (
-                await run({ type: 'attach', version: v.key, episode }, '已归入项目，原文件保持不变')
-              ) {
+              if (await run({ type: 'attach', version: v.key, episode }, '已归入项目，原文件保持不变')) {
                 toggle(false)
                 location.hash = 'review/' + v.key
               }
@@ -68,13 +61,7 @@ function AssignVersion({ v }) {
           >
             <label className="field">
               <span>选择制作项目</span>
-              <select required name="owner">
-                {s.episodes.map((e) => (
-                  <option value={e.id} key={e.id}>
-                    {e.title}
-                  </option>
-                ))}
-              </select>
+              <Select required name="owner" options={s.episodes} />
             </label>
             <p className="helper">直接使用已导出的成片，无需再次转码。请先确认项目归属。</p>
             <footer>
@@ -126,9 +113,9 @@ function SourceFormat({ file, ratio, change }) {
       {padded && (
         <>
           <span>当前画幅会在{aspect > target ? '上下' : '左右'}补黑边</span>
-          <button type="button" className="link" onClick={() => change('source')}>
+          <Action link onClick={() => change('source')}>
             改为跟随原片
-          </button>
+          </Action>
         </>
       )}
     </div>
@@ -149,17 +136,11 @@ export function CaptionStudio({ episodeId }) {
   const [language, setLanguage] = useState(s.options.language)
   const branded = enhancement && mode === 'moli',
     hailuo = repair && mode === 'moli-hailuo'
-  const originals = s.assets.filter(
-    (a) => a.type === 'video' && a.url && (!a.format || a.format.toLowerCase() === 'mp4'),
-  )
+  const originals = sourceVideos(s.assets)
+  const episode = findId(s.episodes, episodeId)
   // Preselect a topic's video on entry only. Changing the export destination keeps the chosen file.
-  const [entryVideo] = useState(() =>
-    topicVideo(
-      s,
-      s.episodes.find((e) => e.id === episodeId),
-    ),
-  )
-  const linked = originals.find((a) => episodeId === 'asset-' + a.id) ?? entryVideo
+  const [entryVideo] = useState(() => topicVideo(s, episode))
+  const linked = (episodeId?.startsWith('asset-') && findId(originals, episodeId.slice(6))) || entryVideo
   function take(a) {
     if (!a) {
       choose(null)
@@ -171,11 +152,7 @@ export function CaptionStudio({ episodeId }) {
     }
     warn('')
     setMode(
-      a.usage === 'h3' && repair
-        ? 'moli-hailuo'
-        : a.usage === 'portrait' && enhancement
-          ? 'moli'
-          : 'standard',
+      a.usage === 'h3' && repair ? 'moli-hailuo' : a.usage === 'portrait' && enhancement ? 'moli' : 'standard',
     )
     choose({ name: a.title, size: a.bytes, asset: a.id, url: a.url })
   }
@@ -184,7 +161,6 @@ export function CaptionStudio({ episodeId }) {
   }, [linked?.id])
   const repairs = s.assets.filter((a) => a.preset === 'moli-hailuo')
   const fileInput = useRef()
-  const episode = s.episodes.find((e) => e.id === episodeId)
   const owner = episode?.id || ''
   const cards = s.captionVersions.filter((v) => !v.returned && (!owner || v.episodeId === owner))
   const processing = posting || job?.status === 'processing'
@@ -209,8 +185,7 @@ export function CaptionStudio({ episodeId }) {
       .then((jobs) => {
         if (!live) return
         const last = sessionStorage.getItem(savedJob)
-        const active =
-          jobs.find((j) => j.id === last) || jobs.find((j) => j.status === 'processing')
+        const active = jobs.find((j) => j.id === last) || jobs.find((j) => j.status === 'processing')
         if (active?.mode === 'hailuo') setMode('moli-hailuo')
         if (active)
           update({
@@ -353,21 +328,16 @@ export function CaptionStudio({ episodeId }) {
           {!hailuo && (
             <label>
               成片归属
-              <select
+              <Select
                 aria-label="成片归属"
                 disabled={!!processing}
                 value={owner}
                 onChange={(e) => {
                   location.hash = 'captions' + (e.target.value ? '/' + e.target.value : '')
                 }}
-              >
-                <option value="">独立成片</option>
-                {s.episodes.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.title}
-                  </option>
-                ))}
-              </select>
+                empty="独立成片"
+                options={s.episodes}
+              />
             </label>
           )}
         </div>
@@ -375,51 +345,26 @@ export function CaptionStudio({ episodeId }) {
           {!!originals.length && (
             <label>
               素材库
-              <select
+              <Select
                 aria-label="选用素材库视频"
                 disabled={!!processing}
                 value={file?.asset || ''}
                 onChange={(e) => take(originals.find((a) => a.id === e.target.value))}
-              >
-                <option value="">选择已有 MP4</option>
-                {originals.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.title}
-                  </option>
-                ))}
-              </select>
+                empty="选择已有 MP4"
+                options={originals}
+              />
             </label>
           )}
           {!hailuo && !branded && (
             <label>
               输出画幅
-              <select
-                disabled={!!processing}
-                value={ratio}
-                onChange={(e) => setRatio(e.target.value)}
-              >
-                {ratios.map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+              <Select disabled={!!processing} value={ratio} onValue={setRatio} options={ratios} />
             </label>
           )}
           {!hailuo && (
             <label>
               识别语言
-              <select
-                disabled={!!processing}
-                value={language}
-                onChange={(e) => setLanguage(e.target.value)}
-              >
-                {languages.map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+              <Select disabled={!!processing} value={language} onValue={setLanguage} options={languages} />
             </label>
           )}
         </div>
@@ -427,9 +372,7 @@ export function CaptionStudio({ episodeId }) {
         {(branded || hailuo) && !s.runtime.plate && !s.options.plateAsset && (
           <p className="warn">请在创作规则中选择固定机位母图，或切换通用处理。</p>
         )}
-        {branded && !s.runtime.weights && (
-          <p className="warn">请按模型清单准备固定机位增强权重。</p>
-        )}
+        {branded && !s.runtime.weights && <p className="warn">请按模型清单准备固定机位增强权重。</p>}
         {!hailuo && (!s.runtime.model || !s.runtime.recognition) && (
           <details className="recognition-info">
             <summary>可使用手动字幕 · 准备自动识别</summary>
@@ -453,20 +396,17 @@ export function CaptionStudio({ episodeId }) {
               <strong>{job?.filename || file?.name}</strong>
               <progress max={100} value={job?.progress || undefined} />
               <span>
-                {job?.message || '正在读取本地视频'}{' '}
-                {job?.frame_total > 0 && ' · ' + job.progress + '%'}
+                {job?.message || '正在读取本地视频'} {job?.frame_total > 0 && ' · ' + job.progress + '%'}
               </span>
               {job?.id && (
-                <button className="link" onClick={cancel}>
+                <Action link onClick={cancel}>
                   取消处理
-                </button>
+                </Action>
               )}
             </div>
           ) : file ? (
             <div className="caption-drop">
-              <IconButton label="移除文件" className="unstage" onClick={() => choose(null)}>
-                <X />
-              </IconButton>
+              <IconButton label="移除文件" className="unstage" onClick={() => choose(null)} icon={X} />
               <FileVideo size={26} />
               <strong>{file.name}</strong>
               <span>
@@ -474,9 +414,9 @@ export function CaptionStudio({ episodeId }) {
                 同一原片和处理设置会复用草稿
               </span>
               {!branded && !hailuo && <SourceFormat file={file} ratio={ratio} change={setRatio} />}
-              <button className="primary" onClick={start}>
+              <Action primary onClick={start}>
                 {hailuo ? '开始母图修复' : '准备底片并编辑字幕'} <ArrowRight size={16} />
-              </button>
+              </Action>
             </div>
           ) : (
             <button
@@ -493,9 +433,7 @@ export function CaptionStudio({ episodeId }) {
               }}
             >
               <UploadCloud size={28} />
-              <strong>
-                {hailuo ? '上传海螺 H3 原片' : branded ? '上传 480P 原片' : '上传 MP4 原片'}
-              </strong>
+              <strong>{hailuo ? '上传海螺 H3 原片' : branded ? '上传 480P 原片' : '上传 MP4 原片'}</strong>
               <span>
                 {hailuo
                   ? '点击或拖入 MP4 · 768 × 1344 · 24 fps'
@@ -555,11 +493,7 @@ export function CaptionStudio({ episodeId }) {
                 <Captions />
                 <div>
                   <strong>{branded ? '识别口播与关键词' : '本地字幕'}</strong>
-                  <small>
-                    {branded
-                      ? '实时校对 HUD 字幕，确认后导出'
-                      : '可按播放位置手动分句，无需语音模型'}
-                  </small>
+                  <small>{branded ? '实时校对 HUD 字幕，确认后导出' : '可按播放位置手动分句，无需语音模型'}</small>
                 </div>
               </div>
             </div>
@@ -569,12 +503,9 @@ export function CaptionStudio({ episodeId }) {
           <p className="info" role="status">
             {job.cached ? '已复用相同原片的修复版' : '修复完成，已另存至素材库'}
             {repairs.find((a) => a.id === job.asset) && (
-              <button
-                className="link"
-                onClick={() => setPreview(repairs.find((a) => a.id === job.asset))}
-              >
+              <Action link onClick={() => setPreview(repairs.find((a) => a.id === job.asset))}>
                 预览本次修复
-              </button>
+              </Action>
             )}
           </p>
         )}
@@ -593,15 +524,15 @@ export function CaptionStudio({ episodeId }) {
         {error && (
           <div className="warn" role="alert">
             {error}{' '}
-            <button
-              className="link"
+            <Action
+              link
               onClick={() => {
                 warn('')
                 refresh()
               }}
             >
               刷新
-            </button>
+            </Action>
           </div>
         )}
       </section>
@@ -618,11 +549,7 @@ export function CaptionStudio({ episodeId }) {
           {!repairs.length && <p className="helper">修复完成后可在这里预览和下载无字幕底片。</p>}
           {repairs.map((v) => (
             <div className="caption-item" key={v.id}>
-              <button
-                className="caption-thumb"
-                aria-label={'预览 ' + v.title}
-                onClick={() => setPreview(v)}
-              >
+              <button className="caption-thumb" aria-label={'预览 ' + v.title} onClick={() => setPreview(v)}>
                 <video muted playsInline preload="metadata" src={v.url + '#t=0.4'} />
                 <Play size={16} fill="white" />
               </button>
@@ -638,9 +565,9 @@ export function CaptionStudio({ episodeId }) {
                   <Download size={15} />
                   下载 MP4
                 </a>
-                <button className="soft" onClick={() => setPreview(v)}>
+                <Action soft onClick={() => setPreview(v)}>
                   预览修复版
-                </button>
+                </Action>
               </div>
             </div>
           ))}
@@ -655,22 +582,11 @@ export function CaptionStudio({ episodeId }) {
               </h2>
               <small>共用本机底片 · 修改自动保存</small>
             </div>
-            {drafts?.length === 0 && (
-              <p className="helper">准备底片后，手写和自动识别的字幕都会保存在这里。</p>
-            )}
+            {drafts?.length === 0 && <p className="helper">准备底片后，手写和自动识别的字幕都会保存在这里。</p>}
             {drafts?.map((d) => (
               <div className="caption-item" key={d.id}>
-                <a
-                  href={editUrl(d.id, owner)}
-                  className="caption-thumb"
-                  aria-label={'打开 ' + d.name}
-                >
-                  <video
-                    muted
-                    playsInline
-                    preload="metadata"
-                    src={base + '/drafts/' + d.id + '/video#t=0.4'}
-                  />
+                <a href={editUrl(d.id, owner)} className="caption-thumb" aria-label={'打开 ' + d.name}>
+                  <video muted playsInline preload="metadata" src={base + '/drafts/' + d.id + '/video#t=0.4'} />
                   <Play size={16} fill="white" />
                 </a>
                 <div className="grow">
@@ -715,13 +631,11 @@ export function CaptionStudio({ episodeId }) {
             )}
             {cards.map((v) => (
               <div className="caption-item" key={v.key}>
-                <button className="soft" aria-label="预览成片" onClick={() => setPreview(v)}>
-                  <Play size={16} />
-                </button>
+                <Action soft aria-label="预览成片" onClick={() => setPreview(v)} icon={Play} />
                 <div className="grow">
                   <strong>{v.title}</strong>
                   <small>
-                    {s.episodes.find((e) => e.id === v.episodeId)?.title || '独立成片'}　·　
+                    {findId(s.episodes, v.episodeId)?.title || '独立成片'}　·　
                     {clock(v.duration)}
                   </small>
                 </div>
@@ -733,12 +647,7 @@ export function CaptionStudio({ episodeId }) {
                   ].map(
                     ([url, ext]) =>
                       url && (
-                        <a
-                          key={ext}
-                          className="textlink"
-                          href={url}
-                          download={v.title + '.' + ext.toLowerCase()}
-                        >
+                        <a key={ext} className="textlink" href={url} download={v.title + '.' + ext.toLowerCase()}>
                           {ext}
                         </a>
                       ),
@@ -763,13 +672,7 @@ export function CaptionStudio({ episodeId }) {
       )}
       {preview && (
         <Modal title={preview.title} close={() => setPreview(null)}>
-          <video
-            src={preview.url}
-            style={{ width: '100%', maxHeight: '65dvh' }}
-            autoPlay
-            playsInline
-            controls
-          />
+          <video src={preview.url} style={{ width: '100%', maxHeight: '65dvh' }} autoPlay playsInline controls />
         </Modal>
       )}
     </div>

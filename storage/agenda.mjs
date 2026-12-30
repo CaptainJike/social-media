@@ -1,3 +1,4 @@
+import { fail } from '../modules/input.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { transaction, schemaVersion } from './database.mjs'
@@ -11,7 +12,7 @@ export function agenda(registry, ids, now = Date.now()) {
     ids.some((id) => typeof id !== 'string' || !registry.find(id)) ||
     ids.length !== new Set(ids).size
   )
-    throw Object.assign(Error('请选择已登记的账号'), { status: 400 })
+    fail('请选择已登记的账号')
   const spans = []
   const accounts = ids.map((id) => {
     try {

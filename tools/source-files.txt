@@ -38,6 +38,7 @@ modules/enhancement/upscaler.py
 modules/extraction/breakdowns.mjs
 modules/extraction/media-parser.mjs
 modules/extraction/media_worker.py
+modules/input.mjs
 modules/publishing/douyin_upload.py
 modules/publishing/operations.mjs
 modules/topics/commands.mjs
@@ -47,6 +48,7 @@ modules/topics/feed.mjs
 modules/topics/labels.mjs
 modules/topics/preferences.mjs
 modules/topics/preflight.mjs
+modules/topics/records.mjs
 modules/transcription/model.py
 modules/transcription/moli_asr.py
 modules/transcription/reference_asr.py
@@ -226,7 +228,9 @@ web/src/storyboard.css
 web/src/storyboard.jsx
 web/src/style.css
 web/src/subtitle-editor.jsx
+web/src/task.js
 web/src/theme.css
+web/src/topic-forms.jsx
 web/src/topics.jsx
 web/src/ui.jsx
 web/src/versions.mjs

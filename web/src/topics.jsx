@@ -1,23 +1,6 @@
-import { latestScoreFor } from './versions.mjs'
-import { scope } from './scope'
-import { collectionIssue } from '../../modules/topics/dates.mjs'
-import { Overview } from './overview'
-import React, { useState } from 'react'
+import { byStatus, findId, forEpisode, latestScoreFor } from './versions.mjs'
 import {
-  ArrowUpRight,
-  Rss,
-  ExternalLink,
-  Check,
-  ChevronRight,
-  RotateCcw,
-  Pencil,
-  SkipForward,
-  ArrowRight,
-  Play,
-  Layers3,
-  ReceiptText,
-} from 'lucide-react'
-import {
+  Action,
   deferred,
   NewTopicButton,
   TabButton,
@@ -29,7 +12,6 @@ import {
   Empty,
   Jump,
   Modal,
-  Field,
   Brief,
   projectFor,
   CanvasLink,
@@ -41,157 +23,42 @@ import {
   reviewLabel,
   isFirstProject,
 } from './ui'
+import { collectionIssue } from '../../modules/topics/dates.mjs'
+import { Overview } from './overview'
+import React, { useState } from 'react'
+import {
+  ArrowUpRight,
+  Rss,
+  Check,
+  ChevronRight,
+  RotateCcw,
+  Pencil,
+  SkipForward,
+  ArrowRight,
+  Play,
+  Layers3,
+  ReceiptText,
+} from 'lucide-react'
 const Screening = deferred(() => import('./production'), 'Screening')
 const ScriptCheck = deferred(() => import('./production'), 'ScriptCheck')
 const TopicScorePanel = deferred(() => import('./production'), 'TopicScorePanel')
-const TemplatePicker = deferred(() => import('./distill'), 'TemplatePicker')
 const Research = deferred(() => import('./research'), 'Research')
 
-export function Editor({ topic: t = {}, close }) {
-  const { run, s, busy } = useApp()
-  const [draft, setDraft] = useState({ ...t, audience: t.audience ?? s.profile.audience })
-  const bind = (name) => ({
-    controlled: true,
-    value: draft[name] ?? '',
-    onChange: (e) => setDraft({ ...draft, [name]: e.target.value }),
-  })
-  function apply(values) {
-    if (
-      ['title', 'hook', 'source', 'evidence'].some((k) => draft[k]) &&
-      !window.confirm('替换标题、开场、受众、出处与证据栏，并关联所选知识卡？')
-    )
-      return
-    setDraft({ ...draft, ...values })
-  }
-  return (
-    <Modal title={t.id ? '编辑选题' : '新建选题'} close={close}>
-      <form
-        onSubmit={async (ev) => {
-          ev.preventDefault()
-          const createProject = ev.nativeEvent.submitter?.value === 'createProject'
-          const fields = Object.fromEntries(new FormData(ev.currentTarget))
-          const next = await run(
-            {
-              type: 'topic',
-              id: t.id,
-              ...fields,
-              createProject,
-              pendingScore: t.pendingScore,
-              research: t.research,
-              knowledge: draft.knowledge,
-            },
-            createProject ? '选题已保存，已创建制作项目' : '选题已保存',
-          )
-          if (next) {
-            close()
-            if (createProject) location.hash = 'projects/' + next.episodes[0].id
-          }
-        }}
-      >
-        {!t.id && !t.pendingScore && !t.research && <TemplatePicker apply={apply} />}
-        {s.assets.length > 0 && (
-          <Field
-            label="引用账号素材"
-            name="asset"
-            options={[['', '暂不引用'], ...s.assets.map((a) => [a.id, a.title])]}
-            value={t.asset}
-          />
-        )}
-        {t.reference && <input type="hidden" name="reference" value={t.reference} />}
-        <Field
-          name="title"
-          label="选题标题 *"
-          required
-          maxLength={90}
-          placeholder="这期帮观众做什么决定？"
-          {...bind('title')}
-        />
-        <div className="pair">
-          <Field
-            name="kind"
-            label="栏目"
-            options={
-              t.id && !s.options.kinds.includes(t.kind)
-                ? [t.kind, ...s.options.kinds]
-                : s.options.kinds
-            }
-            value={
-              t.kind ||
-              (s.account.preset === 'standard' && s.options.kinds.includes('经验分享')
-                ? '经验分享'
-                : s.options.kinds[0])
-            }
-          />
-          <Field
-            name="budget"
-            label={'预算上限（' + s.options.currency + '）'}
-            type="number"
-            required
-            min="0"
-            step="0.01"
-            value={t.budget ?? s.options.budget}
-          />
-        </div>
-        <details open={!!(t.id || t.source || t.evidence || t.hook || draft.knowledge)}>
-          <summary>补充开场、受众与来源</summary>
-          <Field
-            name="hook"
-            label="开场一句话"
-            {...bind('hook')}
-            placeholder="先说结果、反差或实际影响"
-            maxLength={240}
-          />
-          <div className="pair">
-            <Field name="audience" label="受影响的人" {...bind('audience')} />
-            <Field name="timing" label="时效与截止日期" value={t.timing} maxLength={80} />
-          </div>
-          <Field
-            name="source"
-            label="原始出处"
-            readOnly={Boolean(t.pendingScore)}
-            placeholder="官方链接、第三方实测或本地资料名称"
-            {...bind('source')}
-            maxLength={900}
-          />
-          <Field
-            name="evidence"
-            label="可以展示的证据"
-            multi
-            {...bind('evidence')}
-            placeholder="录屏、截图、图表或待核实的事实"
-            maxLength={1500}
-          />
-        </details>
-        <footer>
-          <button type="button" onClick={close}>
-            取消
-          </button>
-          <button type="submit" disabled={busy}>
-            保存选题
-          </button>
-          <button type="submit" className="primary" value="createProject" disabled={busy}>
-            保存并创建项目
-          </button>
-        </footer>
-      </form>
-    </Modal>
-  )
-}
+const forms = () => import('./topic-forms')
+export const Editor = deferred(forms, 'Editor')
+const Feed = deferred(forms, 'Feed')
 export function Topics({ home = false, id }) {
   const { s, run, edit, busy } = useApp()
   const [scan, showScan] = useState(false)
-  const [status, tab] = useState(s.topics.find((x) => x.id === id)?.status || '候选'),
+  const [status, tab] = useState(findId(s.topics, id)?.status || '候选'),
     [chosen, view] = useState(id || null)
-  const topics = s.topics.filter((t) => t.status === status)
-  const t = s.topics.find((t) => t.id === chosen)
+  const groups = byStatus(s.topics)
+  const topics = groups.get(status) || []
+  const t = findId(s.topics, chosen)
   async function act(type, id) {
     const next = await run(
       { type, id },
-      type === 'choose'
-        ? '已创建制作项目'
-        : type === 'skip'
-          ? '已跳过，可在选题池恢复'
-          : '已恢复到候选',
+      type === 'choose' ? '已创建制作项目' : type === 'skip' ? '已跳过，可在选题池恢复' : '已恢复到候选',
     )
     if (!next) return
     view(null)
@@ -210,7 +77,7 @@ export function Topics({ home = false, id }) {
         <div className="tabs">
           {['候选', '已选', '已跳过'].map((x) => (
             <TabButton key={x} onClick={() => tab(x)} active={status === x}>
-              {x} {s.topics.filter((t) => t.status === x).length}
+              {x} {groups.get(x)?.length || 0}
             </TabButton>
           ))}
           <button className="feedbtn" onClick={() => showScan(true)}>
@@ -241,13 +108,7 @@ export function Topics({ home = false, id }) {
                     {scored && (
                       <>
                         {' '}
-                        <Badge
-                          tone={
-                            scored.eligible && !collectionIssue(scored.collected)
-                              ? 'green'
-                              : 'amber'
-                          }
-                        >
+                        <Badge tone={scored.eligible && !collectionIssue(scored.collected) ? 'green' : 'amber'}>
                           {scored.grade} · {scored.total}
                           {collectionIssue(scored.collected) && ' · 时效待核'}
                         </Badge>
@@ -260,12 +121,12 @@ export function Topics({ home = false, id }) {
               </button>
               {status === '候选' ? (
                 <div className="choice">
-                  <button className="soft" onClick={() => view(item.id)}>
+                  <Action soft onClick={() => view(item.id)}>
                     选这条 <ChevronRight size={14} />
-                  </button>
-                  <button className="link" disabled={busy} onClick={() => act('skip', item.id)}>
+                  </Action>
+                  <Action link disabled={busy} onClick={() => act('skip', item.id)}>
                     跳过
-                  </button>
+                  </Action>
                 </div>
               ) : (
                 <button onClick={() => view(item.id)}>查看</button>
@@ -314,10 +175,9 @@ export function Topics({ home = false, id }) {
                   <SkipForward size={15} />
                   跳过
                 </button>
-                <button className="primary" disabled={busy} onClick={() => act('choose', t.id)}>
-                  <Check size={16} />
+                <Action primary disabled={busy} onClick={() => act('choose', t.id)} icon={Check}>
                   确认选题
-                </button>
+                </Action>
               </footer>
             </>
           ) : t.status === '已跳过' ? (
@@ -372,9 +232,7 @@ function Spotlight() {
         </a>
       ) : (
         <div className="panel">
-          <Empty
-            text={s.episodes.length ? '导出后，在这里检查成片并定稿。' : '确认选题后即可开始制作。'}
-          >
+          <Empty text={s.episodes.length ? '导出后，在这里检查成片并定稿。' : '确认选题后即可开始制作。'}>
             {s.episodes.length > 0 && <Jump to={'projects/' + s.episodes[0].id}>继续制作</Jump>}
           </Empty>
         </div>
@@ -395,7 +253,7 @@ export function Pipeline() {
         {s.episodes.slice(0, 3).map((e) => {
           const p = projectFor(s, e),
             current = latest.get(e.id),
-            fees = s.fees.filter((f) => f.episode === e.id),
+            fees = forEpisode(s.fees, e.id),
             cost = totals(fees)
           return (
             <div className="production" key={e.id}>
@@ -405,16 +263,10 @@ export function Pipeline() {
                 </span>
                 <span>
                   <strong>{e.title}</strong>
-                  <small>
-                    {p
-                      ? p.nodes.length + ' 个节点 · ' + p.exports.length + ' 个导出版本'
-                      : '本地制作'}
-                  </small>
+                  <small>{p ? p.nodes.length + ' 个节点 · ' + p.exports.length + ' 个导出版本' : '本地制作'}</small>
                 </span>
               </a>
-              <Badge tone={current?.result === '通过' ? 'green' : 'blue'}>
-                {deliveryStage(e, current)}
-              </Badge>
+              <Badge tone={current?.result === '通过' ? 'green' : 'blue'}>{deliveryStage(e, current)}</Badge>
               <span className="prodstat">
                 <ReceiptText size={16} />
                 {cost.held
@@ -474,83 +326,5 @@ function Dashboard() {
       </div>
       <Pipeline />
     </>
-  )
-}
-function Feed({ close }) {
-  const { s, edit } = useApp()
-  const [data, save] = useState(null),
-    [busy, loading] = useState(false),
-    [error, fail] = useState('')
-  async function scan() {
-    loading(true)
-    fail('')
-    try {
-      const r = await fetch(scope + '/api/feed', { headers: { 'X-Social-Media': 'read' } })
-      const result = await r.json()
-      if (!r.ok) throw Error(result.error)
-      save(result)
-    } catch (err) {
-      fail(err.message)
-    } finally {
-      loading(false)
-    }
-  }
-  return (
-    <Modal title="热点线索" close={close}>
-      <p className="info">
-        {s.options.feed
-          ? '读取近 48 小时的公开 RSS，缓存 5 分钟。只向 ' +
-            new URL(s.options.feed).hostname +
-            ' 请求订阅文件，不发送账号素材。'
-          : '已关闭订阅。可在账号设置的创作规则中填写 RSS 地址。'}
-      </p>
-      {error && <p className="warn">{error}</p>}
-      {!data ? (
-        <footer>
-          <button className="primary" onClick={scan} disabled={busy || !s.options.feed}>
-            <Rss size={15} />
-            {busy ? '正在读取…' : '读取公开订阅'}
-          </button>
-        </footer>
-      ) : (
-        <>
-          <p className="helper">
-            {new Date(data.at).toLocaleString('zh-CN')} 读取 · 共 {data.items.length} 条
-          </p>
-          {data.items.map((x) => {
-            const exists = s.topics.some((t) => t.source === x.link || x.title === t.title)
-            return (
-              <div className="assetrow" key={x.link}>
-                <div className="grow">
-                  <strong>{x.title}</strong>
-                  <small>
-                    {new Date(x.date).toLocaleString('zh-CN')}　
-                    <a className="textlink" target="_blank" rel="noreferrer" href={x.link}>
-                      查看线索 <ExternalLink size={13} />
-                    </a>
-                  </small>
-                </div>
-                <button
-                  className="soft"
-                  disabled={exists}
-                  onClick={() => {
-                    close()
-                    edit({
-                      title: x.title.slice(0, 90),
-                      source: x.link,
-                      timing: '线索日期 ' + new Date(x.date).toLocaleDateString('zh-CN'),
-                      evidence:
-                        new URL(s.options.feed).hostname + ' 聚合线索，待核对原始出处和使用条件。',
-                    })
-                  }}
-                >
-                  {exists ? '已收录' : '拟选题'}
-                </button>
-              </div>
-            )
-          })}
-        </>
-      )}
-    </Modal>
   )
 }

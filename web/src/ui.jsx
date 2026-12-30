@@ -1,6 +1,7 @@
-import { latestExports } from './versions.mjs'
+import { localDate } from '../../modules/topics/dates.mjs'
+import { coversFor, findId, sourceVideos, forEpisode, latestExports } from './versions.mjs'
 export { projectFor, versions, latestExports } from './versions.mjs'
-import React, { createContext, useContext, useEffect, useRef } from 'react'
+import React, { createContext, useState, useContext, useEffect, useRef } from 'react'
 import {
   Plus,
   X,
@@ -19,45 +20,29 @@ export { reviewLabel }
 export const AppContext = createContext(null)
 export const useApp = () => useContext(AppContext)
 import { defaultKinds as kinds, currencies } from '../../modules/topics/preferences.mjs'
-export const money = (n, currency = 'CNY') =>
-  n == null ? '待对账' : currencies[currency] + Number(n).toFixed(2)
+export const money = (n, currency = 'CNY') => (n == null ? '待对账' : currencies[currency] + Number(n).toFixed(2))
 export const clock = (t) =>
-  [Math.floor((t || 0) / 60), Math.floor((t || 0) % 60)]
-    .map((x) => String(x).padStart(2, '0'))
-    .join(':')
+  [Math.floor((t || 0) / 60), Math.floor((t || 0) % 60)].map((x) => String(x).padStart(2, '0')).join(':')
 export const stamp = (t) => clock(t) + '.' + Math.floor((t % 1) * 10)
-export const day = (t) =>
-  t ? new Date(t).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) : '—'
+export const day = (t) => (t ? new Date(t).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) : '—')
 export const pathFor = (p, port) =>
-  'http://127.0.0.1:' +
-  port +
-  '/projects/' +
-  encodeURIComponent(p.id) +
-  '/canvas/' +
-  encodeURIComponent(p.canvas)
+  'http://127.0.0.1:' + port + '/projects/' + encodeURIComponent(p.id) + '/canvas/' + encodeURIComponent(p.canvas)
 export function totals(fees) {
-  const sum = (statuses) =>
-    fees
-      .filter((f) => statuses.includes(f.status))
-      .reduce((a, f) => a + Math.round(100 * (f.actual ?? f.estimate)), 0) / 100
-  return {
-    spent: sum(['已结算']),
-    held: sum(['在途', '待对账']),
-    planned: sum(['预估']),
-    total: sum(['预估', '在途', '已结算', '待对账']),
+  let spent = 0,
+    held = 0,
+    planned = 0
+  for (const fee of fees) {
+    const cents = Math.round(100 * (fee.actual ?? fee.estimate))
+    if (fee.status === '已结算') spent += cents
+    else if (fee.status === '在途' || fee.status === '待对账') held += cents
+    else if (fee.status === '预估') planned += cents
   }
+  return { spent: spent / 100, held: held / 100, planned: planned / 100, total: (spent + held + planned) / 100 }
 }
 export function versionLabel(v) {
   if (!v.returned) return v.title
   const name = v.kind === 'concat' ? 'Concat' : 'OpenTV'
-  return (
-    name +
-    ' · 回传 V' +
-    v.number +
-    (v.revision ? ' · 分镜第 ' + v.revision + ' 版' : '') +
-    ' · ' +
-    v.title
-  )
+  return name + ' · 回传 V' + v.number + (v.revision ? ' · 分镜第 ' + v.revision + ' 版' : '') + ' · ' + v.title
 }
 export function nextReview(list) {
   return [...latestExports(list).values()].find((x) => x.result !== '通过') || list[0]
@@ -68,15 +53,8 @@ export function deliveryStage(episode, latest) {
 }
 export function topicVideo(s, episode) {
   if (!episode) return
-  const id = s.topics.find((t) => t.id === episode.topic)?.asset
-  if (id)
-    return s.assets.find(
-      (a) =>
-        a.id === id &&
-        a.type === 'video' &&
-        a.url &&
-        (!a.format || a.format.toLowerCase() === 'mp4'),
-    )
+  const id = findId(s.topics, episode.topic)?.asset
+  if (id) return findId(sourceVideos(s.assets), id)
 }
 export function isFirstProject(s) {
   return !s.topics.length && !s.episodes.length && !s.projects.length && !s.captionVersions.length
@@ -93,15 +71,19 @@ export function deferred(load, name) {
           loaded = module[name]
           setView(() => loaded)
         },
-        () =>
-          setView(() => () => (
-            <p role="alert">组件未能加载。请保留未保存的内容，检查工作台后刷新页面。</p>
-          )),
+        () => setView(() => () => <p role="alert">组件未能加载。请保留未保存的内容，检查工作台后刷新页面。</p>),
       )
     }, [View])
     return View ? <View {...props} /> : <p role="status">正在载入…</p>
   }
 }
+export function formValues(event, dates = []) {
+  event.preventDefault()
+  const values = Object.fromEntries(new FormData(event.currentTarget))
+  for (const key of dates) if (values[key]) values[key] = new Date(values[key]).toISOString()
+  return values
+}
+
 export function IconTile({ kind }) {
   const i = kinds.indexOf(kind),
     Icon = [Flame, Boxes, BookOpen][i] || Film
@@ -135,45 +117,51 @@ export function CanvasLink({ p }) {
   const { s } = useApp()
   if (!p) return null
   return s.online ? (
-    <a className="btn" href={pathFor(p, s.options.port)} target="_blank" rel="noreferrer">
+    <External className="btn" href={pathFor(p, s.options.port)}>
       OpenTV 画布 <ArrowUpRight size={15} />
-    </a>
+    </External>
   ) : (
     <small>OpenTV 未启动 · 端口 {s.options.port}</small>
   )
 }
-export function IconButton({ label, className = '', children, ...props }) {
+export function Action({ primary, soft, link, icon: Icon, children, ...props }) {
+  const variant = primary ? 'primary' : soft ? 'soft' : link ? 'link' : undefined
   return (
-    <button
-      type="button"
-      className={('icon ' + className).trim()}
-      aria-label={label}
-      title={label}
-      {...props}
-    >
+    <button type="button" className={variant} {...props}>
+      {Icon && <Icon />}
       {children}
     </button>
   )
 }
-export function TabButton({ active, onClick, children }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      className={active ? 'active' : ''}
-      onClick={onClick}
-    >
+
+export function External(props) {
+  return <a className="textlink" target="_blank" rel="noopener noreferrer" {...props} />
+}
+
+export function Alert({ children }) {
+  return children ? (
+    <p role="alert" className="warn">
       {children}
-    </button>
+    </p>
+  ) : null
+}
+
+export function IconButton({ label, className = '', children, ...props }) {
+  return (
+    <Action className={('icon ' + className).trim()} aria-label={label} title={label} {...props}>
+      {children}
+    </Action>
   )
+}
+export function TabButton({ active, ...props }) {
+  return <Action aria-pressed={active} className={active ? 'active' : ''} {...props} />
 }
 export function NewTopicButton({ primary = true }) {
   const { edit } = useApp()
   return (
-    <button type="button" className={primary ? 'primary' : undefined} onClick={() => edit({})}>
-      <Plus size={16} />
+    <Action primary={primary} icon={Plus} onClick={() => edit({})}>
       新建选题
-    </button>
+    </Action>
   )
 }
 export function Modal({ title, close, children, wide }) {
@@ -199,40 +187,39 @@ export function Modal({ title, close, children, wide }) {
       <div className="sheet">
         <header className="section">
           <h2>{title}</h2>
-          <IconButton label="关闭" onClick={close}>
-            <X />
-          </IconButton>
+          <IconButton label="关闭" onClick={close} icon={X} />
         </header>
         {children}
       </div>
     </dialog>
   )
 }
-export function Field({
-  label,
-  name,
-  value,
-  options,
-  multi = false,
-  controlled = false,
-  ...props
-}) {
+// Accept simple labels, [value, label, optional key] pairs, or records with an id and title.
+export function Select({ options, empty, onValue, onChange, ...props }) {
+  return (
+    <select {...props} onChange={onValue ? (e) => onValue(e.target.value) : onChange}>
+      {empty != null && <option value="">{empty}</option>}
+      {options.map((item) => {
+        if (typeof item === 'string') return <option key={item}>{item}</option>
+        const [value, label, key = value] = Array.isArray(item) ? item : [item.id, item.title]
+        return (
+          <option key={key} value={value}>
+            {label}
+          </option>
+        )
+      })}
+    </select>
+  )
+}
+
+export function Field({ label, name, value, options, multi = false, onValue, controlled = !!onValue, ...props }) {
   const opts = { name, [controlled ? 'value' : 'defaultValue']: value ?? '', ...props }
+  if (onValue) opts.onChange = (e) => onValue(e.target.value)
   return (
     <label className="field">
       <span>{label}</span>
       {options ? (
-        <select {...opts}>
-          {options.map((x) =>
-            typeof x === 'string' ? (
-              <option key={x}>{x}</option>
-            ) : (
-              <option key={x[0]} value={x[0]}>
-                {x[1]}
-              </option>
-            ),
-          )}
-        </select>
+        <Select {...opts} options={options} />
       ) : multi ? (
         <textarea rows={3} {...opts} />
       ) : (
@@ -241,9 +228,36 @@ export function Field({
     </label>
   )
 }
+export function DateField({ value, min, precise = false, ...props }) {
+  return (
+    <Field
+      {...props}
+      type="datetime-local"
+      step={precise ? '0.001' : '1'}
+      min={min == null ? undefined : localDate(min, precise)}
+      value={localDate(value, precise)}
+    />
+  )
+}
+
+export function useCover(version, initial, upload = false) {
+  const { s } = useApp()
+  const images = coversFor(s.assets)
+  const [cover, choose] = useState(initial ?? (version ? 'version' : ''))
+  const url = cover === 'version' ? version : findId(images, cover)?.url
+  const options = [['', upload ? '不上传封面' : '另行准备']]
+  if (version) options.push(['version', upload ? '使用此版封面' : '本版封面'])
+  for (const image of images) options.push(image)
+  if (!upload && cover && !url) options.push([cover, '原封面已失效，请重选'])
+  return {
+    picker: <Field name="cover" label="封面" value={cover} onValue={choose} options={options} />,
+    preview: url && <img className="douyin-cover" src={url} alt={upload ? '待上传封面' : '封面预览'} />,
+  }
+}
+
 export function CostLine({ e }) {
   const { s } = useApp()
-  const { spent, held, planned, total } = totals(s.fees.filter((f) => f.episode === e.id))
+  const { spent, held, planned, total } = totals(forEpisode(s.fees, e.id))
   return (
     <div className="costline">
       <span>
@@ -260,10 +274,8 @@ export function CostLine({ e }) {
       {e.budget != null && (
         <span>
           扣除预留后{' '}
-          <b className={total > e.budget ? 'danger' : ''}>
-            {money(e.budget - total, s.options.currency)}
-          </b>{' '}
-          / {money(e.budget, s.options.currency)}
+          <b className={total > e.budget ? 'danger' : ''}>{money(e.budget - total, s.options.currency)}</b> /{' '}
+          {money(e.budget, s.options.currency)}
         </span>
       )}
     </div>
@@ -271,16 +283,16 @@ export function CostLine({ e }) {
 }
 export function Source({ value }) {
   return /^https?:\/\/[^\s]+$/i.test(value) ? (
-    <a href={value} rel="noreferrer" target="_blank" className="textlink">
+    <External href={value}>
       {value} <SquareArrowOutUpRight size={13} />
-    </a>
+    </External>
   ) : (
     value || '待核实'
   )
 }
 export function Brief({ t }) {
   const { s } = useApp()
-  const asset = s.assets.find((a) => a.id === t.asset)
+  const asset = findId(s.assets, t.asset)
   return (
     <dl className="brief">
       <dt>栏目</dt>
@@ -321,9 +333,8 @@ export function Brief({ t }) {
 export function Submit({ children = '保存' }) {
   const { busy } = useApp()
   return (
-    <button type="submit" disabled={busy} className="primary">
-      <Check size={16} />
+    <Action primary type="submit" disabled={busy} icon={Check}>
       {children}
-    </button>
+    </Action>
   )
 }

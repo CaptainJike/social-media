@@ -2,7 +2,7 @@ import { RuntimeTools } from './runtime'
 import React, { useState } from 'react'
 import { Layers, Workflow, Terminal, Unplug, CheckCircle2 } from 'lucide-react'
 import { api } from './scope'
-import { useApp, Field } from './ui'
+import { Action, useApp, Field } from './ui'
 import { ratios, languages, currencies } from '../../modules/topics/preferences.mjs'
 
 function useSave() {
@@ -52,8 +52,7 @@ function Integration({ kind, name, Icon, description }) {
     canvas = kind === 'opentv'
   const [draft, setDraft] = useState(null)
   const submit = async (op) => {
-    if (await save('connections', { kind, op, path: draft.path.trim(), previous: draft.previous }))
-      setDraft(null)
+    if (await save('connections', { kind, op, path: draft.path.trim(), previous: draft.previous })) setDraft(null)
   }
   const start = (entry, remove = false) => {
     clear()
@@ -86,19 +85,19 @@ function Integration({ kind, name, Icon, description }) {
               {x.path}
             </small>
           </div>
-          <button type="button" disabled={busy} className="link" onClick={() => start(x)}>
+          <Action link disabled={busy} onClick={() => start(x)}>
             更换
-          </button>
-          <button type="button" disabled={busy} className="link" onClick={() => start(x, true)}>
+          </Action>
+          <Action link disabled={busy} onClick={() => start(x, true)}>
             解除
-          </button>
+          </Action>
         </div>
       ))}
       {!draft ? (
         (!canvas || !links.length) && (
-          <button className="soft" type="button" onClick={() => start()}>
+          <Action soft onClick={() => start()}>
             关联 {name}
-          </button>
+          </Action>
         )
       ) : (
         <form
@@ -119,9 +118,7 @@ function Integration({ kind, name, Icon, description }) {
               <input
                 required
                 autoFocus
-                placeholder={
-                  canvas ? '粘贴含工程子目录的文件夹路径' : '粘贴 project.concat 文件路径'
-                }
+                placeholder={canvas ? '粘贴含工程子目录的文件夹路径' : '粘贴 project.concat 文件路径'}
                 value={draft.path}
                 onChange={(e) => {
                   clear()
@@ -131,8 +128,7 @@ function Integration({ kind, name, Icon, description }) {
             </label>
           )}
           <div className="actions">
-            <button
-              type="button"
+            <Action
               disabled={busy}
               onClick={() => {
                 setDraft(null)
@@ -140,16 +136,11 @@ function Integration({ kind, name, Icon, description }) {
               }}
             >
               取消
-            </button>
+            </Action>
             {!draft.remove && (
-              <button
-                className="soft"
-                type="button"
-                disabled={busy || !draft.path.trim()}
-                onClick={() => submit('check')}
-              >
+              <Action soft disabled={busy || !draft.path.trim()} onClick={() => submit('check')}>
                 检查路径
-              </button>
+              </Action>
             )}
             <button className="primary" disabled={busy}>
               {draft.remove ? '确认解除' : draft.previous ? '确认更换' : '确认关联'}
@@ -166,9 +157,7 @@ export function Integrations() {
     { save, busy, message } = useSave()
   return (
     <div className="integration-list">
-      <p className="helper">
-        每项都可跳过。用本机 MP4 就能完成字幕、导出和审片。外部文件只读，按账号分开存放。
-      </p>
+      <p className="helper">每项都可跳过。用本机 MP4 就能完成字幕、导出和审片。外部文件只读，按账号分开存放。</p>
       <Integration
         name="OpenTV"
         kind="opentv"
@@ -185,22 +174,12 @@ export function Integrations() {
         <header>
           <Terminal size={18} />
           <strong>Codex</strong>
-          <span className={s.options.codex ? 'enabled' : ''}>
-            {s.options.codex ? '已启用' : '未启用'}
-          </span>
+          <span className={s.options.codex ? 'enabled' : ''}>{s.options.codex ? '已启用' : '未启用'}</span>
         </header>
-        <p>
-          启用本机接续队列和「复制接续说明」。由你粘贴至本机 Codex
-          会话，不会自动发送内容或产生费用。
-        </p>
-        <button
-          type="button"
-          className="soft"
-          disabled={busy}
-          onClick={() => save('settings', { options: { codex: !s.options.codex } })}
-        >
+        <p>启用本机接续队列和「复制接续说明」。由你粘贴至本机 Codex 会话，不会自动发送内容或产生费用。</p>
+        <Action soft disabled={busy} onClick={() => save('settings', { options: { codex: !s.options.codex } })}>
           {s.options.codex ? '停用 Codex' : '启用 Codex'}
-        </button>
+        </Action>
       </section>
       <details className="integration">
         <summary>本地工具与模型</summary>
@@ -273,21 +252,8 @@ export function Preferences() {
       <Field label="栏目（逗号分隔）" name="kinds" multi value={o.kinds.join('，')} required />
       <Field label="热点 RSS（公开 HTTPS 地址，留空关闭）" name="feed" value={o.feed} type="url" />
       <div className="pair">
-        <Field
-          label="单期默认预算"
-          type="number"
-          step=".01"
-          name="budget"
-          required
-          min={0}
-          value={o.budget}
-        />
-        <Field
-          label="记账币种"
-          name="currency"
-          options={Object.keys(currencies)}
-          value={o.currency}
-        />
+        <Field label="单期默认预算" type="number" step=".01" name="budget" required min={0} value={o.budget} />
+        <Field label="记账币种" name="currency" options={Object.keys(currencies)} value={o.currency} />
       </div>
       <Field
         label="观察窗口（小时，逗号分隔）"

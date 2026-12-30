@@ -1,9 +1,10 @@
+import { check, fail } from '../modules/input.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, realpathSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { readBoard, getEpisode, readOutputs, sources, check } from '../storage/storyboards.mjs'
+import { readBoard, getEpisode, readOutputs, sources } from '../storage/storyboards.mjs'
 import { importDraft } from '../storage/import-draft.mjs'
 import { transaction } from '../storage/database.mjs'
 import { timeline, assemble, makeDraft } from '../modules/editor/timeline.mjs'
@@ -108,13 +109,11 @@ export async function buildEdit(db, lib, dir, action, settings, signal) {
   } catch (error) {
     rmSync(home, { recursive: true, force: true })
     if (error.status) throw error
-    throw Object.assign(
-      Error(
-        local
-          ? '剪辑失败，请检查素材、磁盘空间和 FFmpeg 后重试'
-          : '外部工程生成失败，请检查程序版本与素材格式',
-      ),
-      { status: 422 },
+    fail(
+      local
+        ? '剪辑失败，请检查素材、磁盘空间和 FFmpeg 后重试'
+        : '外部工程生成失败，请检查程序版本与素材格式',
+      422,
     )
   }
 }

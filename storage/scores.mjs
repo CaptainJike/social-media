@@ -1,9 +1,6 @@
+import { fail } from '../modules/input.mjs'
 import { randomUUID } from 'node:crypto'
 import { evaluateCandidate, topicDimensions } from '../modules/topics/preflight.mjs'
-
-function bad(message) {
-  return Object.assign(Error(message), { status: 400 })
-}
 
 function decode(row) {
   return {
@@ -32,7 +29,7 @@ export function readResearch(db, ref) {
     db
       .prepare('SELECT * FROM research_items WHERE asset=? AND position=?')
       .get(ref.asset, ref.position)
-  if (!row) throw bad('历史记录不存在或不属于当前账号')
+  if (!row) fail('历史记录不存在或不属于当前账号')
   return row
 }
 
@@ -43,13 +40,13 @@ export function latestTopicScore(db, topic) {
 }
 
 export function saveTopicScore(db, input, created = new Date().toISOString()) {
-  if (!input || typeof input !== 'object') throw bad('评分参数无效')
+  if (!input || typeof input !== 'object') fail('评分参数无效')
   const topicId = typeof input.topic === 'string' ? input.topic.trim() : ''
-  if (!topicId) throw bad('请选择要评分的选题')
+  if (!topicId) fail('请选择要评分的选题')
   const topic = db
     .prepare('SELECT id, source, researchAsset, researchPosition FROM topics WHERE id=?')
     .get(topicId)
-  if (!topic) throw bad('选题不存在或不属于当前账号')
+  if (!topic) fail('选题不存在或不属于当前账号')
 
   const linked = topic.researchAsset
     ? readResearch(db, { asset: topic.researchAsset, position: topic.researchPosition })
@@ -59,10 +56,9 @@ export function saveTopicScore(db, input, created = new Date().toISOString()) {
   const dims = {}
   for (const d of topicDimensions) {
     const raw = input[d.key]
-    if (raw == null || raw === '') throw bad('请填写完整的 8 项 V2 评分：' + d.label)
+    if (raw == null || raw === '') fail('请填写完整的 8 项 V2 评分：' + d.label)
     const num = Number(raw)
-    if (!Number.isFinite(num) || num < 0 || num > 100)
-      throw bad(d.label + ' 分值须在 0 到 100 之间')
+    if (!Number.isFinite(num) || num < 0 || num > 100) fail(d.label + ' 分值须在 0 到 100 之间')
     dims[d.key] = Math.round(num * 10) / 10
   }
 
@@ -73,7 +69,7 @@ export function saveTopicScore(db, input, created = new Date().toISOString()) {
       ? null
       : String(input.evidence_grade)
   if (evidenceGrade !== null && !['A', 'B', 'C'].includes(evidenceGrade))
-    throw bad('证据等级应为 A、B 或 C')
+    fail('证据等级应为 A、B 或 C')
 
   let needsQuota = null
   if (input.needs_quota === true || input.needs_quota === 1 || input.needs_quota === '1')
@@ -85,24 +81,23 @@ export function saveTopicScore(db, input, created = new Date().toISOString()) {
     input.needs_quota !== null &&
     input.needs_quota !== ''
   )
-    throw bad('额度选项无效')
+    fail('额度选项无效')
 
   const sourceUrl =
     input.source_url ?? seed?.source_url ?? previous?.source_url ?? topic.source ?? ''
-  if (typeof sourceUrl !== 'string' || sourceUrl.length > 900) throw bad('来源无效')
+  if (typeof sourceUrl !== 'string' || sourceUrl.length > 900) fail('来源无效')
   const collected =
     input.collected === undefined
       ? (seed?.collected ?? previous?.collected ?? null)
       : input.collected || null
   if (collected !== null && (typeof collected !== 'string' || collected.length > 10))
-    throw bad('采集日期无效')
+    fail('采集日期无效')
   // A partial re-evaluation cannot silently remove an outstanding requirement.
   const format =
     previous?.format === 'A' || seed?.format === 'A'
       ? 'A'
       : input.format || seed?.format || previous?.format || null
-  if (format != null && (typeof format !== 'string' || format.length > 80))
-    throw bad('素材形式无效')
+  if (format != null && (typeof format !== 'string' || format.length > 80)) fail('素材形式无效')
   if (previous?.needs_quota === 1 || seed?.needs_quota === 1) needsQuota = 1
   const banned = Boolean(previous?.banned || input.banned === true)
   const materialReady = input.material_ready === true
@@ -123,7 +118,7 @@ export function saveTopicScore(db, input, created = new Date().toISOString()) {
     banned,
   })
 
-  if (result.score == null || !result.grade) throw bad('评分计算失败，请检查各维度分值')
+  if (result.score == null || !result.grade) fail('评分计算失败，请检查各维度分值')
 
   const id = randomUUID()
   db.prepare(

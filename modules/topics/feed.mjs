@@ -1,3 +1,4 @@
+import { fail } from '../input.mjs'
 import { SaxesParser } from 'saxes'
 
 import { get } from 'node:https'
@@ -101,8 +102,7 @@ function readFeed(url) {
 }
 const cache = new Map()
 export async function feed(url = feedUrl, id = 'default') {
-  if (!url || !validFeed(url))
-    throw Object.assign(Error('请在创作规则设置公开订阅地址'), { status: 400 })
+  if (!url || !validFeed(url)) fail('请在创作规则设置公开订阅地址')
   const prior = cache.get(id)
   if (prior?.url === url && Date.now() - prior.result.at < 300000) return prior.result
   try {
@@ -120,8 +120,6 @@ export async function feed(url = feedUrl, id = 'default') {
     cache.set(id, { url, result })
     return result
   } catch {
-    throw Object.assign(Error('公开订阅读取失败。请检查地址和网络，或手动填写出处。'), {
-      status: 502,
-    })
+    fail('公开订阅读取失败。请检查地址和网络，或手动填写出处。', 502)
   }
 }

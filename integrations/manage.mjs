@@ -1,3 +1,4 @@
+import { check } from '../modules/input.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path'
 import { realpathSync, statSync, readdirSync, existsSync, readFileSync } from 'node:fs'
@@ -5,9 +6,6 @@ import { transaction } from '../storage/database.mjs'
 import { readConcat } from './concat/index.mjs'
 import { defaults, validateSettings } from '../modules/topics/preferences.mjs'
 
-function requireValue(ok, message, status = 400) {
-  if (!ok) throw Object.assign(Error(message), { status })
-}
 export function preferences(db, account) {
   const { settings, revision } = db.prepare('SELECT * FROM preferences').get()
   return { options: { ...defaults(account.preset), ...JSON.parse(settings) }, revision }
@@ -15,21 +13,21 @@ export function preferences(db, account) {
 export function savePreferences(db, account, action) {
   return transaction(db, () => {
     const prev = preferences(db, account)
-    requireValue(action.revision === prev.revision, '设置已变动，请刷新后重试', 409)
-    requireValue(
+    check(action.revision === prev.revision, '设置已变动，请刷新后重试', 409)
+    check(
       action.options && typeof action.options === 'object' && !Array.isArray(action.options),
       '请核对设置',
     )
     const next = validateSettings({ ...prev.options, ...action.options })
     if (next.plateAsset)
-      requireValue(
+      check(
         db
           .prepare("SELECT 1 FROM assets WHERE id=? AND type='image' AND lower(path) LIKE '%.png'")
           .get(next.plateAsset),
         '请从本账号素材库选择 PNG 母图',
       )
     if (next.currency !== prev.options.currency)
-      requireValue(
+      check(
         !db
           .prepare(
             'SELECT 1 FROM fees UNION ALL SELECT 1 FROM topics UNION ALL SELECT 1 FROM episodes LIMIT 1',
@@ -100,25 +98,25 @@ export function updateConnection(
   { kind, path: input, previous, revision, op },
   cli = false,
 ) {
-  requireValue(
+  check(
     ['opentv', 'concat'].includes(kind) && ['check', 'add', 'replace', 'remove'].includes(op),
     '请选择有效的关联操作',
   )
   return reg.exclusive(() =>
     transaction(db, () => {
       const version = preferences(db, account).revision
-      requireValue(cli || revision === version, '设置已变动，请刷新后重试', 409)
+      check(cli || revision === version, '设置已变动，请刷新后重试', 409)
       const links = db.prepare('SELECT path FROM connections WHERE kind=?').all(kind)
       const modifying = op === 'remove' || op === 'replace'
       if (modifying)
-        requireValue(
+        check(
           links.some((r) => r.path === previous),
           '原关联不存在，请刷新',
           409,
         )
       let path
       if (op !== 'remove') {
-        requireValue(
+        check(
           typeof input === 'string' &&
             input.trim() &&
             input.length < 4096 &&
@@ -130,10 +128,10 @@ export function updateConnection(
           if (kind === 'concat' && statSync(path).isDirectory())
             path = realpathSync(join(path, 'project.concat'))
         } catch {
-          requireValue(false, '未找到路径或没有读取权限')
+          check(false, '未找到路径或没有读取权限')
         }
         const folder = scope(kind, path)
-        requireValue(
+        check(
           folder !== dirname(folder) && !overlaps(folder, reg.base),
           '外部工程须与工作台的私有数据分开存放',
         )
@@ -142,7 +140,7 @@ export function updateConnection(
           const other = new DatabaseSync(join(reg.root(a.id), 'studio.sqlite'), { readOnly: true })
           try {
             const rows = other.prepare('SELECT kind,path FROM connections').all()
-            requireValue(
+            check(
               !rows.some((x) => overlaps(scope(x.kind, x.path), folder)),
               '该位置已归属其他账号，请先分开存放外部工程',
             )
@@ -156,19 +154,16 @@ export function updateConnection(
         } catch {
           ok = false
         }
-        requireValue(
+        check(
           ok,
           kind === 'opentv'
             ? '请选择包含 OpenTV 工程子目录和画布的父目录'
             : '请选择有效的 project.concat 及同目录的 concat.json',
         )
         if (op === 'check') return { valid: true, path }
-        requireValue(
-          !links.some((x) => x.path === path && x.path !== previous) || cli,
-          '该工程已关联',
-        )
+        check(!links.some((x) => x.path === path && x.path !== previous) || cli, '该工程已关联')
         if (kind === 'opentv' && op === 'add')
-          requireValue(!links.some((x) => x.path !== path), '此账号已有 OpenTV 关联，请使用更换')
+          check(!links.some((x) => x.path !== path), '此账号已有 OpenTV 关联，请使用更换')
       }
       if (modifying)
         db.prepare('DELETE FROM connections WHERE kind=? AND path=?').run(kind, previous)

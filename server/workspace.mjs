@@ -1,3 +1,5 @@
+import { firstBy, groupEpisodes } from '../modules/topics/records.mjs'
+import { check, readJSON } from '../modules/input.mjs'
 import { douyin } from './douyin.mjs'
 import { monitor } from './returns.mjs'
 import { setDestination } from '../storage/returns.mjs'
@@ -130,6 +132,17 @@ export function localRequest(req) {
   )
 }
 
+async function withSignal(res, task) {
+  const ctrl = new AbortController()
+  const cancel = () => ctrl.abort()
+  res.once('close', cancel)
+  try {
+    return await task(ctrl.signal)
+  } finally {
+    res.off('close', cancel)
+  }
+}
+
 export function server(
   root,
   dir,
@@ -142,18 +155,117 @@ export function server(
   analysisTransport,
 ) {
   const db = store(dir)
-  const ai = distillation(db.db, dir, analysisTransport)
-  const returns = account.id ? monitor(db.db, dir) : null
+  const sql = db.db
+  const ai = distillation(sql, dir, analysisTransport)
+  const returns = account.id ? monitor(sql, dir) : null
   let rendering = false,
     lib
-  const refresh = () => (lib = loadLibrary(root, dir, db.db, account))
+  const refresh = () => (lib = loadLibrary(root, dir, sql, account))
   const current = () => lib ?? refresh()
-  const profile = () => db.db.prepare('SELECT platform,audience,style,revision FROM profile').get()
-  const settings = () => preferences(db.db, account)
+  const profile = () => sql.prepare('SELECT platform,audience,style,revision FROM profile').get()
+  const settings = () => preferences(sql, account)
   const processor = captions(dir, account.preset)
-  const publisher = account.id && douyin(db.db, dir, refresh, douyinWorker)
+  const publisher = account.id && douyin(sql, dir, refresh, douyinWorker)
   const parser = mediaParser(dir, mediaWorker)
-  const references = breakdowns(db.db, mediaWorker, recognize, () => settings().options)
+  const references = breakdowns(sql, mediaWorker, recognize, () => settings().options)
+  const scope = account.id ? '/w/' + account.id : ''
+
+  function run(action) {
+    const needsMedia =
+      (action.type === 'topic' && (action.asset || action.knowledge != null)) ||
+      ['bind', 'attach', 'note', 'review', 'publication'].includes(action.type)
+    const state = db.run(action, needsMedia ? refresh() : undefined, settings().options)
+    const binding = action.type === 'bind' || action.type === 'unbind'
+    if (binding || action.type === 'attach') state.captionVersions = refresh().captionVersions
+    if (binding) {
+      state.projects = lib.projects
+      state.returns = returns?.state()
+    }
+    return state
+  }
+
+  function updateProfile({ platform, audience, style, revision }) {
+    check(
+      [platform, audience, style].every((x) => typeof x === 'string' && x.length <= 500) &&
+        Number.isSafeInteger(revision),
+      '请核对账号资料',
+    )
+    const result = sql
+      .prepare(
+        'UPDATE profile SET platform=?,audience=?,style=?,revision=revision+1 WHERE revision=?',
+      )
+      .run(platform.trim(), audience.trim(), style.trim(), revision)
+    check(result.changes, '账号设置已更新，请刷新', 409)
+    return profile()
+  }
+
+  async function media(kind, action, json, res) {
+    check(!rendering, '本机已有合成任务，请稍后再试', 409)
+    const library = refresh()
+    rendering = true
+    try {
+      if (kind === 'assemble') {
+        const result = await withSignal(res, (signal) =>
+          buildEdit(sql, library, dir, action, settings().options, signal),
+        )
+        refresh()
+        return json(result)
+      }
+      if (kind === 'inspect') {
+        try {
+          return json(await withSignal(res, (signal) => analyze(library, action, signal)))
+        } catch (error) {
+          if (res.destroyed) return
+          if (error.status) throw error
+          return json({ error: '读取画面失败，请检查文件是否完整以及 FFmpeg 是否可用。' }, 422)
+        }
+      }
+      if (kind === 'render')
+        return json({ id: await render(library, dir, action, db.read().episodes) })
+      return await assetVideo(library, res, action, false, kind === 'splice')
+    } finally {
+      rendering = false
+    }
+  }
+
+  // One dispatch table per account. Only these endpoints accept a JSON POST.
+  const posts = {
+    action: (a, json) => json(run(a)),
+    profile: (a, json) => json(updateProfile(a)),
+    settings: (a, json) => json(savePreferences(sql, account, a)),
+    session: (a, json) => json(recordSession(sql, a, registry, account)),
+    agenda: (a, json) => json(agenda(registry, a.ids)),
+    'topic-scores': (a, json) => json(saveTopicScore(sql, a), 201),
+    'concat-route': (a, json) => json(returns ? setDestination(sql, a) : run(a)),
+    'reveal-edit': async (a, json) => json(await revealEdit(sql, dir, a)),
+    install: async (a, json) => json(await install(a.part)),
+    board: (a, json) => json(saveBoard(sql, refresh(), a)),
+    douyin(a, json) {
+      check(publisher, '请从账号工作台进入', 403)
+      return json(publisher.handle(a))
+    },
+    connections(a, json) {
+      check(registry, '请从账号入口管理集成')
+      check(!rendering, '请等待当前合成完成', 409)
+      const result = updateConnection(registry, account, sql, a)
+      refresh()
+      return json(result)
+    },
+    async knowledge(a, json, res) {
+      if (a.type === 'configure') return json(ai.configure(a))
+      if (a.type === 'distill') return json(await withSignal(res, (signal) => ai.run(a, signal)))
+      return json(saveKnowledge(sql, refresh(), a))
+    },
+    'media-parser/parse': async (a, json) => json(await parser.parse(a)),
+    async 'media-parser/import'(a, json) {
+      const result = await parser.save(a)
+      refresh()
+      return json(result, result.duplicate ? 200 : 201)
+    },
+  }
+  for (const kind of ['assemble', 'inspect', 'overlay', 'render', 'splice'])
+    posts[kind] = media.bind(null, kind)
+
   const app = http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Cache-Control', 'no-store')
@@ -162,7 +274,6 @@ export function server(
       'Content-Security-Policy',
       "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
     )
-    const scope = account.id ? '/w/' + account.id : ''
     const json = (value, status = 200) =>
       res
         .writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
@@ -179,17 +290,17 @@ export function server(
     try {
       if (!localRequest(req)) return json({ error: '仅允许本机同源访问' }, 403)
       const path = req.url.split('?')[0]
-      if (path === '/api/knowledge/templates' && req.method === 'GET') return json(templates(db.db))
+      if (path === '/api/knowledge/templates' && req.method === 'GET') return json(templates(sql))
       if (path === '/api/knowledge' && req.method === 'GET') {
         refresh()
         return json({
-          ...graph(db.db, lib, db.read(), settings().options.currency),
+          ...graph(sql, lib, db.read(), settings().options.currency),
           ai: ai.config(),
         })
       }
       const marks = path.match(/^\/api\/assets\/([\w-]+)\/markers$/)
       if (marks && req.method === 'GET') {
-        const rows = db.db
+        const rows = sql
           .prepare(
             'SELECT kind,start,end,label FROM production_markers WHERE asset=? ORDER BY start,kind',
           )
@@ -203,7 +314,7 @@ export function server(
       if (preview && req.method === 'GET')
         return await assetVideo(current(), res, { asset: preview[1] }, true)
       if (path === '/api/assets' && req.method === 'POST') {
-        const result = await upload(req, dir, db.db)
+        const result = await upload(req, dir, sql)
         refresh()
         return json(result, 201)
       }
@@ -223,158 +334,13 @@ export function server(
         }
         return processor.handle(req, res, path, json, asset)
       }
-      if (
-        [
-          '/api/install',
-          '/api/douyin',
-          '/api/settings',
-          '/api/connections',
-          '/api/concat-route',
-          '/api/profile',
-          '/api/action',
-          '/api/knowledge',
-          '/api/render',
-          '/api/overlay',
-          '/api/inspect',
-          '/api/session',
-          '/api/agenda',
-          '/api/topic-scores',
-          '/api/splice',
-          '/api/board',
-          '/api/assemble',
-          '/api/reveal-edit',
-          '/api/media-parser/parse',
-          '/api/media-parser/import',
-        ].includes(path) &&
-        req.method === 'POST'
-      ) {
-        if (req.headers['content-type'] !== 'application/json')
-          return json({ error: '需要 JSON' }, 415)
-        let body = ''
-        req.setEncoding('utf8')
-        for await (const chunk of req) {
-          body += chunk
-          if (
-            body.length >
-            (path === '/api/render' ? 2000000 : path === '/api/board' ? 120000 : 32768)
-          )
-            return json({ error: '请求过长' }, 413)
-        }
-        const action = JSON.parse(body)
-        if (!action || typeof action !== 'object' || Array.isArray(action))
-          return json({ error: '请求数据格式无效' }, 400)
-        if (path === '/api/knowledge' && action.type === 'configure')
-          return json(ai.configure(action))
-        if (path === '/api/knowledge' && action.type === 'distill') {
-          const ctrl = new AbortController()
-          res.once('close', () => ctrl.abort())
-          return json(await ai.run(action, ctrl.signal))
-        }
-        if (path === '/api/douyin') {
-          if (!publisher) return json({ error: '请从账号工作台进入' }, 403)
-          return json(publisher.handle(action))
-        }
-        if (path === '/api/reveal-edit') return json(await revealEdit(db.db, dir, action))
-        if (path === '/api/agenda') return json(agenda(registry, action.ids))
-        if (path === '/api/session') return json(recordSession(db.db, action, registry, account))
-        if (path === '/api/topic-scores') return json(saveTopicScore(db.db, action), 201)
-        if (path === '/api/install') return json(await install(action.part))
-        if (path === '/api/settings') return json(savePreferences(db.db, account, action))
-        if (path === '/api/concat-route' && returns) return json(setDestination(db.db, action))
-        if (path === '/api/connections') {
-          if (!registry) return json({ error: '请从账号入口管理集成' }, 400)
-          if (rendering) return json({ error: '请等待当前合成完成' }, 409)
-          const result = updateConnection(registry, account, db.db, action)
-          refresh()
-          return json(result)
-        }
-        if (path === '/api/profile') {
-          const { platform, audience, style, revision } = action
-          if (
-            ![platform, audience, style].every((x) => typeof x === 'string' && x.length <= 500) ||
-            !Number.isSafeInteger(revision)
-          )
-            return json({ error: '请核对账号资料' }, 400)
-          const result = db.db
-            .prepare(
-              'UPDATE profile SET platform=?,audience=?,style=?,revision=revision+1 WHERE revision=?',
-            )
-            .run(platform.trim(), audience.trim(), style.trim(), revision)
-          if (!result.changes) return json({ error: '账号设置已更新，请刷新' }, 409)
-          return json(profile())
-        }
-        if (path === '/api/media-parser/parse') return json(await parser.parse(action))
-        if (path === '/api/media-parser/import') {
-          const result = await parser.save(action)
-          refresh()
-          return json(result, result.duplicate ? 200 : 201)
-        }
-        refresh()
-        if (path === '/api/knowledge') return json(saveKnowledge(db.db, lib, action))
-        if (path === '/api/board') return json(saveBoard(db.db, lib, action))
-        if (
-          ['/api/render', '/api/overlay', '/api/inspect', '/api/splice', '/api/assemble'].includes(
-            path,
-          )
-        ) {
-          if (rendering) return json({ error: '本机已有合成任务，请稍后再试' }, 409)
-          rendering = true
-          try {
-            if (path === '/api/assemble') {
-              const controller = new AbortController()
-              const abort = () => controller.abort()
-              res.once('close', abort)
-              try {
-                const result = await buildEdit(
-                  db.db,
-                  lib,
-                  dir,
-                  action,
-                  settings().options,
-                  controller.signal,
-                )
-                refresh()
-                return json(result)
-              } finally {
-                res.off('close', abort)
-              }
-            }
-            if (path === '/api/inspect') {
-              const ctrl = new AbortController()
-              const cancel = () => ctrl.abort()
-              res.once('close', cancel)
-              try {
-                return json(await analyze(lib, action, ctrl.signal))
-              } catch (e) {
-                if (res.destroyed) return
-                if (e.status) throw e
-                return json(
-                  { error: '读取画面失败，请检查文件是否完整以及 FFmpeg 是否可用。' },
-                  422,
-                )
-              } finally {
-                res.off('close', cancel)
-              }
-            }
-            if (path === '/api/splice') return await assetVideo(lib, res, action, false, true)
-            if (path === '/api/overlay') return await assetVideo(lib, res, action)
-            return json({ id: await render(lib, dir, action, db.read().episodes) })
-          } finally {
-            rendering = false
-          }
-        }
-        const state = db.run(action, lib, settings().options)
-        if (action.type === 'bind' || action.type === 'unbind') {
-          refresh()
-          state.projects = lib.projects
-          state.captionVersions = lib.captionVersions
-          state.returns = returns?.state()
-        }
-        if (action.type === 'attach') {
-          refresh()
-          state.captionVersions = lib.captionVersions
-        }
-        return json(state)
+      if (req.method === 'POST' && path.startsWith('/api/')) {
+        const key = path.slice(5)
+        if (!Object.hasOwn(posts, key)) return json({ error: '不支持此操作' }, 405)
+        const limit = key === 'render' ? 2000000 : key === 'board' ? 120000 : 32768
+        const action = await readJSON(req, limit)
+        check(action && typeof action === 'object' && !Array.isArray(action), '请求数据格式无效')
+        return await posts[key](action, json, res)
       }
       if (!['GET', 'HEAD'].includes(req.method)) return json({ error: '不支持此操作' }, 405)
       if (path === '/api/returns' && returns) return json({ token: returns.state().token })
@@ -382,7 +348,7 @@ export function server(
       const board = path.match(/^\/api\/board\/([\w-]+)$/)
       if (board) {
         refresh()
-        return json(boardView(db.db, lib, dir, board[1], settings().options))
+        return json(boardView(sql, lib, dir, board[1], settings().options))
       }
       if (path === '/api/feed' && req.headers['x-social-media'] === 'read')
         return json(await feed(settings().options.feed, account.id))
@@ -390,13 +356,13 @@ export function server(
       if (path === '/api/media-parser/library') return json({ assets: savedMedia(dir) })
       const document = path.match(/^\/api\/assets\/([\w-]+)\/text$/)
       if (document) {
-        const row = db.db.prepare('SELECT body FROM document_text WHERE asset=?').get(document[1])
+        const row = sql.prepare('SELECT body FROM document_text WHERE asset=?').get(document[1])
         return row ? json(row) : json({ error: '找不到文档' }, 404)
       }
       if (path === '/api/state') {
         refresh()
         const { projects, assets, warnings } = lib
-        const connections = listConnections(db.db)
+        const connections = listConnections(sql)
         const { options, revision: settingsRevision } = settings()
         const hasCanvas =
           connections.some((x) => x.kind === 'opentv' && x.available) ||
@@ -404,25 +370,25 @@ export function server(
         return json({
           account,
           profile: profile(),
-          production: production(db.db),
-          topicScores: listTopicScores(db.db),
-          research: db.db
+          production: production(sql),
+          topicScores: listTopicScores(sql),
+          research: sql
             .prepare(
               "SELECT * FROM research_items ORDER BY collected DESC, (batch='候选') DESC, batch, position",
             )
             .all(),
-          observations: db.db
+          observations: sql
             .prepare(
               'SELECT * FROM work_observations ORDER BY published_day DESC,published_time DESC',
             )
             .all(),
-          generationRuns: db.db
+          generationRuns: sql
             .prepare('SELECT * FROM generation_runs ORDER BY submitted DESC')
             .all(),
           projects,
           assets,
           warnings,
-          concat: concatProjects(db.db),
+          concat: concatProjects(sql),
           captionVersions: lib.captionVersions,
           returns: returns?.state(),
           options,
@@ -436,16 +402,20 @@ export function server(
       if (path === '/api/queue') {
         if (!settings().options.codex) return json({ error: '此账号未启用 Codex 接续' }, 403)
         const s = db.read()
+        const topics = firstBy(s.topics, 'id')
+        const notes = groupEpisodes(s.notes.filter((n) => !n.resolved))
+        const reviews = groupEpisodes(s.reviews)
+        const fees = groupEpisodes(s.fees)
         return json({
           account,
           profile: profile(),
           revision: s.revision,
           episodes: s.episodes.map((e) => ({
             ...e,
-            brief: s.topics.find((t) => t.id === e.topic),
-            notes: s.notes.filter((n) => n.episode === e.id && !n.resolved),
-            reviews: s.reviews.filter((r) => r.episode === e.id),
-            fees: s.fees.filter((f) => f.episode === e.id),
+            brief: topics.get(e.topic),
+            notes: notes.get(e.id) ?? [],
+            reviews: reviews.get(e.id) ?? [],
+            fees: fees.get(e.id) ?? [],
           })),
         })
       }
@@ -471,7 +441,7 @@ export function server(
     publisher?.close()
     returns?.close()
     processor.close()
-    db.db.close()
+    sql.close()
   })
   app.account = account
   return app

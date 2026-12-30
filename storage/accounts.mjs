@@ -1,3 +1,4 @@
+import { fail } from '../modules/input.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import {
   mkdirSync,
@@ -60,13 +61,12 @@ export function registry(directory) {
   function create(input, prepare = () => {}, preset = 'standard', restore = false) {
     const name = typeof input === 'string' ? input.trim().normalize('NFC') : ''
     if (!name || name.length > 40 || /[\x00-\x1f\x7f/\\]/.test(name))
-      throw Object.assign(Error('请填写 1 到 40 个字符的账号名称'), { status: 400 })
+      fail('请填写 1 到 40 个字符的账号名称')
     const id = randomUUID()
     const stage = join(base, '.new-' + id)
     mkdirSync(stage, { mode: 0o700 })
     try {
-      if (list().some((a) => a.name === name))
-        throw Object.assign(Error('该账号名称已使用'), { status: 409 })
+      if (list().some((a) => a.name === name)) fail('该账号名称已使用', 409)
       if (restore) prepare(stage)
       else {
         const workspace = openDatabase(stage)
@@ -87,10 +87,8 @@ export function registry(directory) {
   }
   function rename(id, input) {
     const name = typeof input === 'string' ? input.trim().normalize('NFC') : ''
-    if (!name || name.length > 40 || /[\x00-\x1f\x7f/\\]/.test(name))
-      throw Object.assign(Error('请检查账号名称'), { status: 400 })
-    if (list().some((x) => x.id !== id && x.name === name))
-      throw Object.assign(Error('该名称已使用'), { status: 409 })
+    if (!name || name.length > 40 || /[\x00-\x1f\x7f/\\]/.test(name)) fail('请检查账号名称')
+    if (list().some((x) => x.id !== id && x.name === name)) fail('该名称已使用', 409)
     db.prepare('UPDATE accounts SET name=? WHERE id=?').run(name, id)
     return find(id)
   }

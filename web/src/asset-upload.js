@@ -1,6 +1,6 @@
-import { scope } from './scope'
+import { request } from './scope'
 export async function uploadAsset(file) {
-  const response = await fetch(scope + '/api/assets', {
+  return request('assets', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/octet-stream',
@@ -8,7 +8,4 @@ export async function uploadAsset(file) {
     },
     body: file,
   })
-  const value = await response.json()
-  if (!response.ok) throw Error(value.error)
-  return value
 }
