@@ -14,7 +14,7 @@ import { ratios } from '../../modules/topics/preferences.mjs'
 import { RuntimeTools } from './runtime'
 import { ModelSettings } from './model-settings'
 import { readPlanSteps } from '../../modules/topics/infinite-canvas.mjs'
-import { modelLabel } from '../../modules/topics/models.mjs'
+import { loopLimits, modelLabel } from '../../modules/topics/models.mjs'
 import './agent.css?lazy'
 
 const Douyin = deferred(() => import('./douyin'), 'Douyin')
@@ -161,12 +161,19 @@ function Plan({ flow }) {
   const done = steps.filter((s) => s.status === 'completed').length
   const now = flow.steps.find((s) => ['waiting', 'generating', 'failed', 'cancelled'].includes(s.status))
   return (
-    <Fold title={'创作计划 · ' + done + '/' + steps.length + (now ? ' · ' + now.title + ' ' + statusLabels[now.status] : '')}>
+    <Fold title={'创作计划 · ' + done + '/' + steps.length + (flow.current ? ' · ' + flow.current :
+      now ? ' · ' + now.title + ' ' + statusLabels[now.status] : '')}>
       {flow.goal && <p>{flow.goal}</p>}
       <ol>{steps.map(({ title }, i) => {
         const { status, receipt, tool } = flow.steps[i]
-        return <li key={tool}>{title} · {statusLabels[status]}{receipt && ' · ' + receipt}</li>
+        const detailed = flow.trace?.length && ['inspect', 'write', 'revise', 'arrange'].includes(tool)
+        return <li key={tool}>{title} · {statusLabels[status]}{!detailed && receipt && ' · ' + receipt}</li>
       })}</ol>
+      {!!flow.trace?.length && <>
+        <strong>执行记录{flow.round ? ' · ' + flow.round + ' 轮决策' : ''}</strong>
+        <ol>{flow.trace.map((event, index) =>
+          <li key={index}>{event.title} · {!event.ok && '未通过 · '}{event.summary}</li>)}</ol>
+      </>}
     </Fold>
   )
 }
@@ -428,11 +435,19 @@ export function Agent({ episode, topic, theme, manage }) {
     if (writes && s.agentModel) {
       const choice = auto ? planner(s) : s.agentModel
       if (!hasModel(s, choice)) return task.fail('请先在模型设置中准备好' + (auto ? '规划' : '写稿') + '模型。')
-      const external = choice.provider !== 'local'
-      if (external && !window.confirm('本次' + (auto ? '规划' : '创作') + '调用 ' + modelLabel(choice) + '\n' + choice.endpoint +
-        '\n将发送指令、选题、账号风格与受众、当前台词、最近最多四轮对话、素材数量、时长和目标秒数。' +
-        '不发送文件名、音视频或图片。可能按用量计费。\n\n确认发送本次请求？')) return
-      next = { ...next, modelRevision: choice.revision, plannerRevision: s.plannerModel?.revision, allowCloud: external }
+      const multiple = (auto || (next.retry && data?.retryLoop) || ['idea', 'cloud'].includes(next.decision)) &&
+        canPlan(s) && hasModel(s)
+      const channels = multiple ? [
+        [planner(s), '规划与复核', loopLimits.planner], [s.agentModel, '写稿与修订', loopLimits.writer],
+      ] : [[choice, auto ? '规划' : '创作', 1]]
+      const calls = channels.filter(([c]) => c.provider !== 'local')
+        .map(([c, purpose, max]) => purpose + '最多 ' + max + ' 次 · ' + modelLabel(c) + '\n' + c.endpoint)
+      if (calls.length && !window.confirm('授权本段创作调用以下 API，可能按用量计费。\n' + calls.join('\n') +
+        '\n将发送指令、选题、账号风格与受众、台词、最近最多四轮对话、素材数量、时长和目标秒数。' +
+        (multiple ? '多轮执行还会发送本段生成的标题、台词和工具结果摘要。遇到审批或中断即结束授权。' : '') +
+        '不附加文件名或媒体。\n\n确认本次调用范围？')) return
+      next = { ...next, modelRevision: choice.revision, plannerRevision: s.plannerModel?.revision,
+        writerRevision: s.agentModel.revision, rounds: multiple ? loopLimits : undefined, allowCloud: !!calls.length }
     }
     await task.run(async (signal) => {
       const item = await api('agent', {
@@ -449,7 +464,7 @@ export function Agent({ episode, topic, theme, manage }) {
   const title = copy.title && episode ? copy.title : base?.title || '创作 Agent'
   const wantReview = current && !active
   const tool = flow?.steps.find((s) => s.status === 'generating')
-  const status = tool?.title || (last?.phase === 'writing' && data?.model ? modelLabel(data.model) + ' · 正在创作' : phases[last?.phase])
+  const status = flow?.current || tool?.title || (last?.phase === 'writing' && data?.model ? modelLabel(data.model) + ' · 正在创作' : phases[last?.phase])
   const lastMessage = active ? status + (progress?.percent ? ' · ' + Math.round(progress.percent) + '%' : '…')
     : last?.phase === 'ready' && current?.result === '通过' ? '这一版已定稿。发布记录和复盘进度会保存在这条作品下。'
       : last?.reply
@@ -506,6 +521,8 @@ export function Agent({ episode, topic, theme, manage }) {
             </div>
           </>
         )}
+        {(active || gate === 'draft') && (flow?.durationNote || flow?.adjustment || flow?.warning) &&
+          <Hint>{[flow.durationNote, flow.adjustment, flow.warning].filter(Boolean).join(' ')}</Hint>}
         {flow && <Plan flow={flow} />}
         {episode && data && !last && !board.revision && <p className="agent-reply">已经带入选题，直接告诉我想怎么拍。</p>}
         {wantReview && (

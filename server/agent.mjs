@@ -1,4 +1,6 @@
 import { check } from '../modules/input.mjs'
+import { runToolLoop } from '../modules/topics/tool-loop.mjs'
+import { loopLimits } from '../modules/topics/models.mjs'
 import { direct } from '../modules/topics/director.mjs'
 import { initialFlow, mark, planCreation, resume, waitForApproval } from '../modules/topics/planner.mjs'
 import { videoSource } from '../modules/editor/inspection.mjs'
@@ -39,6 +41,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
     const row = last(episode)
     const request = row ? JSON.parse(row.request) : {}
     if (row?.phase === 'stopped') {
+      if (request.flow) delete request.flow.current
       for (const step of request.flow?.steps || []) if (step.status === 'generating') step.status = 'cancelled'
     }
     return {
@@ -46,6 +49,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
       model: request.model, planner: request.planner, flow: request.flow,
       packet: db.get('SELECT p.* FROM agent_packets p JOIN reviews r ON r.version=p.version ' +
         "WHERE p.episode=? AND p.revision=? AND r.result='通过' ORDER BY p.created DESC LIMIT 1", episode, board.revision),
+      retryLoop: !!request.loop,
       retryWrites: row && !request.prepared && row.revision === request.revision && ['auto', 'write', 'talk'].includes(request.mode),
       retryable: !!row && ['failed', 'stopped'].includes(row.phase) && row.revision === board.revision,
       selected: request.assets || [],
@@ -66,7 +70,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
     const lib = refresh()
     const opts = settings().options
     let { episode, topic, prompt, mode, focus, assets = [], revision, ratio, seconds, scriptOnly } = action
-    let flow, choice, nameProject, instruction, prepared, planner
+    let flow, choice, nameProject, instruction, prepared, planner, loop
     if (action.decision) {
       check(projectId(episode) && !action.retry && !topic, '请选择待确认的作品。')
       const prev = last(episode)
@@ -108,7 +112,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
       check(prev && prev.id === action.retry && ['failed', 'stopped'].includes(prev.phase),
         '只能继续上次中断的任务。', 409)
       const request = JSON.parse(prev.request)
-      ;({ flow, choice, nameProject, instruction, prepared, planner } = request)
+      ;({ flow, choice, nameProject, instruction, prepared, planner, loop } = request)
       revision = prev.revision
       prompt = prev.prompt
       if (revision !== request.revision) {
@@ -135,7 +139,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
     check(assets.every((a) => catalog.has(a)), '请从当前账号选择可用素材。', 404)
     const before = episode ? readBoard(db, episode, opts.ratio) : { revision: 0, shots: [], ratio: opts.ratio }
     check(before.revision === revision, '分镜已更新，请重新载入本作品。', 409)
-    let generate = infer, model, writer
+    let generate = infer, model, writer, engine
     if (mode === 'auto') check(!/^(?:帮我|请|直接|马上|现在|确认|可以)*(?:发布|上传|发送|定稿|发到抖音)[吧了。！!]*$/.test(prompt),
       '请先播放样片，再使用确认定稿和发布按钮。对话不会替你上传或提交。')
     if (!prepared && ['auto', 'write', 'talk'].includes(mode)) {
@@ -144,7 +148,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
       const config = service.config()
       const { provider, revision } = config
       if (auto) {
-        flow = initialFlow()
+        if (!loop) flow = initialFlow()
         writer = describe(writing.config())
       }
       const local = provider === 'local'
@@ -157,6 +161,34 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
       }
       model = describe(config)
       check(prompt.length <= 2000, '一次写作要求最多 2000 字，长稿请使用原稿模式。')
+    }
+    // A single-call approval from an older client must never become a multi-call grant.
+    const continues = action.decision === 'idea' || action.decision === 'cloud'
+    if (mode === 'auto' || continues || loop) {
+      const prefs = planning.config()
+      const source = prefs.follow ? writing : planning
+      const plan = source.config()
+      const script = writing.config()
+      const external = plan.provider !== 'local' || script.provider !== 'local'
+      if (action.rounds || !external) {
+        if (external) {
+          check(action.allowCloud === true && action.rounds.planner === loopLimits.planner &&
+            action.rounds.writer === loopLimits.writer, '请确认本次多轮调用范围。', 403)
+        }
+        if (action.rounds) {
+          planning.current(action.plannerRevision)
+          writing.current(action.writerRevision)
+        }
+        const bind = (service, selected) => {
+          if (selected.provider !== 'local') return service.infer(selected)
+          check(infer || capabilities(dir).distill, '请先准备本地模型，或配置可用的 API。', 503)
+          return infer
+        }
+        engine = { prompt, plan: bind(source, plan), write: bind(writing, script), writer: describe(script) }
+        if (continues) loop = {}
+        if (loop) planner = describe(plan)
+      }
+      check(!loop || engine, '恢复多轮创作前请确认本次模型调用范围。', 403)
     }
     if (mode === 'write' && !flow && focus == null && before.shots.length) {
       const target = prompt.match(/第\s*(\d+)\s*(?:镜|句)/)
@@ -197,7 +229,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
       }
     }
     const request = {
-      flow, choice, instruction, prepared, planner, parent: action.decision ? action.parent : undefined,
+      loop, flow, choice, instruction, prepared, planner, parent: action.decision ? action.parent : undefined,
       mode, focus, assets, revision, ratio, seconds, scriptOnly: !!scriptOnly, model,
       nameProject: !topic && !episode && ['write', 'talk', 'auto'].includes(mode) ? action.workspaceRevision + 1 : nameProject,
     }
@@ -231,11 +263,12 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
     const controller = new AbortController()
     running = { id, controller, percent: 0 }
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(1800000)])
-    execute({ id, episode, prompt, opts, before, request, signal, generate, writer }).catch((e) => {
+    execute({ id, episode, prompt, opts, before, request, signal, generate, writer, engine }).catch((e) => {
       const cancelled = controller.signal.aborted
       const error = cancelled ? '已停止。此前保存的内容仍在。' :
         signal.aborted ? '本地处理超时，请检查上次进度。' :
           e.status ? e.message : '本地处理未完成，请检查素材、字幕组件和可用空间后重试。'
+      if (request.flow) delete request.flow.current
       for (const item of request.flow?.steps || [])
         if (item.status === 'generating') item.status = cancelled ? 'cancelled' : 'failed'
       commit(id, cancelled ? 'stopped' : 'failed', error, { request: JSON.stringify(request) })
@@ -243,7 +276,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
     return { id, episode }
   }
 
-  async function execute({ id, episode, prompt, opts, before, request, signal, generate, writer }) {
+  async function execute({ id, episode, prompt, opts, before, request, signal, generate, writer, engine }) {
     const e = getEpisode(db, episode)
     const lib = refresh()
     const catalog = sources(lib, e)
@@ -259,9 +292,8 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
       mark(flow, tool, 'generating')
       commit(id, 'writing', '', save())
     }
-    function context() {
+    function context(local = request.model.provider === 'local') {
       const account = profile()
-      const local = request.model.provider === 'local'
       const intent = request.instruction || prompt
       return {
         要求: request.choice ? intent + ' 仅围绕这个选题写稿：' + request.choice : intent,
@@ -274,7 +306,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
         素材数量: assets.length, 素材时长: flow?.durations, 目标秒数: seconds,
       }
     }
-    if (mode === 'auto') {
+    if (mode === 'auto' && !request.loop) {
       flow = await planCreation({ infer: generate, dir, signal, context: context(), board: before, assets })
       signal.throwIfAborted()
       check(readBoard(db, episode).revision === before.revision, '规划期间分镜有改动，请重新规划。', 409)
@@ -301,7 +333,10 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
         const write = flow.steps.some((s) => s.tool === 'write' || s.tool === 'revise')
         mode = write ? 'write' : flow.steps.some((s) => s.tool === 'cut') ? 'cut' : 'inspect'
         scriptOnly = request.scriptOnly = true
-        if (write) {
+        if (write && engine) {
+          request.loop = {}
+          request.model = engine.writer
+        } else if (write) {
           if (writer.provider !== 'local' || (!infer && !capabilities(dir).distill)) {
             waitForApproval(flow, 'cloud', focus == null ? 'write' : 'revise')
             return commit(id, 'script', '计划已就绪。请核对写稿模型后继续。', { title, description, ...save() })
@@ -317,59 +352,90 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
       db.run('UPDATE agent_packets SET title=? WHERE episode=? AND revision=?', prompt, episode, before.revision)
       return commit(id, 'script', '已改发布标题，成片和定稿状态保持不变。已在平台保存的文案需另行核对。', { title: prompt, description, ...save() })
     }
-    if (flow?.steps.some((s) => s.tool === 'inspect' && s.status !== 'completed')) {
-      progress('inspect')
+    async function inspect() {
       const times = []
       for (const id of assets) {
         const item = catalog.get(id)
-        times.push(item.video ? (await videoSource(lib, id, signal, item)).info.duration : null)
+        try {
+          times.push(item.video ? (await videoSource(lib, id, signal, item)).info.duration : null)
+        } catch (error) {
+          signal.throwIfAborted()
+          if (!request.loop || error.status === 404 || ['EACCES', 'ENOENT'].includes(error.code)) throw error
+          check(false, '素材无法读取或超出本机支持范围。', 422)
+        }
       }
       signal.throwIfAborted()
-      flow.durations = times
-      const receipt = times.map((n, i) => (i + 1) + ' · ' + (n == null ? '图片' : n.toFixed(2) + ' 秒')).join('，')
-      mark(flow, 'inspect', 'completed', receipt)
-      if (mode === 'inspect') return commit(id, 'script', receipt, { title, description, ...save() })
+      return times
     }
-    if (mode === 'write' || mode === 'talk') {
-      const tool = focus == null ? 'write' : 'revise'
-      if (!request.prepared) progress(tool)
-      const count = Math.min(12, (assets.length > 1 && assets.length) || rows.length || 4)
-      const result = request.prepared || await direct({ dir, signal, context: context(), count, focus, talk: mode === 'talk', infer: generate })
-      signal.throwIfAborted()
-      if (!request.prepared && mode === 'write' && focus == null && request.model.provider !== 'local')
-        check(result.shots.length === count, '模型没有按要求返回 ' + count + ' 个分镜，请重试或更换模型。', 422)
-      if (mode === 'talk') {
-        const options = (result.ideas || []).map((idea, i) => (i + 1) + '. ' + idea)
-        return commit(id, 'script', [...options, result.answer].join('\n'), {
-          title, description, request: JSON.stringify({ ...request, ideas: result.ideas }),
-        })
+    async function layout(rows, assets, seconds) {
+      const target = seconds ?? (before.shots.length ? durations(before.shots) : null)
+      const remap = assets.length || !before.shots.length
+      if (remap) rows = await arrange(lib, catalog, rows, assets, target, signal)
+      else if (!['line', 'cut'].includes(mode) && focus == null) {
+        if (before.shots.some((s) => s.asset)) check(rows.length === before.shots.length,
+          '镜头数量变了。为保留原剪辑，请选中单镜改写或重新选择素材。', 409)
+        if (rows.length === before.shots.length)
+          rows = rows.map((row, i) => ({ ...before.shots[i], ...row }))
+        else rows = await arrange(lib, catalog, rows, [], target, signal)
       }
-      if (focus != null) rows = rows.map((row, i) => i === focus ? { ...row, line: result.line } : row)
-      else {
+      if (!remap && focus == null && seconds != null && durations(rows) !== seconds) {
+        check(!rows.some((s) => s.asset), '要按新时长剪辑，请重新选择素材，避免覆盖已有剪辑点。')
+        rows = await arrange(lib, catalog, rows, [], seconds, signal)
+      }
+      return rows
+    }
+    if (request.loop) {
+      const result = await runToolLoop({
+        dir, signal, request, before, catalog, engine, context, inspect, layout,
+        checkpoint() {
+          signal.throwIfAborted()
+          check(readBoard(db, episode).revision === before.revision, '分镜已被修改，请核对最新版本。', 409)
+          commit(id, 'writing', '', save())
+        },
+      })
+      rows = result.rows
+      if (focus == null) {
         title = result.title
         description = result.description
-        rows = result.shots
       }
-      if (flow) {
-        request.prepared = result
-        mark(flow, tool, 'completed', focus == null ? rows.length + ' 镜' : '第 ' + (focus + 1) + ' 镜')
+      scriptOnly = true
+    } else {
+      if (flow?.steps.some((s) => s.tool === 'inspect' && s.status !== 'completed')) {
+        progress('inspect')
+        const times = await inspect()
+        flow.durations = times
+        const receipt = times.map((n, i) => (i + 1) + ' · ' + (n == null ? '图片' : n.toFixed(2) + ' 秒')).join('，')
+        mark(flow, 'inspect', 'completed', receipt)
+        if (mode === 'inspect') return commit(id, 'script', receipt, { title, description, ...save() })
       }
-    } else if (mode === 'script') rows = splitScript(prompt).map((line) => ({ line }))
-    else if (mode === 'line') rows = rows.map((row, i) => i === focus ? { ...row, line: prompt } : row)
-    progress('arrange')
-    const remap = assets.length || !before.shots.length
-    const target = seconds ?? (before.shots.length ? durations(before.shots) : null)
-    if (remap) rows = await arrange(lib, catalog, rows, assets, target, signal)
-    else if (!['line', 'cut'].includes(mode) && focus == null) {
-      if (before.shots.some((s) => s.asset)) check(rows.length === before.shots.length,
-        '镜头数量变了。为保留原剪辑，请选中单镜改写或重新选择素材。', 409)
-      if (rows.length === before.shots.length)
-        rows = rows.map((row, i) => ({ ...before.shots[i], ...row }))
-      else rows = await arrange(lib, catalog, rows, [], target, signal)
-    }
-    if (!remap && focus == null && seconds != null && durations(rows) !== seconds) {
-      check(!rows.some((s) => s.asset), '要按新时长剪辑，请重新选择素材，避免覆盖已有剪辑点。')
-      rows = await arrange(lib, catalog, rows, [], seconds, signal)
+      if (mode === 'write' || mode === 'talk') {
+        const tool = focus == null ? 'write' : 'revise'
+        if (!request.prepared) progress(tool)
+        const count = Math.min(12, (assets.length > 1 && assets.length) || rows.length || 4)
+        const result = request.prepared || await direct({ dir, signal, context: context(), count, focus, talk: mode === 'talk', infer: generate })
+        signal.throwIfAborted()
+        if (!request.prepared && mode === 'write' && focus == null && request.model.provider !== 'local')
+          check(result.shots.length === count, '模型没有按要求返回 ' + count + ' 个分镜，请重试或更换模型。', 422)
+        if (mode === 'talk') {
+          const options = (result.ideas || []).map((idea, i) => (i + 1) + '. ' + idea)
+          return commit(id, 'script', [...options, result.answer].join('\n'), {
+            title, description, request: JSON.stringify({ ...request, ideas: result.ideas }),
+          })
+        }
+        if (focus != null) rows = rows.map((row, i) => i === focus ? { ...row, line: result.line } : row)
+        else {
+          title = result.title
+          description = result.description
+          rows = result.shots
+        }
+        if (flow) {
+          request.prepared = result
+          mark(flow, tool, 'completed', focus == null ? rows.length + ' 镜' : '第 ' + (focus + 1) + ' 镜')
+        }
+      } else if (mode === 'script') rows = splitScript(prompt).map((line) => ({ line }))
+      else if (mode === 'line') rows = rows.map((row, i) => i === focus ? { ...row, line: prompt } : row)
+      progress('arrange')
+      rows = await layout(rows, assets, seconds)
     }
     signal.throwIfAborted()
     const script = rows.map((s) => s.line).join('\n')
@@ -385,6 +451,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
         db.run('UPDATE episodes SET title=? WHERE id=?', title, episode)
         db.run('UPDATE workspace SET revision=revision+1')
       }
+      delete request.loop
       delete request.prepared
       mark(flow, 'arrange', 'completed', info)
       if (cut) mark(flow, 'cut', 'generating')
@@ -413,6 +480,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
       const file = refresh().captionVersions.find((v) => v.key === version && v.draft === draft && v.episodeId === episode)
       check(file?.url && file.srt && file.frames === rows.reduce((n, s) => n + s.frames, 0),
         '未找到匹配的成片或帧数异常，请检查导出。', 422)
+      const target = seconds ?? (before.shots.length ? durations(before.shots) : null)
       const short = target && durations(rows) + 0.02 < target ? '素材短于目标时长，已按可用长度剪辑。' : ''
       mark(flow, 'export', 'completed', file.frames + ' 帧')
       if (flow) waitForApproval(flow, 'review', 'package')

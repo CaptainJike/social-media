@@ -50,3 +50,30 @@ export async function arrange(lib, catalog, rows, assets, seconds, signal) {
   }
   return result
 }
+
+// Retime only newly divided, contiguous shots from one input. Keep each input's in/out points.
+export function balanceShots(rows, catalog) {
+  const result = []
+  for (let start = 0; start < rows.length;) {
+    const first = rows[start]
+    const video = catalog.get(first.asset)?.video
+    let end = start + 1
+    while (end < rows.length && rows[end].asset === first.asset &&
+      (!video || rows[end].offsetFrames === rows[end - 1].offsetFrames + rows[end - 1].frames)) end++
+    const group = rows.slice(start, end)
+    const free = group.reduce((n, r) => n + r.frames - 6, 0)
+    const weights = group.map((r) => Math.max(1, r.line.trim().length))
+    const total = weights.reduce((n, weight) => n + weight, 0)
+    let offset = first.offsetFrames, weight = 0, assigned = 0
+    for (const [i, row] of group.entries()) {
+      weight += weights[i]
+      const share = Math.round(free * weight / total)
+      const frames = 6 + share - assigned
+      result.push({ ...row, frames, offsetFrames: video ? offset : 0 })
+      assigned = share
+      offset += frames
+    }
+    start = end
+  }
+  return result
+}

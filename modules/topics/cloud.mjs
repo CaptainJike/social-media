@@ -38,7 +38,9 @@ function transport(url, init) {
 }
 
 function payload({ provider, protocol, model, effort, instructions, input, outputSchema, name, tool }) {
-  const fn = tool && { name: tool, description: '提交当前作品的创作计划，等待宿主校验后执行。', parameters: outputSchema }
+  const fn = tool && { name: tool, description: tool === 'next_action'
+    ? '根据真实工具回执只选择下一步。review 仅提交给用户审稿。'
+    : '提交当前作品的创作计划，等待宿主校验后执行。', parameters: outputSchema }
   if (protocol === 'responses') return {
     model, instructions, input, store: false,
     ...(effort && effort !== 'default' ? { reasoning: { effort } } : {}),

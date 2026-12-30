@@ -323,6 +323,10 @@ test('Agent plan resumes from persisted approvals, never across accounts, and st
   const calls = []
   const model = async ({ tool, input }) => {
     calls.push({ tool, input: JSON.parse(input) })
+    if (tool === 'next_action') {
+      const previous = JSON.parse(input).results.at(-1).tool
+      return { text: JSON.stringify({ tool: { inspect: 'write', write: 'arrange', arrange: 'review' }[previous], shots: 0 }) }
+    }
     return { text: JSON.stringify(tool ? { goal: '短片', tools: ['topics', 'inspect', 'write', 'cut', 'package'],
       shot: 0, seconds: 3, ideas: choices, response: '建议第一条。' } : demo) }
   }
@@ -355,8 +359,10 @@ test('Agent plan resumes from persisted approvals, never across accounts, and st
   equal(saved.board.shots.length, 3)
   equal(saved.board.shots[0].asset, asset)
   equal(saved.flow.steps.find((s) => s.tool === 'inspect').status, 'completed')
-  equal(calls[2].input.选题, choices[1])
-  equal(calls[2].input.素材时长[0], 3)
+  const writer = calls.find((c) => !c.tool)
+  equal(writer.input.选题, choices[1])
+  equal(writer.input.素材时长[0], 3)
+  deepEqual(calls.slice(2).map((c) => c.tool || 'writer'), ['next_action', 'writer', 'next_action', 'next_action'])
   equal((await current.read()).captionVersions.length, 0)
   await current.post('agent', { ...choose, id: randomUUID() }, 409)
   const approve = { id: randomUUID(), parent: draft.id, episode: one.episode, decision: 'draft', revision: 0 }
@@ -364,7 +370,7 @@ test('Agent plan resumes from persisted approvals, never across accounts, and st
   const ready = await finish(current, await current.post('agent', { ...approve, revision: saved.board.revision }))
   equal(ready.turn.phase, 'ready', ready.turn.reply)
   equal(ready.flow.gate, 'review')
-  equal(calls.length, 3)
+  equal(calls.length, 6)
   const { episode, version } = ready.turn
   await current.cmd({ type: 'review', episode, version, boardRevision: ready.board.revision, result: '通过' })
   const handoff = await current.post('agent/' + episode)
@@ -374,4 +380,150 @@ test('Agent plan resumes from persisted approvals, never across accounts, and st
   equal((await current.read()).publications.length, 0)
   await current.cmd({ type: 'review', episode, version, boardRevision: ready.board.revision, result: '需修改' })
   assert(!(await current.post('agent/' + episode)).packet)
+})
+
+const result = (value) => ({ text: JSON.stringify(value) })
+const videoPlan = { goal: '演示光线', tools: ['write', 'cut', 'package'], shot: 0, seconds: 12, ideas: [], response: '' }
+const next = (tool, shots = 0) => result({ tool, shots })
+
+test('tool results drive replanning, failed writing is corrected once and the real timeline is rechecked', async (t) => {
+  const dir = tempDir(t, 'agent-loop-')
+  const reports = [], drafts = []
+  const { a } = await start(t, join(dir, 'accounts'), async ({ tool, input }) => {
+    const ctx = JSON.parse(input)
+    if (tool === 'plan_creation') return result(videoPlan)
+    if (tool === 'next_action') {
+      reports.push(ctx)
+      const last = ctx.results.at(-1)
+      if (last.tool === 'inspect') return next('write', 3)
+      if (!last.ok) return next('shorten', 2)
+      if (last.tool === 'shorten') return next('arrange')
+      if (last.tool === 'arrange') return next('rebalance')
+      return next('review')
+    }
+    drafts.push(ctx)
+    if (drafts.length === 1) return result({ ...demo, shots: [{ line: '长'.repeat(40), visual: '窗' }] })
+    return result({ ...demo, shots: [{ line: '看。', visual: '窗' }, { line: '对比左右两边的光线。', visual: '墙' }] })
+  })
+  const file = join(dir, 'short.mp4')
+  sampleMedia(file, 'testsrc2=size=320x180:rate=30:duration=4')
+  const asset = await upload(a, file)
+  const token = await a.post('agent', job({ mode: 'auto', plannerRevision: 0, modelRevision: 0, assets: [asset],
+    prompt: '写一条十二秒的视频', workspaceRevision: (await a.read()).revision }))
+  const state = await finish(a, token)
+  equal(state.flow.gate, 'draft', state.turn.reply)
+  equal(drafts.length, 2)
+  equal(drafts[1].目标秒数, 4)
+  equal(drafts[1].目标镜数, 2)
+  equal(reports[0].durations[0], 4)
+  equal(reports[1].results.at(-1).ok, false)
+  deepEqual(reports[2].lines, state.board.shots.map((s) => s.line))
+  deepEqual(reports[2].frames, [60, 60])
+  deepEqual(reports[2].results.map((r) => r.tool), ['inspect', 'write', 'shorten', 'arrange'])
+  const frames = state.board.shots.map((s) => s.frames)
+  deepEqual(reports[3].frames, frames)
+  equal(frames[0] + frames[1], 120)
+  assert(frames[1] > 60)
+  equal(state.board.shots[1].offsetFrames, frames[0])
+  deepEqual(state.flow.trace.slice(-2).map((r) => r.tool), ['rebalance', 'review'])
+  equal(state.board.revision, 1)
+  equal(state.flow.trace.some((r) => !r.ok), true)
+  equal((await a.read()).captionVersions.length, 0)
+})
+
+test('unauthorized tools cannot approve a draft or spin indefinitely', async (t) => {
+  let attempts = 0
+  const { a } = await start(t, tempDir(t, 'loop-guard-'), async ({ tool }) => {
+    if (tool === 'plan_creation') return result(videoPlan)
+    if (tool === 'next_action') {
+      attempts++
+      return next('upload')
+    }
+    return result(demo)
+  })
+  const state = await finish(a, await a.post('agent', job({ mode: 'auto', modelRevision: 0, plannerRevision: 0,
+    workspaceRevision: (await a.read()).revision })))
+  equal(state.turn.phase, 'failed')
+  assert(attempts >= 1 && attempts <= 2)
+  equal(state.board.revision, 0)
+  equal((await a.read()).publications.length, 0)
+})
+
+test('cancel during a decision, restore one account and resume without a second plan or script', async (t) => {
+  const root = tempDir(t, 'studio-loop-resume-')
+  const data = join(root, 'desk')
+  const { promise, resolve } = Promise.withResolvers()
+  const { a, origin, stop } = await start(t, data, async ({ tool, signal }) => {
+    if (tool === 'plan_creation') return result(videoPlan)
+    if (!tool) return result(demo)
+    resolve()
+    await sleep(20000, null, { signal })
+  })
+  const [{ id }] = (await request(origin + '/api/accounts')).accounts
+  const run = await a.post('agent', job({ mode: 'auto', plannerRevision: 0, workspaceRevision: (await a.read()).revision }))
+  await promise
+  await a.post('agent', { mode: 'cancel', id: run.id })
+  const interrupted = await finish(a, run)
+  equal(interrupted.turn.phase, 'stopped')
+  equal(interrupted.board.revision, 0)
+  equal(interrupted.retryLoop, true)
+  await stop()
+  const archive = join(root, 'archive')
+  backup(data, id, archive)
+  const separate = join(root, 'new')
+  restore(separate, archive)
+  const calls = []
+  const { a: other } = await start(t, separate, async ({ tool, input }) => {
+    calls.push(tool)
+    return next(JSON.parse(input).frames ? 'review' : 'arrange')
+  })
+  const again = await other.post('agent', { episode: run.episode, retry: run.id, id: randomUUID() })
+  const resumed = await finish(other, again)
+  equal(resumed.flow.gate, 'draft', resumed.turn.reply)
+  deepEqual(calls, ['next_action', 'next_action'])
+  equal(resumed.board.script, demo.shots.map((s) => s.line).join('\n'))
+  const { a: original } = await start(t, data)
+  equal((await original.post('agent/' + run.episode)).board.revision, 0)
+})
+
+test('an infeasible shot split returns a draft for new media without exporting a broken timeline', async (t) => {
+  const dir = tempDir(t, 'studio-loop-material-')
+  const { a } = await start(t, join(dir, 'data'), async ({ tool, input }) => {
+    if (tool === 'plan_creation') return result(videoPlan)
+    if (!tool) return result(demo)
+    const last = JSON.parse(input).results.at(-1)
+    return next(!last.ok ? 'draft_only' : last.tool === 'inspect' ? 'write' : 'arrange')
+  })
+  const file = join(dir, 'tiny.mp4')
+  sampleMedia(file, 'testsrc2=size=320x180:rate=30:duration=0.1')
+  const asset = await upload(a, file)
+  const task = await a.post('agent', job({ mode: 'auto', assets: [asset], plannerRevision: 0, workspaceRevision: (await a.read()).revision }))
+  const state = await finish(a, task)
+  equal(state.flow.gate, 'draft', state.turn.reply)
+  assert(state.flow.trace.some((r) => r.tool === 'arrange' && !r.ok))
+  assert(state.flow.trace.some((r) => r.tool === 'draft_only' && r.ok))
+  assert(state.board.shots.every((s) => !s.asset))
+  equal((await a.read()).captionVersions.length, 0)
+  await a.post('agent', { decision: 'draft', episode: task.episode, parent: task.id,
+    revision: state.board.revision, id: randomUUID() }, 400)
+})
+
+test('a planner can correct the title using the arranged lines without paying for a second script', async (t) => {
+  const seen = []
+  const { a } = await start(t, tempDir(t, 'loop-title-'), async ({ tool, input }) => {
+    seen.push(tool)
+    if (tool === 'plan_creation') return result(videoPlan)
+    if (!tool) return result({ ...demo, title: '十个摄影动作' })
+    const { title, lines, frames, allowed } = JSON.parse(input)
+    if (!frames) return next('arrange')
+    if (title === '十个摄影动作' && lines.length === 3 && allowed.includes('retitle'))
+      return result({ tool: 'retitle', shots: 0, title: '窗边的光线对比' })
+    return next('review')
+  })
+  const run = await a.post('agent', job({ mode: 'auto', plannerRevision: 0, workspaceRevision: (await a.read()).revision }))
+  const saved = await finish(a, run)
+  equal(saved.flow.gate, 'draft', saved.turn.reply)
+  equal(saved.turn.title, '窗边的光线对比')
+  equal(seen.filter((name) => !name).length, 1)
+  equal(saved.board.revision, 1)
 })

@@ -58,6 +58,7 @@ modules/topics/planner.mjs
 modules/topics/preferences.mjs
 modules/topics/preflight.mjs
 modules/topics/records.mjs
+modules/topics/tool-loop.mjs
 modules/transcription/model.py
 modules/transcription/moli_asr.py
 modules/transcription/reference_asr.py

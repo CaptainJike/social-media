@@ -413,6 +413,13 @@ test('blank planner follows writer, validates tool support and displays approval
     if (!body.tools) return Response.json(chat({
       title: '雨天', description: '观察雨滴', shots: ['开窗', '看雨', '听雨', '关窗'].map((line) => ({ line, visual: '窗' })),
     }))
+    if (body.tools[0].function.name === 'next_action') {
+      const ctx = JSON.parse(body.messages[1].content)
+      const tool = ctx.frames ? 'review' : 'arrange'
+      return Response.json({ choices: [{ finish_reason: 'tool_calls', message: {
+        tool_calls: [{ function: { name: 'next_action', arguments: JSON.stringify({ tool, shots: 0 }) } }],
+      } }] })
+    }
     const probe = body.messages[1].content === 'JSON connection test'
     const args = { goal: '拍雨', tools: [probe ? 'answer' : 'topics'], shot: 0, seconds: 0,
       ideas: probe ? [] : ['拍水珠', '拍雨帘', '拍倒影'], response: probe ? 'ok' : '推荐拍倒影。' }
@@ -451,8 +458,47 @@ test('blank planner follows writer, validates tool support and displays approval
   await click('选第 2 条')
   await button('先补素材').waitFor()
   await layout('approve')
-  deepEqual(calls, ['example-plan', 'example-plan', fixture.model])
+  deepEqual(calls, ['example-plan', 'example-plan', fixture.model, 'example-plan', 'example-plan'])
   await click('退回修改')
   await p.getByText(/已暂停，原稿保留/).waitFor()
   equal((await a.read()).captionVersions.length, 0)
+})
+
+test('multi-call consent binds both channels and expires on a service failure, retry reuses the checked draft', async (t) => {
+  const calls = []
+  const { a } = await setup(t, async (url, init) => {
+    const body = JSON.parse(init.body)
+    const name = body.tools?.[0]?.name
+    calls.push(name || 'writer')
+    if (!name) return Response.json(chat({ title: '早餐', description: '简单早餐', shots:
+      ['洗菜', '切菜', '下锅', '装盘'].map((line) => ({ line, visual: '厨房' })) }))
+    if (calls.length === 3) return new Response('private', { status: 429 })
+    const data = JSON.parse(body.input)
+    const args = name === 'plan_creation'
+      ? { goal: '早餐', tools: ['write'], shot: 0, seconds: 10, response: '', ideas: [] }
+      : { tool: data.frames ? 'review' : 'arrange', shots: 0 }
+    return Response.json({ status: 'completed', output: [
+      { type: 'function_call', name, arguments: JSON.stringify(args) },
+    ] })
+  })
+  await a.post('agent/model', { ...fixture, purpose: 'planner', provider: 'openai' })
+  await a.post('agent/model', fixture)
+  const grant = { rounds: { planner: 7, writer: 2 }, plannerRevision: 1, writerRevision: 1, modelRevision: 1, allowCloud: true }
+  const op = { ...await talk(a, 1), ...grant, mode: 'auto' }
+  await a.post('agent', { ...op, writerRevision: 0 }, 409)
+  await a.post('agent', { ...op, rounds: { planner: 100, writer: 100 } }, 403)
+  equal(calls.length, 0)
+  const token = await a.post('agent', op)
+  const failed = await finish(a, token)
+  equal(failed.turns.at(-1).phase, 'failed')
+  equal(failed.board.revision, 0)
+  equal(failed.retryLoop, true)
+  doesNotMatch(JSON.stringify(failed), /private|fixture-model-alpha/)
+  const resume = { id: randomUUID(), episode: token.episode, retry: token.id, ...grant }
+  await a.post('agent', { ...resume, allowCloud: false }, 403)
+  await a.post('agent', { ...resume, rounds: null }, 403)
+  deepEqual(calls, ['plan_creation', 'writer', 'next_action'])
+  const saved = await finish(a, await a.post('agent', resume))
+  equal(saved.flow.gate, 'draft', saved.turns.at(-1).reply)
+  deepEqual(calls, ['plan_creation', 'writer', 'next_action', 'next_action', 'next_action'])
 })

@@ -24,7 +24,7 @@ const instructions = [
   '用户指定的总秒数填写 seconds，未要求填 0。除了 topics、title 和 answer，其余 response 留空。不要输出推理过程或附加字段。',
 ].join('\n')
 
-const step = (tool, status = 'pending') => ({ role: 'tool', tool, title: labels[tool], status })
+export const step = (tool, status = 'pending') => ({ role: 'tool', tool, title: labels[tool], status })
 export const initialFlow = () => ({ goal: '', steps: [step('plan', 'generating')] })
 
 // The model can order only these dependencies. Approval, export checks and upload are not model actions.

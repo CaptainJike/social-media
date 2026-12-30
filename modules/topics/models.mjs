@@ -58,3 +58,6 @@ export function catalogUrl(profile) {
   const { endpoint } = target(profile)
   return endpoint.replace(/\/(?:chat\/completions|responses)$/, '/models')
 }
+
+// Maximum calls per explicitly approved creative segment, including the initial plan.
+export const loopLimits = { planner: 7, writer: 2 }
