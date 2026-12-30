@@ -20,7 +20,7 @@ def connection(write=False):
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
     try:
-        if db.execute("PRAGMA user_version").fetchone()[0] != 16:
+        if db.execute("PRAGMA user_version").fetchone()[0] not in (16, 17):
             raise ValueError("草稿数据库版本不兼容")
         with db:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")

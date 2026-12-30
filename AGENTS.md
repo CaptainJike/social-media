@@ -83,7 +83,7 @@
 | media-parser | 当前链接解析依赖 `vendor/media-parser/` 的精简源码与 Python 依赖。保留 [NOTICE](vendor/media-parser/NOTICE.md)、版本及许可证。验证替代前不得删除在用模块 |
 | [抖音上传助手](modules/publishing/douyin_upload.mjs) | 移植 MIT 单视频脚本到 Node.js。账号和选片确认由工作台管理，禁止用审片通过替代上传授权。不得自动点击发布、暂存或定时。通过 `npm run setup:douyin` 核验共享驱动，`node --test tests/douyin.test.mjs` 用模拟网页回归，禁止接入真实账号。 |
 | SocialScript | 已借鉴发布文案与口播分离的做法。工作台独立实现，不新增对原仓库或其云端语音服务的运行依赖 |
-| AI 蒸馏 | 按账号配置。仅在逐次确认后向 OpenAI 发送选中口播、时间码和标题。离线模式通过 `npm run model:distill` 按需准备，模型不入包。云端测试只用合成数据和模拟接口，运行 `node --test tests/knowledge.test.mjs`。 |
+| 创作 Agent 和 AI 蒸馏 | 按账号和用途分别配置模型。每次调用 API 前确认服务、地址、内容和费用风险。蒸馏限选中口播、时间码和标题，Agent 限已确认的创作文字与素材数量、时长要求。密钥只留本次服务内存，切换地址不可转发。离线模式通过 `npm run model:distill` 按需准备，模型不入包。API 测试只用合成数据和模拟接口，运行 `node --test tests/models.test.mjs tests/knowledge.test.mjs tests/agent.test.mjs`。 |
 | Ego Lite | 可选浏览器辅助。用于创作者中心、检索、界面核实与已授权操作。优先通过已接通的解析和转写能力取得口播 |
 
 ## 5. 独立制作与兼容性

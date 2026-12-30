@@ -2,10 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { referenceStore, transaction } from './database.mjs'
 import { check } from '../modules/input.mjs'
 import { analyzeSamples } from '../modules/topics/distill.mjs'
-import { manifest } from '../tools/runtime.mjs'
-
-const defaults = { provider: 'openai', model: 'gpt-6.3-astra', effort: 'high', revision: 0 }
-const efforts = ['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+import { models } from './models.mjs'
 
 export function analyses(db) {
   const versions = new Map(db.all('SELECT id,version FROM breakdowns').map((r) => ['ref:' + r.id, r.version]))
@@ -50,48 +47,22 @@ function samples(db, action) {
 
 // Secrets and the in-flight lock belong to one live workspace, never to the process.
 export function distillation(db, dir, transport) {
-  let key = '',
-    running = false
-  function config() {
-    const saved = db.get('SELECT provider,model,effort,revision FROM analysis_preferences')
-    return { ...(saved || defaults), hasKey: !!key, efforts, localModel: manifest.distill.name }
-  }
-  function configure({ provider, model, effort, revision, credential, forget }) {
+  const settings = models(db, 'knowledge', transport)
+  let running = false
+  function configure(action) {
     check(!running, '请等待本次分析结束', 409)
-    check(
-      ['local', 'openai'].includes(provider) &&
-        efforts.includes(effort) &&
-        typeof model === 'string' &&
-        /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,159}$/.test(model),
-      '请核对模型 ID、服务和推理强度',
-    )
-    check(
-      !credential || (typeof credential === 'string' && /^[!-~]{8,512}$/.test(credential)),
-      '请核对 API 密钥格式',
-    )
-    transaction(db, () => {
-      check(config().revision === revision, '模型配置已变化，请刷新后重试', 409)
-      db.run(
-        'INSERT OR REPLACE INTO analysis_preferences VALUES(1,?,?,?,?)',
-        provider,
-        model,
-        effort,
-        revision + 1,
-      )
-    })
-    key = forget ? '' : credential || key
-    return config()
+    return settings.configure(action)
   }
   async function run(action, signal) {
     const { kind, sources, versions } = action
-    const configNow = config()
-    check(configNow.revision === action.revision, '模型配置已变化，请刷新后重新确认', 409)
+    const configNow = settings.current(action.revision)
     const local = configNow.provider === 'local'
-    check(local || action.allowCloud === true, '请确认本次发送口播至 OpenAI', 403)
+    check(local || action.allowCloud === true, '请确认本次发送口播至所选模型', 403)
     const records = samples(db, action)
     const engine = {
       provider: configNow.provider,
       model: local ? configNow.localModel : configNow.model,
+      ...(configNow.provider === 'custom' ? { protocol: configNow.protocol, endpoint: configNow.endpoint } : {}),
       effort: local ? 'default' : configNow.effort,
     }
     const fingerprint = createHash('sha256')
@@ -102,7 +73,8 @@ export function distillation(db, dir, transport) {
     check(!running, '当前账号正在分析，请稍后重试', 409)
     running = true
     try {
-      const report = await analyzeSamples({ records, kind, ...engine, key, dir, transport, signal })
+      const infer = local ? undefined : settings.infer(configNow)
+      const report = await analyzeSamples({ records, kind, ...engine, dir, infer, signal })
       return transaction(db, () => {
         check(!signal.aborted, '分析已取消', 409)
         samples(db, action)
@@ -137,5 +109,5 @@ export function distillation(db, dir, transport) {
       running = false
     }
   }
-  return { config, configure, run }
+  return { config: settings.config, test: settings.test, configure, run }
 }

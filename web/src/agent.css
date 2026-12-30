@@ -87,6 +87,8 @@
 .agent-studio .agent-quick { font-size: 14px; margin-top: var(--control-gap); }
 .agent-studio .agent-quick select { margin: 0; width: auto; max-width: 100%; background-color: transparent; border-color: transparent; color: var(--blue); }
 .agent-studio .agent-quick small { margin-left: auto; color: var(--muted); font-size: 13px; }
+.agent-studio .agent-quick .link[aria-label="模型设置"] { min-width: 0; max-width: min(100%, 280px); white-space: nowrap; }
+.agent-studio .agent-quick .link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-studio .agent-starters { font-size: 14px; justify-content: center; margin: var(--panel-gap) 0 34px; }
 .agent-studio .agent-starters button { border-radius: 24px; }
 .agent-studio .agent-options { font-size: 14px; padding-top: var(--field-gap); }

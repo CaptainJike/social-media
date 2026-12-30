@@ -102,7 +102,7 @@ test('Agent: isolate the same request and file name, resume project, revise one 
   const until = async (phase) => {
     for (let i = 0; i < 250; i++) {
       const state = await a.post('douyin', { episode, version, mode: 'status' })
-      if (state.job?.phase === phase) return state
+      if (state.job?.phase === phase && (phase !== 'checked' || !state.job.active)) return state
       assert(state.job?.active, state.job?.message)
       await sleep(100)
     }
@@ -193,7 +193,7 @@ test('Agent: upgrade a v15 account without adding history or replacing preferenc
   old.close()
   const db = openDatabase(dir)
   try {
-    equal(db.get('PRAGMA user_version').user_version, 16)
+    equal(db.get('PRAGMA user_version').user_version, 17)
     equal(db.get('SELECT style FROM profile').style, '合成测试风格')
     equal(db.get('SELECT COUNT(*) n FROM agent_runs').n, 0)
     equal(db.get('SELECT COUNT(*) n FROM topic_scripts').n, 0)

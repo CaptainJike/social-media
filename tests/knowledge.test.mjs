@@ -431,6 +431,28 @@ test('browser: configure, decline then run video analysis, reuse in topic and ap
   deepEqual(errors, [])
 })
 
+test('custom knowledge calls validate consent and cache results separately per endpoint', async (t) => {
+  const calls = []
+  const { a, dir, space } = await setup(t, async (url, init) => {
+    calls.push([url, JSON.parse(init.body)])
+    return Response.json({ choices: [{ message: { content: JSON.stringify(mockResult) } }] })
+  })
+  seedAI(dir, a, '测试')
+  const send = (body) => post(space(a) + '/api/knowledge', body)
+  const settings = { ...configure, provider: 'custom', credential: 'fixture-only', protocol: 'chat' }
+  for (const [i, baseUrl] of ['https://first.example.org/v1', 'https://second.example.org/v1'].entries()) {
+    const saved = await send({ ...settings, baseUrl, revision: i })
+    equal(saved.status, 200)
+    const action = { ...analyze, revision: i + 1 }
+    equal((await send({ ...action, allowCloud: false })).status, 403)
+    equal((await (await send(action)).json()).cached, false)
+    equal((await (await send(action)).json()).cached, true)
+    equal(calls[i][0], baseUrl + '/chat/completions')
+    doesNotMatch(calls[i][1].messages[1].content, /私有|旧文本|ref:/)
+  }
+  equal(calls.length, 2)
+})
+
 test('upgrading a v13 workspace preserves manual cards and adds empty analysis tables', (t) => {
   const dir = tempDir(t, 'knowledge-upgrade-')
   const old = openDatabase(dir)
@@ -444,7 +466,7 @@ test('upgrading a v13 workspace preserves manual cards and adds empty analysis t
   const db = openDatabase(dir)
   equal(db.prepare('SELECT body FROM knowledge_cards').get().body, note.body)
   equal(db.prepare('SELECT count(*) AS n FROM knowledge_analysis').get().n, 0)
-  equal(db.prepare('PRAGMA user_version').get().user_version, 16)
+  equal(db.prepare('PRAGMA user_version').get().user_version, 17)
   deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
   db.close()
 })

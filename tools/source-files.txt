@@ -46,11 +46,13 @@ modules/publishing/douyin_upload.mjs
 modules/publishing/douyin_upload.py
 modules/publishing/operations.mjs
 modules/topics/commands.mjs
+modules/topics/cloud.mjs
 modules/topics/dates.mjs
 modules/topics/director.mjs
 modules/topics/distill.mjs
 modules/topics/feed.mjs
 modules/topics/labels.mjs
+modules/topics/models.mjs
 modules/topics/preferences.mjs
 modules/topics/preflight.mjs
 modules/topics/records.mjs
@@ -102,6 +104,8 @@ storage/migrations/013-knowledge.sql
 storage/migrations/014-distillation.sql
 storage/migrations/015-operations.sql
 storage/migrations/016-agent.sql
+storage/migrations/017-models.sql
+storage/models.mjs
 storage/retention.mjs
 storage/returns.mjs
 storage/scores.mjs
@@ -124,6 +128,7 @@ tests/knowledge.test.mjs
 tests/media-parser.test.mjs
 tests/media_worker_test.py
 tests/migration.test.mjs
+tests/models.test.mjs
 tests/operations.test.mjs
 tests/p0-baseline.test.mjs
 tests/production.test.mjs
@@ -226,6 +231,7 @@ web/src/knowledge.css
 web/src/knowledge.jsx
 web/src/ledger.jsx
 web/src/main.jsx
+web/src/model-settings.jsx
 web/src/operations.css
 web/src/overview.jsx
 web/src/production.css

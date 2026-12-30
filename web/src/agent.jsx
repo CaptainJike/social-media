@@ -12,11 +12,15 @@ import {
 import { findId, projectVersions } from './versions.mjs'
 import { ratios } from '../../modules/topics/preferences.mjs'
 import { RuntimeTools } from './runtime'
+import { ModelSettings } from './model-settings'
+import { modelLabel } from '../../modules/topics/models.mjs'
 import './agent.css?lazy'
 
 const Douyin = deferred(() => import('./douyin'), 'Douyin')
 const Publication = deferred(() => import('./publish'), 'Edit')
-const phases = { writing: '正在本机写稿', cutting: '正在剪辑素材', exporting: '正在合成字幕' }
+const phases = { writing: '正在写稿', cutting: '正在剪辑素材', exporting: '正在合成字幕' }
+const hasModel = (s) => s.agentModel?.provider && s.agentModel.provider !== 'local'
+  ? !s.agentModel.requiresKey || s.agentModel.hasKey : s.runtime.distill
 const seconds = (frames) => +(frames / 30).toFixed(2)
 const covers = (asset) => asset.url && asset.usage !== 'overlay' &&
   (asset.type === 'image' || (asset.type === 'video' && (!asset.format || asset.format.toLowerCase() === 'mp4')))
@@ -150,7 +154,7 @@ function Compose({ topic, board, last, focus, setFocus, selected, change, locked
   const { s, refresh } = useApp()
   const input = useRef()
   const files = useRef()
-  const [mode, setMode] = useState(s.runtime.distill && !original ? 'write' : 'script')
+  const [mode, setMode] = useState(hasModel(s) && !original ? 'write' : 'script')
   const [options, expand] = useState(false)
   const [ratio, frame] = useState(null)
   const [only, pause] = useState(false)
@@ -160,27 +164,27 @@ function Compose({ topic, board, last, focus, setFocus, selected, change, locked
   const hasBoard = !!board?.shots.length
   const disabled = locked || task.busy
   const modes = [
-    ...(s.runtime.distill ? [['write', 'Agent 创作'], ['talk', '只聊选题']] : []),
+    ...(hasModel(s) ? [['write', 'Agent 创作'], ['talk', '只聊选题']] : []),
     ['script', '按原稿剪辑'],
     ...(hasBoard ? [['cut', '按分镜剪辑'], ['title', '改发布标题']] : []),
   ]
   useEffect(() => {
     if (focus != null) {
-      setMode(s.runtime.distill ? 'write' : 'script')
+      setMode(hasModel(s) ? 'write' : 'script')
       input.current?.focus({ preventScroll: true })
     }
   }, [focus])
   useEffect(() => {
-    if (original || !s.runtime.distill) setMode('script')
+    if (original || !hasModel(s)) setMode('script')
     else setMode('write')
-  }, [s.runtime.distill, original])
+  }, [hasModel(s), original])
   useEffect(() => {
     if (last?.id) {
       expand(false)
       duration('')
       frame(null)
       pause(false)
-      if (s.runtime.distill) setMode('write')
+      if (hasModel(s)) setMode('write')
     }
   }, [last?.id])
   async function add(items) {
@@ -264,7 +268,8 @@ function Compose({ topic, board, last, focus, setFocus, selected, change, locked
           按分镜剪辑
         </Action> : null}
         <small>{task.busy ? '正在导入…' : mode === 'talk' ? '只讨论，不改稿' : only && mode !== 'cut' ? '写完先停' :
-          s.runtime.distill && mode === 'write' ? '本地 Qwen · 不外发' : '本机处理'}</small>
+          mode === 'write' && s.agentModel?.provider !== 'local' ? '发送前确认' : '本机处理'}</small>
+        {s.agentModel && <ModelSettings agent ai={s.agentModel} change={() => refresh()} disabled={disabled} />}
       </div>
       {options && <div className="agent-options">
         <Pair>
@@ -272,14 +277,16 @@ function Compose({ topic, board, last, focus, setFocus, selected, change, locked
           <Field label="目标秒数" placeholder="自动分配" type="number" min="0.2" step="0.1" max="300" value={seconds} onValue={duration} />
         </Pair>
         <label><input type="checkbox" checked={only} onChange={(e) => pause(e.target.checked)} /> 先给我看稿，暂不剪辑</label>
-        <Hint>按附件顺序分配镜头。模型只读取文字和文件名。保留素材原声，不生成配音。视频太短时按实际时长剪辑。</Hint>
+        <Hint>按附件顺序分配镜头。本地模型读取文字和文件名，API 只读取文字与素材数量。保留素材原声，不生成配音。视频太短时按实际时长剪辑。</Hint>
       </div>}
       <Alert>{task.error}</Alert>
-      {!s.runtime.distill && <Fold title="启用本地 Agent 写稿"><RuntimeTools part="distill" /></Fold>}
+      {!hasModel(s) && (s.agentModel?.requiresKey
+        ? <Hint>服务重启后需在模型设置里补填密钥。当前可直接按原稿剪辑。</Hint>
+        : <Fold title="启用本地 Agent 写稿"><RuntimeTools part="distill" /></Fold>)}
       {!s.runtime.captions && <RuntimeTools part="captions" />}
       {empty && !topic && (
         <div className="agent-starters">
-          {s.runtime.distill && <Action soft onClick={() => {
+          {hasModel(s) && <Action soft onClick={() => {
             setMode('talk')
             setMessage('结合我的账号方向，给我三个今天能拍的选题，告诉我最推荐哪一个。')
             input.current.focus()
@@ -350,7 +357,7 @@ export function Agent({ episode, topic, theme, manage }) {
       setOriginal(t.original)
       setMessage((v) => v || t.original)
     }
-    else setMessage((v) => v || (s.runtime.distill ? '围绕「' + base?.title + '」写一条短视频。' : base?.hook || ''))
+    else setMessage((v) => v || (hasModel(s) ? '围绕「' + base?.title + '」写一条短视频。' : base?.hook || ''))
   }, trouble)
   useLoad([last?.id, last?.phase, generation], active && ((signal) => api('agent/status/' + last.id, null, signal)),
     (value) => {
@@ -390,6 +397,16 @@ export function Agent({ episode, topic, theme, manage }) {
     else if (input.mode === 'write' && /^(?:开始|直接|帮我)?(?:按分镜)?(?:剪辑|出片|生成样片)[吧。！!]*$/.test(input.prompt) && lines.length)
       next = { ...input, mode: 'cut', focus: null, scriptOnly: false }
     if (next.mode === 'write' && /先(?:只)?(?:看稿|写稿|写脚本)|不要剪|先别剪|暂不剪/.test(input.prompt)) next = { ...next, scriptOnly: true }
+    const writes = next.retry ? data?.retryWrites : ['write', 'talk'].includes(next.mode)
+    if (writes && s.agentModel) {
+      const choice = s.agentModel
+      if (!hasModel(s)) return task.fail('请先在模型设置中准备好写作模型。')
+      const external = choice.provider !== 'local'
+      if (external && !window.confirm('本次调用 ' + modelLabel(choice) + '\n' + choice.endpoint +
+        '\n将发送指令、选题、账号风格与受众、当前台词、最近最多四轮对话、素材数量和时长要求。' +
+        '不发送文件名、音视频或图片。可能按用量计费。\n\n确认发送本次请求？')) return
+      next = { ...next, modelRevision: choice.revision, allowCloud: external }
+    }
     await task.run(async (signal) => {
       const item = await api('agent', {
         id: crypto.randomUUID(), episode, topic, revision: board?.revision ?? 0, workspaceRevision: s.revision, ...next,
@@ -400,7 +417,8 @@ export function Agent({ episode, topic, theme, manage }) {
   const close = () => show(null)
   const title = copy.title && episode ? copy.title : base?.title || '创作 Agent'
   const wantReview = current && !active
-  const lastMessage = active ? phases[last.phase] + (progress?.percent ? ' · ' + Math.round(progress.percent) + '%' : '…')
+  const status = last?.phase === 'writing' && data?.model ? modelLabel(data.model) + ' · 正在创作' : phases[last?.phase]
+  const lastMessage = active ? status + (progress?.percent ? ' · ' + Math.round(progress.percent) + '%' : '…')
     : last?.phase === 'ready' && current?.result === '通过' ? '这一版已定稿。发布记录和复盘进度会保存在这条作品下。'
       : last?.reply
   const invalid = topic && base?.status !== '候选'
@@ -428,8 +446,8 @@ export function Agent({ episode, topic, theme, manage }) {
           <div className="agent-welcome">
             <Sparkles aria-hidden="true" />
             <h2>{history.length ? '今天想拍什么？' : '制作第一条视频'}</h2>
-            <p>{s.runtime.distill ? '告诉我选题，我来写脚本。附上图片或视频，就能一起剪出样片。' :
-              '粘贴脚本，加上图片或视频就能剪出样片。安装本地模型后也可以直接聊选题。'}</p>
+            <p>{hasModel(s) ? '告诉我选题，我来写脚本。附上图片或视频，就能一起剪出样片。' :
+              '粘贴脚本，加上图片或视频就能剪出样片。设置写作模型后也可以直接聊选题。'}</p>
           </div>
         )}
         {invalid && <p role="alert">这条选题已立项或已移动。<Link text href="#topics">回选题池</Link></p>}
@@ -467,7 +485,7 @@ export function Agent({ episode, topic, theme, manage }) {
         {wantReview && <Delivery v={current} copy={copy} revision={board.revision} locked={locked} open={dialog} save={show}
           redo={() => {
             setFocus(null)
-            setMessage(s.runtime.distill ? '重做一版，保持原有镜头顺序，' : board.script)
+            setMessage(hasModel(s) ? '重做一版，保持原有镜头顺序，' : board.script)
             editor.current?.querySelector('textarea')?.focus()
           }} />}
         {!!data?.ideas.length && !active && !lines.length && <div className="agent-starters">

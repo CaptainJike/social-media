@@ -19,7 +19,7 @@ const brief = [
 
 function clean(value, max) {
   check(typeof value === 'string' && value.trim() && value.trim().length <= max && !value.includes('\0'),
-    '本地模型输出为空或太长，请缩短要求后重试。', 422)
+    '模型输出为空或太长，请缩短要求后重试。', 422)
   return value.trim()
 }
 
@@ -61,9 +61,9 @@ export async function direct({ dir, signal, context, focus, talk, count, infer =
     if (single) return lines[0]
     return { title: clean(result.title, 90), description: clean(result.description, 1000), shots: lines }
   } catch (e) {
-    if (signal.aborted) fail('已停止本地写作', 409)
-    if (deadline.aborted) fail('本地写作超时，可缩短要求后重试。', 504)
+    if (signal.aborted) fail('已停止写作', 409)
+    if (deadline.aborted) fail('写作超时，可缩短要求后重试。', 504)
     if (e.status) throw e
-    fail('本地模型未能完成写作，请检查模型和可用内存，或直接粘贴脚本。', 503)
+    fail('模型未能完成写作，请检查模型设置，或直接粘贴脚本。', 503)
   }
 }

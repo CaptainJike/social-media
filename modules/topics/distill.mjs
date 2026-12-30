@@ -105,7 +105,7 @@ function inputFor(records, local) {
 }
 
 export async function localCompletion({ dir, instructions, input, signal, outputSchema = schema }) {
-  if (!capabilities(dir).distill) fail('请先准备本地蒸馏模型，或切换为 OpenAI。', 503)
+  if (!capabilities(dir).distill) fail('请先准备本地模型，或在模型设置里选择 API。', 503)
   const temp = mkdtempSync(join(dir, '.distill-'))
   try {
     const path = join(temp, 'input')
@@ -152,64 +152,19 @@ export async function localCompletion({ dir, instructions, input, signal, output
   }
 }
 
-async function openAI({ model, effort, instructions, input, key, signal, transport }) {
-  if (!key) fail('请先为当前账号设置 OpenAI API 密钥。', 400)
-  const headers = new Headers({ 'Content-Type': 'application/json' })
-  headers.set('Authorization', 'Bearer ' + key)
-  const response = await transport('https://api.openai.com/v1/responses', {
-    method: 'POST',
-    redirect: 'error',
-    signal,
-    headers,
-    body: JSON.stringify({
-      model,
-      instructions,
-      input,
-      store: false,
-      ...(effort === 'default' ? {} : { reasoning: { effort } }),
-      text: {
-        format: { type: 'json_schema', name: 'distillation', strict: true, schema: cloudSchema },
-      },
-    }),
-  })
-  if (!response.ok)
-    fail(
-      {
-        400: '模型、推理强度或上下文不兼容，请调整配置或样本。',
-        401: '密钥无效，请重新设置。',
-        403: '当前密钥没有访问权限。',
-        404: '请核对模型 ID 和访问权限。',
-        429: '请检查额度或稍后重试。',
-      }[response.status] || 'OpenAI 服务暂不可用，请稍后重试。',
-    )
-  const data = await response.json()
-  if (data.status !== 'completed') fail('OpenAI 未完成本次分析，未保存。')
-  const text = data.output
-    ?.flatMap((x) => x.content || [])
-    .find((x) => x.type === 'output_text')?.text
-  return { text, usage: { input: data.usage?.input_tokens, output: data.usage?.output_tokens } }
-}
-
-export async function analyzeSamples({
-  records,
-  kind,
-  provider,
-  signal,
-  transport = fetch,
-  ...options
-}) {
+export async function analyzeSamples({ records, kind, provider, signal, dir, infer }) {
   const local = provider === 'local'
   const { input, sampled } = inputFor(records, local)
   const deadline = AbortSignal.timeout(900000)
   const args = {
-    ...options,
-    transport,
+    dir,
+    outputSchema: local ? schema : cloudSchema,
     input,
     instructions: prompt(kind, local),
     signal: AbortSignal.any([deadline, signal]),
   }
   try {
-    const { text, usage } = await (local ? localCompletion : openAI)(args)
+    const { text, usage } = await (local ? localCompletion : infer)(args)
     let result
     try {
       result = JSON.parse(text)
@@ -274,7 +229,7 @@ export async function analyzeSamples({
     fail(
       local
         ? '本地推理失败，请检查组件和可用内存。'
-        : '无法连接 OpenAI，请检查网络。请求可能已计费，请核对后再试。',
+        : '无法连接模型服务，请检查网络。请求可能已计费，请核对后再试。',
     )
   }
 }

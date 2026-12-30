@@ -1,122 +1,29 @@
-import { useTask, useLoad } from './task'
+import { useLoad } from './task'
 import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { Sparkles, Settings2 } from 'lucide-react'
+import { Sparkles } from 'lucide-react'
 import { api } from './scope'
-import { Actions, formValues, Action, Alert, Field, Modal, useApp, Empty, Fold, Hint } from './ui'
-import { RuntimeTools } from './runtime'
+import { Actions, Action, Field, useApp, Empty, Fold } from './ui'
+import { ModelSettings } from './model-settings'
+import { modelLabel, providers } from '../../modules/topics/models.mjs'
+export { ModelSettings }
 
 export const request = (body, signal, suffix = '') =>
   api('knowledge' + suffix, body, signal, '知识库读取失败')
-
-export function ModelSettings({ ai, change, disabled }) {
-  const [open, show] = useState(false)
-  const { busy, error, fail, run } = useTask()
-  const [provider, select] = useState(ai.provider)
-  const close = () => show(false)
-  function update(values) {
-    return run(async () => {
-      change(
-        await request({
-          type: 'configure',
-          revision: ai.revision,
-          provider,
-          model: ai.model,
-          effort: ai.effort,
-          ...values,
-        }),
-      )
-      close()
-    })
-  }
-  return (
-    <>
-      <Action
-        disabled={disabled}
-        onClick={() => {
-          select(ai.provider)
-          fail('')
-          show(true)
-        }}
-        icon={Settings2}
-      >
-        模型设置
-      </Action>
-      {open &&
-        createPortal(
-          <Modal
-            title="蒸馏模型设置"
-            close={close}
-            onSubmit={(e) => {
-              e.stopPropagation()
-              update(formValues(e))
-            }}
-          >
-            <Field
-              label="当前账号的分析方式"
-              value={provider}
-              onValue={select}
-              options={[
-                ['openai', 'OpenAI API'],
-                ['local', '本机离线 · ' + ai.localModel],
-              ]}
-            />
-            {provider === 'openai' ? (
-              <>
-                <Field name="model" label="模型 ID" value={ai.model} required maxLength={160} />
-                <Field
-                  name="effort"
-                  label="推理强度"
-                  value={ai.effort}
-                  options={ai.efforts.map((e) => [e, e === 'default' ? '使用模型默认值' : e])}
-                />
-                <Field
-                  name="credential"
-                  label="OpenAI API 密钥"
-                  type="password"
-                  autoComplete="off"
-                  placeholder={ai.hasKey ? '已配置，留空保留' : '仅当前账号本次服务有效'}
-                />
-                <Hint>
-                  密钥仅保留在本机服务内存，重启后需重填。每次确认后向 api.openai.com 发送所选样本，按 API
-                  用量计费。若模型不支持推理强度，请选默认值。
-                </Hint>
-              </>
-            ) : (
-              <RuntimeTools part="distill" compact={false} />
-            )}
-            <Alert>{error}</Alert>
-            <footer>
-              {ai.hasKey && (
-                <Action disabled={busy} onClick={() => update({ forget: true, provider: ai.provider })}>
-                  清除密钥
-                </Action>
-              )}
-              <button type="submit" className="primary" disabled={busy}>
-                保存模型设置
-              </button>
-            </footer>
-          </Modal>,
-          document.body,
-        )}
-    </>
-  )
-}
 
 export function Analyze({ ai, change, selected, kind, valid, busy, lock, done }) {
   const { s } = useApp()
   const current = useRef()
   const [error, fail] = useState('')
   useEffect(() => () => current.current?.abort(), [])
-  const cloud = ai.provider === 'openai'
-  const model = cloud ? ai.model + ' · ' + ai.effort : ai.localModel
-  const ready = cloud ? ai.hasKey : s.runtime.distill
+  const cloud = ai.provider !== 'local'
+  const model = cloud ? modelLabel(ai) + (ai.effort === 'default' ? '' : ' · ' + ai.effort) : ai.localModel
+  const ready = cloud ? (!ai.requiresKey || ai.hasKey) : s.runtime.distill
   async function run() {
     if (current.current || !valid || !ready) return
     if (
       cloud &&
       !window.confirm(
-        '确认调用 OpenAI API 进行' +
+        '确认调用 ' + ai.endpoint + ' 进行' +
           kind +
           '？\n' +
           model +
@@ -157,7 +64,6 @@ export function Analyze({ ai, change, selected, kind, valid, busy, lock, done })
         <Sparkles /> AI 深度分析
       </strong>
       <small>
-        {cloud ? 'OpenAI · ' : '本机 · '}
         {model}
       </small>
       <small>
@@ -199,7 +105,7 @@ export function Report({ analysis: a }) {
         <Sparkles /> AI 深度分析 · {a.samples.length} 条样本
       </strong>
       <small>
-        {a.model} · {a.effort} · {a.sampled ? '节选口播' : '完整口播'} ·{' '}
+        {providers[a.provider]?.label} · {a.model} · {a.effort} · {a.sampled ? '节选口播' : '完整口播'} ·{' '}
         {new Date(a.created).toLocaleDateString()}
       </small>
       {a.usage?.input != null && (

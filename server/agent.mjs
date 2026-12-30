@@ -14,9 +14,8 @@ const projectId = (s) => typeof s === 'string' && /^[\w-]{1,128}$/.test(s)
 const titleOf = (text) => Array.from(text.split(/\r?\n/)[0]).slice(0, 40).join('')
 const durations = (shots) => +(shots.reduce((n, s) => n + s.frames, 0) / 30).toFixed(2)
 
-// Per-workspace runner. The model only supplies prose. The execution path has no
-// access to credentials, external applications, billing, approvals or publishing.
-export function creator({ store, dir, refresh, settings, profile, processor, acquire, retain, infer }) {
+// Bind the confirmed account model before accepting work. Only prose can come back from it.
+export function creator({ store, dir, refresh, settings, profile, processor, acquire, retain, writing, infer }) {
   const db = store.db
   let running, closed = false
   db.run("UPDATE agent_runs SET phase='stopped',reply='本机服务已重启。请核对已保存的进度后继续。' WHERE " + active)
@@ -36,6 +35,8 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
     const request = row ? JSON.parse(row.request) : {}
     return {
       board, turns, mode: request.mode, ideas: request.ideas || [],
+      model: request.model,
+      retryWrites: row && row.revision === request.revision && ['write', 'talk'].includes(request.mode),
       retryable: !!row && ['failed', 'stopped'].includes(row.phase) && row.revision === board.revision,
       selected: request.assets || [],
     }
@@ -87,8 +88,19 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
     check(assets.every((a) => catalog.has(a)), '请从当前账号选择可用素材。', 404)
     const before = episode ? readBoard(db, episode, opts.ratio) : { revision: 0, shots: [], ratio: opts.ratio }
     check(before.revision === revision, '分镜已更新，请重新载入本作品。', 409)
+    let generate = infer, model
     if (mode === 'write' || mode === 'talk') {
-      check(infer || capabilities(dir).distill, '请先安装本地写作模型，或切换到原稿模式。', 503)
+      const config = writing.config()
+      const { provider, revision, protocol, endpoint, effort } = config
+      const local = provider === 'local'
+      check((local && action.modelRevision == null) || action.modelRevision === revision,
+        '写作模型已变更，请刷新页面后重新确认。', 409)
+      if (local) check(infer || capabilities(dir).distill, '请先设置写作模型，或切换到原稿模式。', 503)
+      else {
+        check(action.allowCloud === true, '请确认本次调用所选模型。', 403)
+        generate = writing.infer(config)
+      }
+      model = { provider, model: config.model, protocol, endpoint, effort, revision }
       check(prompt.length <= 2000, '一次写作要求最多 2000 字，长稿请使用原稿模式。')
     }
     if (mode === 'write' && focus == null && before.shots.length) {
@@ -106,7 +118,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
       check(episode && prompt.length <= 90 && !/[\r\n]/.test(prompt), '标题最多 90 字。')
       check(!assets.length, '改标题时请先移除新选素材。')
     }
-    if (mode === 'write' && focus == null) check(assets.length <= 12, '本地写稿最多 12 镜。更多素材请用原稿模式。')
+    if (mode === 'write' && focus == null) check(assets.length <= 12, 'Agent 写稿最多 12 镜。更多素材请用原稿模式。')
     if (mode === 'cut') check(episode && before.shots.length, '请先生成分镜。')
     if (mode === 'script') check(splitScript(prompt).length <= 40, '原稿分句后超过 40 镜，请分段制作。')
     if (mode !== 'talk' && before.revision && mode !== 'script' && mode !== 'title')
@@ -119,7 +131,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
     ratio ??= before.ratio
     check(['horizontal', 'vertical', 'source', 'square'].includes(ratio), '画幅不正确。')
     const request = {
-      mode, focus, assets, revision, ratio, seconds, scriptOnly: !!scriptOnly,
+      mode, focus, assets, revision, ratio, seconds, scriptOnly: !!scriptOnly, model,
       nameProject: !topic && !episode && ['write', 'talk'].includes(mode) ? action.workspaceRevision + 1 : null,
     }
     if (episode && mode === 'write') {
@@ -152,7 +164,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
     const controller = new AbortController()
     running = { id, controller, percent: 0 }
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(1800000)])
-    execute({ id, episode, prompt, opts, before, request, signal }).catch((e) => {
+    execute({ id, episode, prompt, opts, before, request, signal, generate }).catch((e) => {
       const cancelled = controller.signal.aborted
       const error = cancelled ? '已停止。此前保存的内容仍在。' :
         signal.aborted ? '本地处理超时，请检查上次进度。' :
@@ -162,7 +174,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
     return { id, episode }
   }
 
-  async function execute({ id, episode, prompt, opts, before, request, signal }) {
+  async function execute({ id, episode, prompt, opts, before, request, signal, generate }) {
     const e = getEpisode(db, episode)
     const lib = refresh()
     const catalog = sources(lib, e)
@@ -180,14 +192,19 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
       const context = {
         要求: request.choice ? prompt + ' 仅围绕这个选题写稿：' + request.choice : prompt,
         选题: request.choice || title, 风格: account.style, 受众: account.audience,
-        参考: db.get('SELECT hook,evidence FROM topics JOIN episodes ON topics.id=episodes.topic WHERE episodes.id=?', episode),
+        参考: request.model.provider === 'local'
+          ? db.get('SELECT hook,evidence FROM topics JOIN episodes ON topics.id=episodes.topic WHERE episodes.id=?', episode)
+          : undefined,
         最近对话: request.choice ? [] : previous.slice(-4).map((t) => [t.prompt.slice(0, 400), t.reply.slice(0, 400)]),
         现有台词: rows.map((r) => r.line), 只改第几镜: focus == null ? undefined : focus + 1,
-        素材名称: assets.map((a) => catalog.get(a).title.slice(0, 80)), 目标秒数: seconds,
+        素材名称: request.model.provider === 'local' ? assets.map((a) => catalog.get(a).title.slice(0, 80)) : undefined,
+        素材数量: assets.length, 目标秒数: seconds,
       }
       const count = Math.min(12, (assets.length > 1 && assets.length) || rows.length || 4)
-      const result = await direct({ dir, signal, context, count, focus, talk: mode === 'talk', infer })
+      const result = await direct({ dir, signal, context, count, focus, talk: mode === 'talk', infer: generate })
       signal.throwIfAborted()
+      if (mode === 'write' && focus == null && request.model.provider !== 'local')
+        check(result.shots.length === count, '模型没有按要求返回 ' + count + ' 个分镜，请重试或更换模型。', 422)
       if (mode === 'talk') {
         const options = (result.ideas || []).map((idea, i) => (i + 1) + '. ' + idea)
         return commit(id, 'script', [...options, result.answer].join('\n'), {
