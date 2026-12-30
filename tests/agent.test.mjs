@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { server } from '../server/main.mjs'
 import { backup, restore } from '../tools/backup.mjs'
 import { tempDir, listen, request, accountClient, sampleMedia, chromePage, controls, checkLayout, oldStudio } from './helpers.mjs'
-import { openDatabase } from '../storage/database.mjs'
+import { schemaVersion, openDatabase } from '../storage/database.mjs'
 import { offline } from './douyin-fixture.mjs'
 
 const demo = {
@@ -193,7 +193,7 @@ test('Agent: upgrade a v15 account without adding history or replacing preferenc
   old.close()
   const db = openDatabase(dir)
   try {
-    equal(db.get('PRAGMA user_version').user_version, 17)
+    equal(db.get('PRAGMA user_version').user_version, schemaVersion)
     equal(db.get('SELECT style FROM profile').style, '合成测试风格')
     equal(db.get('SELECT COUNT(*) n FROM agent_runs').n, 0)
     equal(db.get('SELECT COUNT(*) n FROM topic_scripts').n, 0)
@@ -314,4 +314,64 @@ test('browser: an existing topic carries its complete original, opening line and
   equal(board.original, original)
   equal(board.script, original)
   equal(board.shots[0].asset, asset)
+})
+
+test('Agent plan resumes from persisted approvals, never across accounts, and stops at local publication prep', async (t) => {
+  const dir = tempDir(t, 'studio-plan-')
+  const data = join(dir, 'data')
+  const choices = ['光线的方向', '对比两个角度', '窗边逆光']
+  const calls = []
+  const model = async ({ tool, input }) => {
+    calls.push({ tool, input: JSON.parse(input) })
+    return { text: JSON.stringify(tool ? { goal: '短片', tools: ['topics', 'inspect', 'write', 'cut', 'package'],
+      shot: 0, seconds: 3, ideas: choices, response: '建议第一条。' } : demo) }
+  }
+  const { a, client, origin, stop } = await start(t, data, model)
+  const b = client((await request(origin + '/api/accounts', { name: '隔离' }, 201)).id)
+  const file = join(dir, 'studio.mp4')
+  sampleMedia(file, 'testsrc2=size=320x180:rate=30:duration=3', 'sine=frequency=480:duration=3')
+  const [asset, other] = await Promise.all([upload(a, file), upload(b, file)])
+  const auto = job({ mode: 'auto', plannerRevision: 0, modelRevision: 0, assets: [asset],
+    workspaceRevision: (await a.read()).revision, prompt: '请帮我找选题', ratio: 'source' })
+  await b.post('agent', auto, 404)
+  const [one, two] = await Promise.all([a.post('agent', auto), b.post('agent', { ...auto, assets: [other] })])
+  const [ideas, different] = await Promise.all([finish(a, one), finish(b, two)])
+  equal(ideas.flow.gate, 'idea')
+  equal(ideas.board.revision, 0)
+  deepEqual(ideas.ideas, choices)
+  equal(calls[0].tool, 'plan_creation')
+  const choose = { id: randomUUID(), parent: one.id, episode: one.episode, revision: 0, decision: 'idea', choice: 1 }
+  await b.post('agent', choose, 409)
+  await a.post('agent', { ...choose, choice: 90 }, 400)
+  const declined = await finish(b, await b.post('agent', { ...choose, episode: two.episode, decision: 'reject' }))
+  equal(declined.retryable, false)
+  equal(declined.board.revision, different.board.revision)
+  await stop()
+  const { a: current } = await start(t, data, model)
+  const draft = await current.post('agent', choose)
+  deepEqual(await current.post('agent', choose), draft)
+  const saved = await finish(current, draft)
+  equal(saved.flow.gate, 'draft', saved.turn.reply)
+  equal(saved.board.shots.length, 3)
+  equal(saved.board.shots[0].asset, asset)
+  equal(saved.flow.steps.find((s) => s.tool === 'inspect').status, 'completed')
+  equal(calls[2].input.选题, choices[1])
+  equal(calls[2].input.素材时长[0], 3)
+  equal((await current.read()).captionVersions.length, 0)
+  await current.post('agent', { ...choose, id: randomUUID() }, 409)
+  const approve = { id: randomUUID(), parent: draft.id, episode: one.episode, decision: 'draft', revision: 0 }
+  await current.post('agent', approve, 409)
+  const ready = await finish(current, await current.post('agent', { ...approve, revision: saved.board.revision }))
+  equal(ready.turn.phase, 'ready', ready.turn.reply)
+  equal(ready.flow.gate, 'review')
+  equal(calls.length, 3)
+  const { episode, version } = ready.turn
+  await current.cmd({ type: 'review', episode, version, boardRevision: ready.board.revision, result: '通过' })
+  const handoff = await current.post('agent/' + episode)
+  assert(handoff.flow.steps.every((s) => s.status === 'completed'))
+  equal(handoff.packet.version, version)
+  equal(handoff.packet.title, demo.title)
+  equal((await current.read()).publications.length, 0)
+  await current.cmd({ type: 'review', episode, version, boardRevision: ready.board.revision, result: '需修改' })
+  assert(!(await current.post('agent/' + episode)).packet)
 })

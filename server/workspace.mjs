@@ -83,6 +83,7 @@ export function workspace(
   const db = store(dir)
   const sql = db.db
   const ai = distillation(sql, dir, analysisTransport)
+  const planning = models(sql, 'planner', analysisTransport)
   const writing = models(sql, 'agent', analysisTransport)
   const returns = account.id ? monitor(sql, dir) : null
   let rendering = false,
@@ -115,7 +116,7 @@ export function workspace(
     }
   }
   const agent = creator({ store: db, dir, refresh, settings, profile, processor, acquire, retain,
-    writing, infer: agentInference })
+    writing, planning, infer: agentInference })
   const publisher = account.id && douyin(sql, dir, refresh, douyinWorker)
   const parser = mediaParser(dir, mediaWorker)
   const references = breakdowns(sql, mediaWorker, recognize, () => settings().options)
@@ -124,7 +125,9 @@ export function workspace(
     const needsMedia =
       (action.type === 'topic' && (action.asset || action.knowledge != null)) ||
       ['bind', 'attach', 'note', 'review', 'publication'].includes(action.type)
-    const state = db.run(action, needsMedia ? refresh() : undefined, settings().options)
+    const state = db.run(action, needsMedia ? refresh() : undefined, settings().options, (changes) => {
+      if (changes.reviews) agent.review(changes.reviews)
+    })
     if (action.type === 'review' && action.result === '通过') published(action.version)
     const binding = action.type === 'bind' || action.type === 'unbind'
     if (binding || action.type === 'attach') state.captionVersions = refresh().captionVersions
@@ -189,9 +192,11 @@ export function workspace(
     action: run,
     agent: (a) => a.mode === 'cancel' ? agent.cancel(a.id) : agent.enqueue(a),
     'agent/model'(a, res) {
-      if (a.type === 'test') return withSignal(res, (signal) => writing.test(a, signal))
+      check(a.purpose == null || ['agent', 'planner'].includes(a.purpose), '无效的创作模型用途。')
+      const model = a.purpose === 'planner' ? planning : writing
+      if (['test', 'list'].includes(a.type)) return withSignal(res, (signal) => model.test(a, signal))
       check(a.type === 'configure', '无效模型设置操作。')
-      return writing.configure(a)
+      return model.configure(a)
     },
     profile: updateProfile,
     settings: (a) => savePreferences(sql, account, a),
@@ -214,7 +219,7 @@ export function workspace(
       return result
     },
     knowledge(a, res) {
-      if (a.type === 'test') return withSignal(res, (signal) => ai.test(a, signal))
+      if (['test', 'list'].includes(a.type)) return withSignal(res, (signal) => ai.test(a, signal))
       if (a.type === 'configure') return ai.configure(a)
       if (a.type === 'distill') return withSignal(res, (signal) => ai.run(a, signal))
       return saveKnowledge(sql, refresh(), a)
@@ -320,6 +325,7 @@ export function workspace(
         profile: profile(),
         agentRuns: agent.recent(),
         agentModel: writing.config(),
+        plannerModel: planning.config(),
         ...past,
         production: { ...production(sql), ...past.production },
         topicScores: listTopicScores(sql),

@@ -6,7 +6,7 @@ import { existsSync, linkSync, mkdirSync, rmSync, symlinkSync, writeFileSync } f
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { registry } from '../storage/accounts.mjs'
-import { openDatabase } from '../storage/database.mjs'
+import { schemaVersion, openDatabase } from '../storage/database.mjs'
 import { backup } from '../tools/backup.mjs'
 
 const temp = (t) => tempDir(t, 'solo-')
@@ -71,7 +71,7 @@ test('newer databases cannot be opened or silently converted by backup', (t) => 
   const dir = temp(t)
   const data = join(dir, 'data')
   const accounts = registry(data)
-  const { id } = accounts.create('新格式', (_, db) => db.exec('PRAGMA user_version=18'))
+  const { id } = accounts.create('新格式', (_, db) => db.exec('PRAGMA user_version=' + (schemaVersion + 1)))
   const root = accounts.root(id)
   accounts.close()
   throws(() => openDatabase(root), /数据库版本/)
@@ -80,7 +80,7 @@ test('newer databases cannot be opened or silently converted by backup', (t) => 
   assert(!existsSync(dest))
   const db = new DatabaseSync(join(root, 'studio.sqlite'), { readOnly: true })
   t.after(() => db.close())
-  equal(db.prepare('PRAGMA user_version').get().user_version, 18)
+  equal(db.prepare('PRAGMA user_version').get().user_version, schemaVersion + 1)
 })
 
 test('asset scans refresh file metadata and exclude redirected files or folders', (t) => {

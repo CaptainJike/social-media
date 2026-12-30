@@ -45,14 +45,16 @@ modules/input.mjs
 modules/publishing/douyin_upload.mjs
 modules/publishing/douyin_upload.py
 modules/publishing/operations.mjs
-modules/topics/commands.mjs
 modules/topics/cloud.mjs
+modules/topics/commands.mjs
 modules/topics/dates.mjs
 modules/topics/director.mjs
 modules/topics/distill.mjs
 modules/topics/feed.mjs
+modules/topics/infinite-canvas.mjs
 modules/topics/labels.mjs
 modules/topics/models.mjs
+modules/topics/planner.mjs
 modules/topics/preferences.mjs
 modules/topics/preflight.mjs
 modules/topics/records.mjs
@@ -105,6 +107,7 @@ storage/migrations/014-distillation.sql
 storage/migrations/015-operations.sql
 storage/migrations/016-agent.sql
 storage/migrations/017-models.sql
+storage/migrations/018-creator.sql
 storage/models.mjs
 storage/retention.mjs
 storage/returns.mjs
@@ -156,6 +159,7 @@ tools/runtime.mjs
 tools/setup.mjs
 tools/source-files.txt
 tools/start.mjs
+vendor/infinite-canvas/NOTICE.md
 vendor/media-parser/LICENSE
 vendor/media-parser/NOTICE.md
 vendor/media-parser/REVISION

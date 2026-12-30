@@ -79,7 +79,7 @@ def checkout(data, account, destination, with_media):
     path = checked(data, Path("accounts") / account / "studio.sqlite")
     with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
         db.execute("BEGIN")
-        if db.execute("PRAGMA user_version").fetchone()[0] > 17:
+        if db.execute("PRAGMA user_version").fetchone()[0] > 18:
             raise ValueError("数据库版本超出支持范围")
         for kind, value in db.execute("SELECT kind,path FROM connections"):
             scope = Path(value).resolve()

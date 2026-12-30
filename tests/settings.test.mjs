@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { server } from '../server/main.mjs'
 import { registry } from '../storage/accounts.mjs'
-import { openDatabase } from '../storage/database.mjs'
+import { schemaVersion, openDatabase } from '../storage/database.mjs'
 import { backup, restore } from '../tools/backup.mjs'
 import { preflight } from '../modules/topics/preflight.mjs'
 import { defaults, validFeed } from '../modules/topics/preferences.mjs'
@@ -225,7 +225,7 @@ test('versioned account defaults, independent content rules, platform and net fo
   equal(row.platform, '旅行平台')
   equal((await A.read()).metrics.length, 0)
   const check = openDatabase(accountDir)
-  equal(check.prepare('PRAGMA user_version').get().user_version, 17)
+  equal(check.prepare('PRAGMA user_version').get().user_version, schemaVersion)
   check.close()
 })
 

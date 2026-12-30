@@ -309,3 +309,150 @@ test('Agent model dialog works on narrow screens, tests without saving and clear
   await p.getByText(/补填密钥/).waitFor()
   await sizes('requires key')
 })
+
+test('planning calls a single constrained tool, keeps writer consent separate and rejects unlisted actions', async (t) => {
+  const calls = []
+  let tools = ['write', 'cut', 'package']
+  const { a } = await setup(t, async (url, init) => {
+    const body = JSON.parse(init.body)
+    calls.push({ url, body, auth: init.headers.get('authorization') })
+    const args = JSON.stringify({ goal: '室内静物', tools, shot: 0, seconds: 8, response: '', ideas: [] })
+    if (body.model === 'writer') return Response.json(chat({
+      title: '静物', description: '不同光线', shots: ['甲', '乙', '丙', '丁'].map((line) => ({ line, visual: '光' })),
+    }))
+    if (body.input) return Response.json({ status: 'completed', output: [
+      { type: 'function_call', name: 'plan_creation', arguments: args },
+    ] })
+    return Response.json({ choices: [{ finish_reason: 'tool_calls',
+      message: { tool_calls: [{ type: 'function', function: { name: 'plan_creation', arguments: args } }] } }] })
+  })
+  await a.post('agent/model', { ...fixture, model: 'writer' })
+  const plan = { ...fixture, purpose: 'planner', provider: 'openai', credential: 'fixture-model-beta', model: 'planner' }
+  await a.post('agent/model', plan)
+  const op = { ...await talk(a, 1), mode: 'auto', plannerRevision: 1 }
+  await a.post('agent', { ...op, plannerRevision: 0 }, 409)
+  await a.post('agent', { ...op, allowCloud: false }, 403)
+  equal(calls.length, 0)
+  const task = await a.post('agent', op)
+  const state = await finish(a, task)
+  equal(state.flow.gate, 'cloud')
+  equal(calls.length, 1)
+  equal(calls[0].body.tools[0].name, 'plan_creation')
+  equal(calls[0].body.tool_choice.name, 'plan_creation')
+  equal(calls[0].auth, 'Bearer ' + plan.credential)
+  const approve = { decision: 'cloud', parent: task.id, id: randomUUID(), episode: task.episode, revision: 0, modelRevision: 1 }
+  await a.post('agent', { ...approve, decision: 'draft' }, 409)
+  await a.post('agent', approve, 403)
+  equal(calls.length, 1)
+  const script = await finish(a, await a.post('agent', { ...approve, allowCloud: true }))
+  equal(script.flow.gate, 'draft', script.turns.at(-1).reply)
+  equal(calls[1].auth, 'Bearer ' + fixture.credential)
+  equal(calls[1].body.model, 'writer')
+  equal(calls.length, 2)
+  await a.post('agent/model', { ...plan, provider: 'qwen', revision: 1 })
+  tools = ['upload']
+  const bad = await finish(a, await a.post('agent', { ...await talk(a, 2), mode: 'auto', plannerRevision: 2 }))
+  equal(calls[2].body.tools[0].function.name, 'plan_creation')
+  equal(bad.turns.at(-1).phase, 'failed')
+  equal(bad.board.shots.length, 0)
+  equal((await a.read()).publications.length, 0)
+  equal(calls.length, 3)
+})
+
+test('named channels discover models only on confirmation and keep credentials scoped by slot and purpose', async (t) => {
+  const calls = []
+  const { a, start, stop } = await setup(t, async (url, init) => {
+    calls.push([url, init.method, init.body, init.headers.get('authorization')])
+    return Response.json({ data: [{ id: 'zeta' }, { id: 'demo' }, { id: 'demo' }] })
+  })
+  const first = { ...fixture, provider: 'custom', protocol: 'chat', baseUrl: 'https://gateway.example.org/v1/chat/completions',
+    slot: 'new', name: '文案一' }
+  const probe = { ...first, type: 'list', model: '' }
+  await a.post('agent/model', probe, 403)
+  deepEqual((await a.post('agent/model', { ...probe, confirmed: true })).models, ['demo', 'zeta'])
+  deepEqual(calls[0], ['https://gateway.example.org/v1/models', 'GET', undefined, 'Bearer ' + fixture.credential])
+  const one = await a.post('agent/model', first)
+  const two = await a.post('agent/model', { ...first, name: '文案二', revision: 1, credential: 'fixture-model-beta' })
+  assert(one.slot !== two.slot)
+  equal(Object.keys(two.profiles).length, 2)
+  const pick = { ...probe, slot: one.slot, revision: 2, confirmed: true, credential: '' }
+  await a.post('agent/model', { ...pick, purpose: 'planner', revision: 0 }, 404)
+  await a.post('agent/model', { ...pick, baseUrl: 'https://other.example.org' }, 400)
+  await a.post('agent/model', pick)
+  deepEqual(calls[1], calls[0])
+  equal(calls.length, 2)
+  await stop()
+  const restarted = (await (await start()).a.read()).agentModel
+  equal(restarted.slot, two.slot)
+  equal(restarted.profiles[one.slot].name, '文案一')
+  equal(restarted.profiles[one.slot].hasKey || restarted.hasKey, false)
+})
+
+test('v17 presets become editable slots without creating a separate planner key', (t) => {
+  const dir = tempDir(t, 'model-upgrade-')
+  const old = oldStudio(dir, 17)
+  old.exec("INSERT INTO model_profiles VALUES('agent','custom','example','default','chat','https://proxy.example.org/v1',4); PRAGMA user_version=17")
+  old.close()
+  const db = openDatabase(dir)
+  try {
+    const cfg = models(db, 'agent').config()
+    equal(cfg.revision, 4)
+    equal(cfg.slot, 'custom')
+    equal(cfg.model, 'example')
+    equal(cfg.hasKey, false)
+    equal(models(db, 'planner').config().follow, true)
+  } finally { db.close() }
+})
+
+test('blank planner follows writer, validates tool support and displays approvals in the existing conversation', async (t) => {
+  const calls = []
+  const { a } = await setup(t, async (url, init) => {
+    if (init.method === 'GET') return Response.json({ data: [{ id: 'example-plan' }] })
+    const body = JSON.parse(init.body)
+    calls.push(body.model)
+    if (!body.tools) return Response.json(chat({
+      title: '雨天', description: '观察雨滴', shots: ['开窗', '看雨', '听雨', '关窗'].map((line) => ({ line, visual: '窗' })),
+    }))
+    const probe = body.messages[1].content === 'JSON connection test'
+    const args = { goal: '拍雨', tools: [probe ? 'answer' : 'topics'], shot: 0, seconds: 0,
+      ideas: probe ? [] : ['拍水珠', '拍雨帘', '拍倒影'], response: probe ? 'ok' : '推荐拍倒影。' }
+    return Response.json({ choices: [{ finish_reason: 'tool_calls', message: {
+      tool_calls: [{ function: { name: 'plan_creation', arguments: JSON.stringify(args) } }],
+    } }] })
+  })
+  await a.post('agent/model', fixture)
+  const p = await chromePage(t, 1280, 900)
+  p.setDefaultTimeout(8000)
+  const { click, button, label } = controls(p)
+  const layout = checkLayout(p, 900, { extra: ',.agent-paper,.sheet,.toast,.agent-starters' })
+  await p.goto(a.url)
+  await click('模型设置')
+  await label('模型用途').selectOption('planner')
+  equal(await label('模型服务').inputValue(), 'follow')
+  equal(await button('保存模型设置').isEnabled(), true)
+  equal(await button('测试连接').count(), 0)
+  await label('模型服务').selectOption('custom')
+  await click('另存为新渠道')
+  await label('渠道名称').fill('独立规划'.repeat(8))
+  await label('API 地址').fill('http://127.0.0.1:11434/v1')
+  p.on('dialog', (dialog) => dialog.accept())
+  await click('获取模型列表')
+  await label('可用模型').selectOption('example-plan')
+  await click('测试连接')
+  await p.getByText(/已验证规划接口/).waitFor()
+  await layout('independent planning channel')
+  await click('保存模型设置')
+  await click('帮我找选题')
+  await click('发送')
+  await button('选第 2 条').waitFor()
+  await p.locator('summary').filter({ hasText: '创作计划' }).click()
+  await layout('ideas')
+  await p.reload()
+  await click('选第 2 条')
+  await button('先补素材').waitFor()
+  await layout('approve')
+  deepEqual(calls, ['example-plan', 'example-plan', fixture.model])
+  await click('退回修改')
+  await p.getByText(/已暂停，原稿保留/).waitFor()
+  equal((await a.read()).captionVersions.length, 0)
+})

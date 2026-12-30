@@ -8,6 +8,7 @@
 | [media-parser](../vendor/media-parser/NOTICE.md) | 精简解析器，适配层位于 modules/extraction | 以 REVISION 和许可证为准。升级需重测静态页面、拒绝非公开目标和文件大小限制 |
 | [抖音上传助手](https://github.com/CaptainJike/social-media-upload-douyin/tree/517a728ec6cfbb388800543e4929b2bbffdd40e1) | 复用 [单视频流程及 MIT 声明](../modules/publishing/douyin_upload.mjs) 和模拟页面。移除 CLI 与命令生成页，改用本机管道、工作台确认、账号浏览器目录、SQLite 选片防重和封面复核。与浏览器测试共用 Node.js playwright-core，旧 Python 入口转发到同一进程，浏览器另装，成本为本机存储、算力和上传流量 | 查重时标题送往抖音，用户另行确认选片后才提交视频及所选文案与封面。升级时核对页面控件与回读逻辑，运行离线回归。停用后仍可下载原件手动发布 |
 | [SocialScript](https://github.com/Fuqianjiao/SocialScript/tree/c5d0493) | 借鉴发布文案和口播分开处理的思路 | 独立实现，无原项目运行依赖 |
+| [Infinite Canvas v1.1.0](../vendor/infinite-canvas/NOTICE.md)（MIT） | 复用计划步骤读取、待确认状态判断与渠道模型名整理。仅保留三个小函数。工作台负责模型请求、工具校验、账号隔离与恢复，无上游进程、额外包或数据传输 | 版本和源码位置见许可说明。升级或替换三个函数时运行 Agent、模型和浏览器测试。画布仍使用 OpenTV |
 | [OpenTV](https://github.com/nexu-io/opentv) | 可选。按账号读已有工程，自动接收正式导出，另通过本地 MCP 创建独立画布和素材节点。跳转已关联画布需要本机服务 | [读取](../integrations/opentv/index.mjs)与[建画布](../integrations/opentv/storyboard.mjs)分开。以实际工具列表和节点回读为准 |
 | [Concat](https://github.com/jub0t/Concat) | 可选。只读汇总旧工程，[自动回传](../integrations/exports.mjs)已绑定工程的成片。通过官方 MCP 独立进程生成新时间线、导入素材、写字幕和回读核对 | [读取](../integrations/concat/index.mjs)与[建工程](../integrations/concat/timeline.mjs)分开。使用 0.2.15 测试，未复制或打包上游代码 |
 | [OpenAI Responses API](https://developers.openai.com/api/docs/guides/structured-outputs) | 可选付费分析。使用 Node 原生请求，按账号配置模型与推理强度，逐次确认发送范围。密钥只在服务内存中 | 更换模型先核对结构化输出与推理参数，停用时清除密钥。可改为本地推理或手写 |

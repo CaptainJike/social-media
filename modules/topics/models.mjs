@@ -49,5 +49,12 @@ export function target({ provider, protocol, baseUrl }) {
 
 export function modelLabel(config) {
   if (config.provider === 'local') return '本地 Qwen'
-  return providers[config.provider].label + ' · ' + config.model
+  return (config.name || providers[config.provider].label) + ' · ' + config.model
+}
+
+export const validModel = (text) => typeof text === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,159}$/.test(text)
+
+export function catalogUrl(profile) {
+  const { endpoint } = target(profile)
+  return endpoint.replace(/\/(?:chat\/completions|responses)$/, '/models')
 }

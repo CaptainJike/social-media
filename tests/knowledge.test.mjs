@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert, { deepEqual, doesNotMatch, equal, match, notEqual } from 'node:assert/strict'
 import { join } from 'node:path'
 import { server } from '../server/main.mjs'
-import { openDatabase, referenceStore } from '../storage/database.mjs'
+import { schemaVersion, openDatabase, referenceStore } from '../storage/database.mjs'
 import { backup, restore } from '../tools/backup.mjs'
 
 async function setup(t, analysisTransport) {
@@ -466,7 +466,7 @@ test('upgrading a v13 workspace preserves manual cards and adds empty analysis t
   const db = openDatabase(dir)
   equal(db.prepare('SELECT body FROM knowledge_cards').get().body, note.body)
   equal(db.prepare('SELECT count(*) AS n FROM knowledge_analysis').get().n, 0)
-  equal(db.prepare('PRAGMA user_version').get().user_version, 17)
+  equal(db.prepare('PRAGMA user_version').get().user_version, schemaVersion)
   deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
   db.close()
 })

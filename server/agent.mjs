@@ -1,5 +1,7 @@
 import { check } from '../modules/input.mjs'
 import { direct } from '../modules/topics/director.mjs'
+import { initialFlow, mark, planCreation, resume, waitForApproval } from '../modules/topics/planner.mjs'
+import { videoSource } from '../modules/editor/inspection.mjs'
 import { arrange } from '../modules/editor/arrange.mjs'
 import { splitScript } from '../modules/editor/script.mjs'
 import { getEpisode, readBoard, saveBoard, sources } from '../storage/storyboards.mjs'
@@ -14,8 +16,11 @@ const projectId = (s) => typeof s === 'string' && /^[\w-]{1,128}$/.test(s)
 const titleOf = (text) => Array.from(text.split(/\r?\n/)[0]).slice(0, 40).join('')
 const durations = (shots) => +(shots.reduce((n, s) => n + s.frames, 0) / 30).toFixed(2)
 
-// Bind the confirmed account model before accepting work. Only prose can come back from it.
-export function creator({ store, dir, refresh, settings, profile, processor, acquire, retain, writing, infer }) {
+const describe = ({ provider, name, model, protocol, endpoint, effort, revision }) =>
+  ({ provider, name, model, protocol, endpoint, effort, revision })
+
+// Models propose operations. Only this account's worker can run them or consume an approval.
+export function creator({ store, dir, refresh, settings, profile, processor, acquire, retain, writing, planning, infer }) {
   const db = store.db
   let running, closed = false
   db.run("UPDATE agent_runs SET phase='stopped',reply='本机服务已重启。请核对已保存的进度后继续。' WHERE " + active)
@@ -33,10 +38,15 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
     const turns = history(episode, 40)
     const row = last(episode)
     const request = row ? JSON.parse(row.request) : {}
+    if (row?.phase === 'stopped') {
+      for (const step of request.flow?.steps || []) if (step.status === 'generating') step.status = 'cancelled'
+    }
     return {
       board, turns, mode: request.mode, ideas: request.ideas || [],
-      model: request.model,
-      retryWrites: row && row.revision === request.revision && ['write', 'talk'].includes(request.mode),
+      model: request.model, planner: request.planner, flow: request.flow,
+      packet: db.get('SELECT p.* FROM agent_packets p JOIN reviews r ON r.version=p.version ' +
+        "WHERE p.episode=? AND p.revision=? AND r.result='通过' ORDER BY p.created DESC LIMIT 1", episode, board.revision),
+      retryWrites: row && !request.prepared && row.revision === request.revision && ['auto', 'write', 'talk'].includes(request.mode),
       retryable: !!row && ['failed', 'stopped'].includes(row.phase) && row.revision === board.revision,
       selected: request.assets || [],
     }
@@ -56,12 +66,49 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
     const lib = refresh()
     const opts = settings().options
     let { episode, topic, prompt, mode, focus, assets = [], revision, ratio, seconds, scriptOnly } = action
-    if (action.retry) {
+    let flow, choice, nameProject, instruction, prepared, planner
+    if (action.decision) {
+      check(projectId(episode) && !action.retry && !topic, '请选择待确认的作品。')
+      const prev = last(episode)
+      check(prev && action.parent === prev.id && prev.revision === revision && prev.phase === 'script',
+        '本次确认已失效，请查看最新进度。', 409)
+      const saved = JSON.parse(prev.request)
+      flow = saved.flow
+      planner = saved.planner
+      check(['idea', 'draft', 'cloud'].includes(flow?.gate), '没有待确认的步骤。', 409)
+      check(readBoard(db, episode, opts.ratio).revision === revision, '分镜已变化，请重新审核。', 409)
+      if (action.decision === 'reject') {
+        const pending = flow.steps.find((s) => s.status === 'waiting')
+        pending.status = 'cancelled'
+        delete flow.gate
+        db.run("INSERT INTO agent_runs(id,episode,created,prompt,request,phase,revision,reply) VALUES(?,?,?,?,?,'script',?,?)",
+          id, episode, Date.now(), '退回修改', JSON.stringify({ mode: 'reject', flow, parent: prev.id }), revision,
+          '已暂停，原稿保留。可以直接告诉我要改哪里。')
+        return { id, episode }
+      }
+      resume(flow, action.decision)
+      scriptOnly = action.decision !== 'draft'
+      mode = scriptOnly ? 'write' : 'cut'
+      focus = scriptOnly ? flow.focus : null
+      ratio = saved.ratio
+      seconds = scriptOnly ? saved.seconds : null
+      if (scriptOnly) {
+        assets = saved.assets
+        instruction = saved.instruction || prev.prompt
+        nameProject = saved.nameProject
+        if (action.decision === 'idea') {
+          check(Number.isInteger(action.choice) && saved.ideas?.[action.choice], '请选择一个有效方向。')
+          choice = saved.ideas[action.choice]
+          prompt = '采用第 ' + (action.choice + 1) + ' 个选题，继续写稿'
+        } else prompt = '确认本次写稿'
+      } else prompt = '通过脚本，继续剪辑'
+    } else if (action.retry) {
       check(projectId(episode), '请选择本账号作品')
       const prev = last(episode)
       check(prev && prev.id === action.retry && ['failed', 'stopped'].includes(prev.phase),
         '只能继续上次中断的任务。', 409)
       const request = JSON.parse(prev.request)
+      ;({ flow, choice, nameProject, instruction, prepared, planner } = request)
       revision = prev.revision
       prompt = prev.prompt
       if (revision !== request.revision) {
@@ -76,7 +123,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
         ;({ mode, focus, assets, ratio, seconds, scriptOnly } = request)
       }
     }
-    check(['write', 'talk', 'script', 'cut', 'line', 'title'].includes(mode), '不支持该创作操作')
+    check(['auto', 'write', 'talk', 'script', 'cut', 'line', 'title'].includes(mode) || (action.retry && mode === 'inspect'), '不支持该创作操作')
     check(typeof prompt === 'string' && prompt.trim() && prompt.length <= 6000 && !prompt.includes('\0'), '请输入 1 至 6000 字。')
     prompt = prompt.trim()
     check(Array.isArray(assets) && assets.length <= 40 && assets.every((a) => typeof a === 'string'),
@@ -88,22 +135,30 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
     check(assets.every((a) => catalog.has(a)), '请从当前账号选择可用素材。', 404)
     const before = episode ? readBoard(db, episode, opts.ratio) : { revision: 0, shots: [], ratio: opts.ratio }
     check(before.revision === revision, '分镜已更新，请重新载入本作品。', 409)
-    let generate = infer, model
-    if (mode === 'write' || mode === 'talk') {
-      const config = writing.config()
-      const { provider, revision, protocol, endpoint, effort } = config
+    let generate = infer, model, writer
+    if (mode === 'auto') check(!/^(?:帮我|请|直接|马上|现在|确认|可以)*(?:发布|上传|发送|定稿|发到抖音)[吧了。！!]*$/.test(prompt),
+      '请先播放样片，再使用确认定稿和发布按钮。对话不会替你上传或提交。')
+    if (!prepared && ['auto', 'write', 'talk'].includes(mode)) {
+      const auto = mode === 'auto'
+      const service = auto && !planning.current(action.plannerRevision).follow ? planning : writing
+      const config = service.config()
+      const { provider, revision } = config
+      if (auto) {
+        flow = initialFlow()
+        writer = describe(writing.config())
+      }
       const local = provider === 'local'
       check((local && action.modelRevision == null) || action.modelRevision === revision,
-        '写作模型已变更，请刷新页面后重新确认。', 409)
+        '创作模型已变更，请刷新页面后重新确认。', 409)
       if (local) check(infer || capabilities(dir).distill, '请先设置写作模型，或切换到原稿模式。', 503)
       else {
         check(action.allowCloud === true, '请确认本次调用所选模型。', 403)
-        generate = writing.infer(config)
+        generate = service.infer(config)
       }
-      model = { provider, model: config.model, protocol, endpoint, effort, revision }
+      model = describe(config)
       check(prompt.length <= 2000, '一次写作要求最多 2000 字，长稿请使用原稿模式。')
     }
-    if (mode === 'write' && focus == null && before.shots.length) {
+    if (mode === 'write' && !flow && focus == null && before.shots.length) {
       const target = prompt.match(/第\s*(\d+)\s*(?:镜|句)/)
       if (target) focus = Number(target[1]) - 1
       else if (/开头|首句|第一[句镜]|前[三3]秒/.test(prompt) && !/全文|整篇|全部/.test(prompt)) focus = 0
@@ -118,7 +173,7 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
       check(episode && prompt.length <= 90 && !/[\r\n]/.test(prompt), '标题最多 90 字。')
       check(!assets.length, '改标题时请先移除新选素材。')
     }
-    if (mode === 'write' && focus == null) check(assets.length <= 12, 'Agent 写稿最多 12 镜。更多素材请用原稿模式。')
+    if (['write','auto'].includes(mode) && focus == null) check(assets.length <= 12, 'Agent 写稿最多 12 镜。更多素材请用原稿模式。')
     if (mode === 'cut') check(episode && before.shots.length, '请先生成分镜。')
     if (mode === 'script') check(splitScript(prompt).length <= 40, '原稿分句后超过 40 镜，请分段制作。')
     if (mode !== 'talk' && before.revision && mode !== 'script' && mode !== 'title')
@@ -130,11 +185,23 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
     if (seconds != null) check(Number.isFinite(seconds) && seconds >= 0.2 && seconds <= 300, '时长需在 0.2 到 300 秒之间。')
     ratio ??= before.ratio
     check(['horizontal', 'vertical', 'source', 'square'].includes(ratio), '画幅不正确。')
-    const request = {
-      mode, focus, assets, revision, ratio, seconds, scriptOnly: !!scriptOnly, model,
-      nameProject: !topic && !episode && ['write', 'talk'].includes(mode) ? action.workspaceRevision + 1 : null,
+    if (action.decision === 'draft') check(assets.length || before.shots.every((s) => s.asset), '请先补齐素材。')
+    if (episode && !flow && ['line', 'write'].includes(mode)) {
+      const prior = last(episode)
+      const previous = prior && JSON.parse(prior.request).flow
+      if (prior?.revision === revision && previous?.gate === 'draft') {
+        flow = previous
+        planner = JSON.parse(prior.request).planner
+        resume(flow, 'draft')
+        scriptOnly = true
+      }
     }
-    if (episode && mode === 'write') {
+    const request = {
+      flow, choice, instruction, prepared, planner, parent: action.decision ? action.parent : undefined,
+      mode, focus, assets, revision, ratio, seconds, scriptOnly: !!scriptOnly, model,
+      nameProject: !topic && !episode && ['write', 'talk', 'auto'].includes(mode) ? action.workspaceRevision + 1 : nameProject,
+    }
+    if (episode && !flow && mode === 'write') {
       const prev = last(episode)
       const past = prev && JSON.parse(prev.request)
       const selection = prompt.match(/(?:[选用做拍按]\s*第|[选用])\s*([一二三123])\s*(?:[个条种号]|$|[，。,])/)
@@ -164,46 +231,112 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
     const controller = new AbortController()
     running = { id, controller, percent: 0 }
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(1800000)])
-    execute({ id, episode, prompt, opts, before, request, signal, generate }).catch((e) => {
+    execute({ id, episode, prompt, opts, before, request, signal, generate, writer }).catch((e) => {
       const cancelled = controller.signal.aborted
       const error = cancelled ? '已停止。此前保存的内容仍在。' :
         signal.aborted ? '本地处理超时，请检查上次进度。' :
           e.status ? e.message : '本地处理未完成，请检查素材、字幕组件和可用空间后重试。'
-      commit(id, cancelled ? 'stopped' : 'failed', error)
+      for (const item of request.flow?.steps || [])
+        if (item.status === 'generating') item.status = cancelled ? 'cancelled' : 'failed'
+      commit(id, cancelled ? 'stopped' : 'failed', error, { request: JSON.stringify(request) })
     }).finally(() => { if (running?.id === id) running = null })
     return { id, episode }
   }
 
-  async function execute({ id, episode, prompt, opts, before, request, signal, generate }) {
+  async function execute({ id, episode, prompt, opts, before, request, signal, generate, writer }) {
     const e = getEpisode(db, episode)
     const lib = refresh()
     const catalog = sources(lib, e)
-    const { mode, focus, assets, ratio, seconds, scriptOnly } = request
+    let { mode, focus, seconds, scriptOnly, flow } = request
+    const { assets, ratio } = request
     const previous = history(episode, 8).filter((r) => r.id !== id)
     const copy = db.get("SELECT title,description FROM agent_runs WHERE episode=? AND title<>'' ORDER BY rowid DESC LIMIT 1", episode)
     let title = copy?.title || e.title, description = copy?.description || ''
-    if (mode === 'title') {
-      commit(id, 'script', '已改发布标题，成片和定稿状态保持不变。已在平台保存的文案需另行核对。', { title: prompt, description })
-      return
-    }
     let rows = before.shots
-    if (mode === 'write' || mode === 'talk') {
+    const save = () => ({ request: JSON.stringify(request) })
+    function progress(tool) {
+      if (!flow) return
+      mark(flow, tool, 'generating')
+      commit(id, 'writing', '', save())
+    }
+    function context() {
       const account = profile()
-      const context = {
-        要求: request.choice ? prompt + ' 仅围绕这个选题写稿：' + request.choice : prompt,
+      const local = request.model.provider === 'local'
+      const intent = request.instruction || prompt
+      return {
+        要求: request.choice ? intent + ' 仅围绕这个选题写稿：' + request.choice : intent,
         选题: request.choice || title, 风格: account.style, 受众: account.audience,
-        参考: request.model.provider === 'local'
-          ? db.get('SELECT hook,evidence FROM topics JOIN episodes ON topics.id=episodes.topic WHERE episodes.id=?', episode)
+        参考: local ? db.get('SELECT hook,evidence FROM topics JOIN episodes ON topics.id=episodes.topic WHERE episodes.id=?', episode)
           : undefined,
         最近对话: request.choice ? [] : previous.slice(-4).map((t) => [t.prompt.slice(0, 400), t.reply.slice(0, 400)]),
         现有台词: rows.map((r) => r.line), 只改第几镜: focus == null ? undefined : focus + 1,
-        素材名称: request.model.provider === 'local' ? assets.map((a) => catalog.get(a).title.slice(0, 80)) : undefined,
-        素材数量: assets.length, 目标秒数: seconds,
+        素材名称: local ? assets.map((a) => catalog.get(a).title.slice(0, 80)) : undefined,
+        素材数量: assets.length, 素材时长: flow?.durations, 目标秒数: seconds,
       }
-      const count = Math.min(12, (assets.length > 1 && assets.length) || rows.length || 4)
-      const result = await direct({ dir, signal, context, count, focus, talk: mode === 'talk', infer: generate })
+    }
+    if (mode === 'auto') {
+      flow = await planCreation({ infer: generate, dir, signal, context: context(), board: before, assets })
       signal.throwIfAborted()
-      if (mode === 'write' && focus == null && request.model.provider !== 'local')
+      check(readBoard(db, episode).revision === before.revision, '规划期间分镜有改动，请重新规划。', 409)
+      request.flow = flow
+      request.planner = request.model
+      focus = request.focus = flow.focus
+      seconds = request.seconds = seconds ?? flow.seconds
+      const first = flow.steps[1].tool
+      if (first === 'topics') {
+        request.ideas = flow.ideas
+        delete flow.ideas
+        waitForApproval(flow, 'idea', 'topics')
+        const options = request.ideas.map((idea, i) => (i + 1) + '. ' + idea)
+        return commit(id, 'script', [...options, flow.answer].join('\n'), { title, description, ...save() })
+      }
+      if (first === 'answer') {
+        mark(flow, 'answer', 'completed')
+        return commit(id, 'script', flow.answer, { title, description, ...save() })
+      }
+      if (first === 'title') {
+        prompt = flow.answer
+        mode = 'title'
+      } else {
+        const write = flow.steps.some((s) => s.tool === 'write' || s.tool === 'revise')
+        mode = write ? 'write' : flow.steps.some((s) => s.tool === 'cut') ? 'cut' : 'inspect'
+        scriptOnly = request.scriptOnly = true
+        if (write) {
+          if (writer.provider !== 'local' || (!infer && !capabilities(dir).distill)) {
+            waitForApproval(flow, 'cloud', focus == null ? 'write' : 'revise')
+            return commit(id, 'script', '计划已就绪。请核对写稿模型后继续。', { title, description, ...save() })
+          }
+          request.model = writer
+          generate = infer
+        }
+        request.mode = mode
+      }
+    }
+    if (mode === 'title') {
+      mark(flow, 'title', 'completed')
+      db.run('UPDATE agent_packets SET title=? WHERE episode=? AND revision=?', prompt, episode, before.revision)
+      return commit(id, 'script', '已改发布标题，成片和定稿状态保持不变。已在平台保存的文案需另行核对。', { title: prompt, description, ...save() })
+    }
+    if (flow?.steps.some((s) => s.tool === 'inspect' && s.status !== 'completed')) {
+      progress('inspect')
+      const times = []
+      for (const id of assets) {
+        const item = catalog.get(id)
+        times.push(item.video ? (await videoSource(lib, id, signal, item)).info.duration : null)
+      }
+      signal.throwIfAborted()
+      flow.durations = times
+      const receipt = times.map((n, i) => (i + 1) + ' · ' + (n == null ? '图片' : n.toFixed(2) + ' 秒')).join('，')
+      mark(flow, 'inspect', 'completed', receipt)
+      if (mode === 'inspect') return commit(id, 'script', receipt, { title, description, ...save() })
+    }
+    if (mode === 'write' || mode === 'talk') {
+      const tool = focus == null ? 'write' : 'revise'
+      if (!request.prepared) progress(tool)
+      const count = Math.min(12, (assets.length > 1 && assets.length) || rows.length || 4)
+      const result = request.prepared || await direct({ dir, signal, context: context(), count, focus, talk: mode === 'talk', infer: generate })
+      signal.throwIfAborted()
+      if (!request.prepared && mode === 'write' && focus == null && request.model.provider !== 'local')
         check(result.shots.length === count, '模型没有按要求返回 ' + count + ' 个分镜，请重试或更换模型。', 422)
       if (mode === 'talk') {
         const options = (result.ideas || []).map((idea, i) => (i + 1) + '. ' + idea)
@@ -217,8 +350,13 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
         description = result.description
         rows = result.shots
       }
+      if (flow) {
+        request.prepared = result
+        mark(flow, tool, 'completed', focus == null ? rows.length + ' 镜' : '第 ' + (focus + 1) + ' 镜')
+      }
     } else if (mode === 'script') rows = splitScript(prompt).map((line) => ({ line }))
     else if (mode === 'line') rows = rows.map((row, i) => i === focus ? { ...row, line: prompt } : row)
+    progress('arrange')
     const remap = assets.length || !before.shots.length
     const target = seconds ?? (before.shots.length ? durations(before.shots) : null)
     if (remap) rows = await arrange(lib, catalog, rows, assets, target, signal)
@@ -242,12 +380,16 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
     const reply = note + info + (missing ? '还有 ' + missing + ' 镜缺素材，请按顺序选入后剪辑。' : '已保存脚本。')
     const board = saveBoard(db, refresh(), { episode, revision: before.revision, script, shots: rows, ratio }, (saved) => {
       // Replace only our own temporary title. A concurrent manual change always wins.
-      if (request.nameProject === db.get('SELECT revision FROM workspace').revision) {
+      if (request.nameProject != null && request.nameProject === db.get('SELECT revision FROM workspace').revision) {
         db.run('UPDATE topics SET title=? WHERE id=(SELECT topic FROM episodes WHERE id=?)', title, episode)
         db.run('UPDATE episodes SET title=? WHERE id=?', title, episode)
         db.run('UPDATE workspace SET revision=revision+1')
       }
-      commit(id, cut ? 'cutting' : 'script', reply, { revision: saved.revision, title, description })
+      delete request.prepared
+      mark(flow, 'arrange', 'completed', info)
+      if (cut) mark(flow, 'cut', 'generating')
+      else if (flow) waitForApproval(flow, 'draft', 'cut')
+      commit(id, cut ? 'cutting' : 'script', reply, { revision: saved.revision, title, description, ...save() })
       return saved
     })
     if (!cut) return
@@ -260,7 +402,9 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
       const draft = out.target
       const rev = db.get('SELECT rev FROM drafts WHERE id=?', draft)?.rev
       check(rev === 1, '字幕已由你手动修改，请在字幕编辑器里核对后导出。', 409)
-      commit(id, 'exporting', note + '正在合成字幕。', { draft })
+      mark(flow, 'cut', 'completed', info)
+      mark(flow, 'export', 'generating')
+      commit(id, 'exporting', note + '正在合成字幕。', { draft, ...save() })
       const existing = refresh().captionVersions.find((v) => v.episodeId === episode && v.draft === draft && v.revision === rev)
       const version = existing?.key ?? await processor.exportBoard(draft, episode, signal, (percent) => { running.percent = percent })
       signal.throwIfAborted()
@@ -270,15 +414,37 @@ export function creator({ store, dir, refresh, settings, profile, processor, acq
       check(file?.url && file.srt && file.frames === rows.reduce((n, s) => n + s.frames, 0),
         '未找到匹配的成片或帧数异常，请检查导出。', 422)
       const short = target && durations(rows) + 0.02 < target ? '素材短于目标时长，已按可用长度剪辑。' : ''
-      commit(id, 'ready', note + info + short + '请播放检查画面、原声和字幕。', { version })
+      mark(flow, 'export', 'completed', file.frames + ' 帧')
+      if (flow) waitForApproval(flow, 'review', 'package')
+      commit(id, 'ready', note + info + short + '请播放检查画面、原声和字幕。', { version, ...save() })
     } finally { release() }
   }
   return {
     enqueue, recent, view,
+    review({ episode, version, result }) {
+      const row = db.get('SELECT * FROM agent_runs WHERE episode=? AND version=? ORDER BY rowid DESC LIMIT 1', episode, version)
+      if (!row) return
+      const request = JSON.parse(row.request)
+      const { flow } = request
+      if (!flow) return
+      if (result === '通过') {
+        if (flow.gate !== 'review') return
+        resume(flow, 'review')
+        const copy = db.get("SELECT title,description FROM agent_runs WHERE episode=? AND revision=? AND title<>'' ORDER BY rowid DESC LIMIT 1",
+          episode, row.revision)
+        db.run('INSERT OR REPLACE INTO agent_packets(version,episode,revision,title,description,created) VALUES(?,?,?,?,?,?)',
+          version, episode, row.revision, copy.title, copy.description, Date.now())
+        mark(flow, 'package', 'completed', '文案和成片已就绪')
+      } else {
+        db.run('DELETE FROM agent_packets WHERE version=?', version)
+        waitForApproval(flow, 'review', 'package')
+      }
+      commit(row.id, row.phase, row.reply, { request: JSON.stringify(request) })
+    },
     status(id) {
-      const row = db.get('SELECT episode,phase FROM agent_runs WHERE id=?', id)
+      const row = db.get('SELECT episode,phase,request FROM agent_runs WHERE id=?', id)
       check(row, '任务不存在', 404)
-      return { ...row, percent: running?.id === id ? running.percent : 0 }
+      return { phase: row.phase, episode: row.episode, flow: JSON.parse(row.request).flow, percent: running?.id === id ? running.percent : 0 }
     },
     cancel(id) {
       const row = db.get('SELECT phase FROM agent_runs WHERE id=?', id)
