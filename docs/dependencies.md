@@ -3,6 +3,7 @@
 | 组件 | 本项目用途 | 升级或替换 |
 | --- | --- | --- |
 | esbuild（MIT） | 本机打包页面、按需加载样式并生成资源清单，取代 Vite 和 Rollup。只处理公开源码 | 版本见 npm 锁文件。升级或回退时同步构建脚本、页面入口和锁文件，复验懒加载和字幕编辑器 |
+| [NumberFlow](https://number-flow.barvian.me/)（MIT） | 首页四项计数使用 `@number-flow/react` 和 `number-flow` 0.6.2（© 2024 Maxwell Barvian），间接依赖 `esm-env` 1.2.2（MIT，© 2022 Benjamin McCann）。许可证随 npm 包安装。只在本机渲染已有数字，无额外请求或存储 | 升级时核对锁文件，复测跨位数、未变化同步和减少动态效果。移除时在 overview.jsx 显示原始计数，去掉相关导入和安装检查，更新 npm 锁文件 |
 | [pixverse-cleaner](https://github.com/erikirby/pixverse-cleaner/tree/d627157) | 沿用本地定制的字幕编辑器、渲染、视频探测、母图修复、语音分句和增强网络加载代码。按职责拆分到 modules/editor、modules/transcription、modules/enhancement 和独立工作进程 | 保留 [MIT 声明](../modules/enhancement/LICENSE.pixverse-cleaner)。不依赖原仓库、原 Web 服务或其虚拟环境 |
 | [media-parser](../vendor/media-parser/NOTICE.md) | 精简解析器，适配层位于 modules/extraction | 以 REVISION 和许可证为准。升级需重测静态页面、拒绝非公开目标和文件大小限制 |
 | [抖音上传助手](https://github.com/CaptainJike/social-media-upload-douyin/tree/517a728ec6cfbb388800543e4929b2bbffdd40e1) | 复用 [单视频流程及 MIT 声明](../modules/publishing/douyin_upload.mjs) 和模拟页面。移除 CLI 与命令生成页，改用本机管道、工作台确认、账号浏览器目录、SQLite 选片防重和封面复核。与浏览器测试共用 Node.js playwright-core，旧 Python 入口转发到同一进程，浏览器另装，成本为本机存储、算力和上传流量 | 查重时标题送往抖音，用户另行确认选片后才提交视频及所选文案与封面。升级时核对页面控件与回读逻辑，运行离线回归。停用后仍可下载原件手动发布 |
@@ -19,3 +20,14 @@
 两个外部程序按各自项目许可独立安装和升级。仅用 [本地标准输入输出](../integrations/editor-mcp.mjs) 连接，不转发工作台中的密钥或账号凭据。生成操作不调用模型，新增开销来自本机算力和工程存储。卸载外部程序后可用本地 FFmpeg 和字幕编辑器继续。升级后可设置两个程序入口，运行 `STORYBOARD_TEST_EDITORS=1 node --test tests/storyboard.test.mjs`，使用临时账号和合成素材核对两条联动链路。
 
 前端使用 package-lock.json，Python 使用 requirements.in 与 requirements.lock。基础环境只安装解析器依赖，按需安装的字幕、语音、增强与上传组件共用锁定版本。安装入口见 [README](../README.md#本地工具按需安装)。模型选择与来源见 models/manifest.json，分发权重前必须另行核对相关授权。核心目录不得直接导入个人工作区或上游仓库。
+
+## 工作台动效
+
+首页首屏直接显示本账号的真实数量。后续更新时数字按增减方向滚动 360 毫秒，增减位淡入淡出 140 毫秒。链接的可访问名称始终包含当前数值。费用、时间码和视频编辑区保持原有显示方式。
+
+其余效果使用 CSS 和 Web Animations API，下面各库仅作设计参考，没有复制源码或增加运行依赖。
+
+- 参考 [Motion 的共享布局](https://motion.dev/docs/react-layout-animations)，导航高亮和页签下划线从上一次可见位置移动，随距离用时 180 至 260 毫秒。快速反向切换时从途中的位置接续。按钮和文字始终留在原位。
+- 参考 [Animate UI 的按压反馈](https://animate-ui.com/docs/primitives/animate-ui/button) 和 [Bézier Easing](https://github.com/gre/bezier-easing)，主按钮按下用时 80 毫秒，松开轻微回弹 180 毫秒。弹窗与提示进入用时 200 毫秒，关闭时立即释放焦点。同步转圈延后 120 毫秒，短请求不闪烁。
+- 参考 [React Bits 的星空交互](https://reactbits.dev/backgrounds/galaxy) 和 [Magic UI 的卡片光效](https://magicui.design/docs/components/magic-card)，鼠标移动时只平移、缩放和旋转已有星空画布，统计卡片使用局部光晕。没有常驻绘制循环。系统开启“减少动态效果”时保留静态高亮和操作结果。
+- [Liquid Glass React](https://github.com/rdev/liquid-glass-react) 的边缘折射会干扰密集文字，保留原有透明背景。[dnd kit](https://dndkit.com/react/guides/sortable-state-management/) 的可排序交互涉及排序和手势规则，分镜继续使用原有上移、下移操作。

@@ -77,6 +77,7 @@ function prepare(mode) {
     !existsSync(python) ||
     !existsSync('node_modules/esbuild/bin/esbuild') ||
     !existsSync('node_modules/react/package.json') ||
+    !existsSync('node_modules/@number-flow/react/package.json') ||
     !existsSync('node_modules/playwright-core/index.mjs') ||
     !existsSync('node_modules/saxes/package.json') ||
     stamp(installStamp) !== installKey

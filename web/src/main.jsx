@@ -34,7 +34,7 @@ import {
   Sun,
   Monitor,
 } from 'lucide-react'
-import { IconButton, deferred, NewTopicButton, AppContext, versions, isFirstProject } from './ui'
+import { IconButton, deferred, NewTopicButton, AppContext, versions, isFirstProject, useSelectionMotion } from './ui'
 import { Topics, Home, Editor } from './topics'
 import { useChoice } from './agenda'
 import './style.css'
@@ -103,6 +103,7 @@ function Theme() {
 }
 function Navigation({ current, count, close, mini }) {
   const [pins, save] = useChoice('pins')
+  const group = useSelectionMotion(current)
   const link = ([key, Icon, label, , short]) => (
     <a
       key={key}
@@ -112,13 +113,14 @@ function Navigation({ current, count, close, mini }) {
       className={key === current ? 'active' : ''}
       onClick={close}
     >
+      <i className="selection" aria-hidden="true" />
       <Icon size={19} />
       <span>{short ?? label}</span>
       {key === 'review' && count > 0 && <b>{count}</b>}
     </a>
   )
   return (
-    <nav>
+    <nav ref={group}>
       {primary.map(link)}
       {secondary.filter(([key]) => pins.includes(key)).map(link)}
       {[
@@ -180,10 +182,11 @@ function App() {
       setPicker({ Dialog: AccountPicker, items: accounts })
     })
   }
-  const { busy, active: pending, run: submit } = useTask({ notify })
+  const { busy: pendingAction, active: pending, run: submit, task } = useTask({ notify })
+  const busy = Boolean(pendingAction)
   const refresh = useCallback(
     (silent = true) =>
-      submit(async (signal) => {
+      task('refresh', async (signal) => {
         const next = await api('state?view=desk', null, signal).catch((e) => {
           throw Error('连接工作台失败 · ' + e.message)
         })
@@ -191,7 +194,7 @@ function App() {
         document.title = next.account.name + ' · Social Media'
         if (!silent) notify('已同步本地项目和导出文件')
       }),
-    [submit, notify],
+    [task, notify],
   )
   const token = s?.returns?.token
   const watching = s?.returns?.enabled
@@ -357,6 +360,7 @@ function App() {
               <IconButton
                 label="同步本地项目"
                 className="refresh"
+                aria-busy={pendingAction === 'refresh'}
                 disabled={busy}
                 onClick={() => refresh(false)}
               >

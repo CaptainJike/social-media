@@ -1,7 +1,7 @@
 import { localDate } from '../../modules/topics/dates.mjs'
 import { perSnapshot, coversFor, findId, sourceVideos, forEpisode, pendingReviews } from './versions.mjs'
 export { projectFor, versions, latestExports } from './versions.mjs'
-import React, { createContext, useState, useContext, useEffect, useRef } from 'react'
+import React, { createContext, useState, useContext, useEffect, useLayoutEffect, useRef } from 'react'
 import {
   Plus, X, Check, ChevronRight, ArrowUpRight, Film, Clapperboard, Flame, Boxes,
   BookOpen, SquareArrowOutUpRight,
@@ -184,12 +184,44 @@ export function IconButton({ label, className = '', children, ...props }) {
     </Action>
   )
 }
-export function TabButton({ active, ...props }) {
-  return <Action aria-pressed={active} className={active ? 'active' : ''} {...props} />
+// Keep the hit targets still. On reversal the old mark's rect includes its in-flight transform.
+export function useSelectionMotion(value) {
+  const group = useRef(null)
+  const previous = useRef(null)
+  useLayoutEffect(() => {
+    const mark = group.current.querySelector('.active > .selection')
+    const last = previous.current
+    previous.current = mark
+    if (!mark || !last?.isConnected || last === mark || !mark.animate) return
+    const from = last.getBoundingClientRect()
+    last.getAnimations().forEach((animation) => animation.cancel())
+    if (!from.width || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const to = mark.getBoundingClientRect()
+    if (!to.width) return
+    const x = from.left - to.left
+    const y = from.top - to.top
+    const start = `translate(${x}px, ${y}px) scaleX(${from.width / to.width})`
+    const duration = Math.min(260, 180 + Math.hypot(x, y) * .35)
+    mark.animate(
+      [{ transform: start }, { transform: 'none' }],
+      { duration, easing: 'cubic-bezier(.28,.48,.25,1)' },
+    )
+  }, [value])
+  return group
+}
+
+export function TabButton({ active, children, ...props }) {
+  return (
+    <Action aria-pressed={active} className={active ? 'active' : ''} {...props}>
+      {children}
+      <i className="selection" aria-hidden="true" />
+    </Action>
+  )
 }
 export function Tabs({ options, value, change, label, children, className = 'tabs', disabled, ...props }) {
+  const group = useSelectionMotion(value)
   return (
-    <div className={className} {...props}>
+    <div ref={group} className={className} {...props}>
       {options.map((option) => {
         const [key, title] = Array.isArray(option) ? option : [option, label ? label(option) : option]
         return (

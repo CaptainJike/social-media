@@ -1,6 +1,10 @@
 :root {
   font: 14px/1.55 -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   -webkit-font-smoothing: antialiased;
+  --ease-out: cubic-bezier(.2, .75, .25, 1);
+  --ease-release: cubic-bezier(.2, .9, .3, 1.24);
+  --feedback: 150ms var(--ease-out);
+  --enter: 200ms var(--ease-out);
 }
 * { box-sizing: border-box; }
 body:has(dialog[open]) { overflow: hidden; }
@@ -50,7 +54,6 @@ button, .btn {
   cursor: pointer;
   padding: 8px 14px;
   line-height: 1.38; font-weight: 540; white-space: nowrap;
-  transition: background 0.15s, color 0.15s, border 0.15s, box-shadow 0.15s;
 }
 /* Inline links, cards and tabs keep their intrinsic layout. */
 :where(button:not([class]), button[class=''], .btn, .primary, .controls button) {
@@ -129,7 +132,6 @@ nav :is(a, summary, label), .fold, .local {
   border-radius: var(--control-radius);
   padding-inline: var(--field-gap); margin: 4px 0;
   font-size: 14px;
-  transition: background 0.2s;
 }
 nav details:first-of-type, nav .nav-tools {
   margin-top: var(--field-gap); padding-top: var(--control-gap);
@@ -142,7 +144,18 @@ nav :is(a, summary, label):hover, nav details[open] > summary, .fold:hover {
   background: #ffffff0c;
   color: white;
 }
+/* The moving fill stays behind every label it passes, including links in other groups. */
+nav, .studio-presets { isolation: isolate; }
+nav a, .studio-presets button { position: relative; }
 nav a.active { color: white; font-weight: 560; }
+.selection {
+  visibility: hidden;
+  position: absolute;
+  pointer-events: none;
+  transform-origin: left center;
+}
+:is(nav, .studio-presets) .selection { inset: 0; border-radius: inherit; z-index: -1; }
+.active > .selection { visibility: visible; }
 nav b {
   font-size: 11px;
   background: #ffffff18; border-radius: 7px;
@@ -277,8 +290,6 @@ main { max-width: 1440px; margin: auto; padding: 35px clamp(26px, 3.45vw, 65px) 
   object-fit: cover;
   object-position: 50% 34%;
 }
-.hero video { transition: transform 0.45s; }
-.hero:hover video { transform: scale(1.025); }
 .shade {
   background: linear-gradient( to bottom, #050e2740, transparent 25%, transparent 56%, #0814353b 70%, #060e24ed 100% );
 }
@@ -372,12 +383,11 @@ details[open] > summary::before { transform: rotate(45deg) translate(-1px, -1px)
     position: relative;
   }
   & .active { color: var(--blue); font-weight: 620; }
-  & .active:after {
-    content: '';
-    position: absolute; bottom: -1px;
+  & .selection {
+    inset: auto 0 -1px;
     height: 2px;
     background: var(--blue);
-    width: 100%;
+    border-radius: var(--control-radius);
   }
 }
 dialog {
@@ -473,6 +483,35 @@ dd { margin: 0; overflow-wrap: anywhere; }
   & .icon { color: white; }
   & .icon:hover { background: #ffffff11; }
   &.err { background: #982e24; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button, .btn, nav :is(a, summary, label) {
+    transition: background-color var(--feedback), color var(--feedback), border-color var(--feedback),
+      box-shadow var(--feedback), scale 180ms var(--ease-release);
+  }
+  :is(button:enabled, a.btn):is(.primary, .soft, .icon):active {
+    scale: .965;
+    transition-duration: 80ms;
+  }
+  details > summary::before { transition: transform var(--enter); }
+  /* A dialog is interactive on its first frame, including its close button. */
+  dialog[open] { animation: fade-in var(--enter); }
+  .toast { animation: rise-in var(--enter); }
+  dialog[open]::backdrop, .scrim { animation: fade-in var(--feedback); }
+  .toast:not(.err) > svg path { stroke-dasharray: 16; animation: tick-in 240ms var(--ease-out); }
+  .refresh[aria-busy='true'] > svg { animation: spin 900ms linear 120ms infinite; }
+  @keyframes rise-in { from { opacity: 0; translate: 0 var(--control-gap); } }
+  @keyframes fade-in { from { opacity: 0; } }
+  @keyframes tick-in { from { stroke-dashoffset: 16; } }
+  @keyframes spin { to { rotate: 1turn; } }
+}
+@media (max-width: 900px) and (prefers-reduced-motion: no-preference) {
+  .opened aside { animation: drawer-in var(--enter); }
+  @keyframes drawer-in { from { opacity: .5; translate: -28px 0; } }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .hero video { transition: transform 450ms var(--ease-out); }
+  .hero:hover video { transform: scale(1.025); }
 }
 .projectgrid, .reviewgrid {
   display: grid; grid-template-columns: 25% 1fr; align-items: start; gap: 22px;

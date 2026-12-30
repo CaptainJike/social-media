@@ -1,4 +1,5 @@
 import { findId, pendingPost, byStatus, pendingReviews, ready, watchState } from './versions.mjs'
+import NumberFlow, { useCanAnimate } from '@number-flow/react'
 
 import {
   ArrowUpRight,
@@ -13,6 +14,18 @@ import { Link, Actions, useApp, versions, latestExports } from './ui'
 import { scope } from './scope'
 import { Agenda } from './agenda'
 import { Galaxy } from './galaxy'
+
+const roll = { duration: 360, easing: 'cubic-bezier(.2,.72,.24,1)' }
+const fade = { duration: 140, easing: 'ease-out' }
+const integer = { useGrouping: false }
+
+// Only the hovered surface needs the pointer position. Never repaint the canvas or rerender the desk.
+function followPointer({ currentTarget: el, pointerType, clientX, clientY }) {
+  if (pointerType !== 'mouse') return
+  const rect = el.getBoundingClientRect()
+  el.style.setProperty('--pointer-x', (clientX - rect.left) / rect.width)
+  el.style.setProperty('--pointer-y', (clientY - rect.top) / rect.height)
+}
 
 function continueWork(s, latest, reviews, topic) {
   const timer = s.production?.sessions.find((entry) => entry.ended == null)
@@ -42,6 +55,8 @@ function continueWork(s, latest, reviews, topic) {
 
 export function Overview() {
   const { s } = useApp()
+  const animate = useCanAnimate()
+  const track = animate ? followPointer : undefined
   const latest = latestExports(versions(s))
   const reviews = pendingReviews(versions(s))
   const topics = byStatus(s.topics).get('候选') ?? []
@@ -54,7 +69,7 @@ export function Overview() {
   ]
   return (
     <section className="overview">
-      <div className="skyline">
+      <div className="skyline" onPointerMove={track}>
         <Galaxy />
         <div className="sky-copy">
           <div className="sky-label">
@@ -80,10 +95,19 @@ export function Overview() {
       {scope && <Agenda />}
       <div className="overview-stats">
         {stats.map(([Icon, label, count, to]) => (
-          <a href={'#' + to} key={to} className="panel">
+          <a href={'#' + to} key={to} className="panel" aria-label={label + ' ' + count} onPointerMove={track}>
             <Icon size={19} />
             {label}
-            <strong>{count}</strong>
+            <strong aria-hidden="true">
+              <NumberFlow
+                value={count}
+                format={integer}
+                animated={animate}
+                isolate
+                transformTiming={roll}
+                opacityTiming={fade}
+              />
+            </strong>
           </a>
         ))}
       </div>

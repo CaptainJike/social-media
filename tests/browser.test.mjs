@@ -6,6 +6,88 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { openDatabase } from '../storage/database.mjs'
 import { fixture } from './fixture.mjs'
+
+test('browser: motion follows real counts and selections and respects reduced motion', async (t) => {
+  const { url, read, post } = await fixture(t)
+  const initial = await read()
+  for (let i = initial.topics.length; i < 9; i++) {
+    const response = await post({
+      type: 'topic', title: '合成选题' + i, budget: 0, kind: initial.topics[0].kind,
+      revision: initial.revision + i - initial.topics.length,
+    })
+    equal(response.status, 200)
+  }
+  const page = await chromePage(t, 1280, 844)
+  const { button, click, field } = controls(page)
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.setDefaultTimeout(5000)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto(url)
+  const count = (n) => page.getByRole('link', { name: '候选选题 ' + n, exact: true }).waitFor()
+  await count(9)
+  const counter = page.locator('.overview-stats number-flow-react').first()
+  const watchRolls = () => counter.evaluate((el) => {
+    window.rolls = 0
+    el.addEventListener('animationsstart', () => window.rolls++)
+  })
+  await watchRolls()
+  await click('新建选题')
+  const dialog = page.locator('dialog[open]')
+  const animation = (locator) => locator.evaluate((node) => getComputedStyle(node).animationName)
+  assert((await animation(dialog)) !== 'none')
+  await field('title').fill('合成的第十个选题')
+  await click('保存选题')
+  await count(10)
+  equal(await page.evaluate(() => window.rolls), 1)
+  const resume = Promise.withResolvers()
+  await page.route('**/api/state?view=desk', async (route) => {
+    await resume.promise
+    await route.continue()
+  }, { times: 1 })
+  const sync = button('同步本地项目')
+  await click('同步本地项目')
+  try {
+    equal(await sync.getAttribute('aria-busy'), 'true')
+    assert(await sync.isDisabled())
+    assert((await animation(sync.locator('svg'))) !== 'none')
+  } finally {
+    resume.resolve()
+  }
+  await page.getByText('已同步本地项目和导出文件').waitFor()
+  equal(await sync.getAttribute('aria-busy'), 'false')
+  equal(await page.evaluate(() => window.rolls), 1)
+
+  // Change direction before the first move settles. Only the decoration may travel.
+  await page.locator('nav a[href="#topics"]').click()
+  const tabs = page.locator('.topics .tabs')
+  const switchTabs = () => tabs.evaluate(async (group) => {
+    const buttons = group.querySelectorAll('[aria-pressed]')
+    const animated = []
+    for (const i of [2, 1]) {
+      buttons[i].click()
+      await new Promise(requestAnimationFrame)
+      animated.push(group.querySelector('.active .selection').getAnimations().length > 0)
+    }
+    return animated
+  })
+  deepEqual(await switchTabs(), [true, true])
+  await page.getByText('暂无已选选题').waitFor()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  deepEqual(await switchTabs(), [false, false])
+  await click('新建选题')
+  equal(await animation(dialog), 'none')
+  await page.keyboard.press('Escape')
+  await page.locator('nav a[href="#home"]').click()
+  await count(10)
+  await watchRolls()
+  await page.getByRole('button', { name: '跳过' }).first().click()
+  await count(9)
+  equal(await page.evaluate(() => window.rolls), 0)
+  equal(await animation(page.locator('.toast')), 'none')
+  deepEqual(errors, [])
+})
+
 test('browser: topic, review, two local composes, fees, reporting and narrow screen', async (t) => {
   const { url, read, dir, prefix, root } = await fixture(t)
   const raw = readFileSync(prefix + '.mp4')

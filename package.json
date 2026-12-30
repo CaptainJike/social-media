@@ -28,6 +28,7 @@
     "setup:full": "node tools/setup.mjs full"
   },
   "dependencies": {
+    "@number-flow/react": "0.6.2",
     "lucide-react": "0.468.0",
     "playwright-core": "1.66.0",
     "react": "19.2.9",

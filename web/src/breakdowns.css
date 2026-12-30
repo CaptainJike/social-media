@@ -30,9 +30,9 @@
   background: color-mix(in srgb, var(--gold) 11%, var(--surface)); border-color: var(--frame);
 }
 .ref-error p { margin-top: 6px; }
-.ref-status svg { vertical-align: middle; margin-right: 10px; animation: spinRef 1.4s linear infinite; }
-@keyframes spinRef {
-  to { transform: rotate(360deg); }
+.ref-status svg { vertical-align: middle; margin-right: 10px; }
+@media (prefers-reduced-motion: no-preference) {
+  .ref-status svg { animation: spin 1.4s linear infinite; }
 }
 .ref-grid {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 28%); gap: 18px 20px;

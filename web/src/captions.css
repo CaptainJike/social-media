@@ -107,8 +107,10 @@ button.caption-drop:hover, .caption-drop.hover { background: var(--soft); border
   color: var(--muted); font-size: 13px; font-weight: 500;
   background: transparent; border: 0; border-radius: 8px;
 }
-.studio-presets button[aria-pressed='true'] {
+.studio-presets .selection {
   background: var(--surface); box-shadow: 0 1px 4px #1c336d20;
+}
+.studio-presets button[aria-pressed='true'] {
   color: var(--blue); font-weight: 650;
 }
 .caption-import .info .link { margin-left: 12px; }
