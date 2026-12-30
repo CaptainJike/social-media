@@ -13,7 +13,7 @@ import {
   topicDimensions,
 } from '../../modules/topics/preflight.mjs'
 import { buildCalibration } from '../../modules/analytics/calibration.mjs'
-import './production.css'
+import './production.css?lazy'
 
 function topicResearch(s, topic) {
   if (!topic?.researchAsset) return null

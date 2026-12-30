@@ -19,11 +19,7 @@ class JimengParser(BaseParser):
 
     def __init__(self, real_url):
         super().__init__(real_url)
-        self.headers = {
-            "Accept": "application/json, text/plain, */*",
-            "Content-Type": "application/json",
-            "User-Agent": self.USER_AGENT,
-        }
+        self.headers = self.json_headers()
 
         self._parse_once()
 
@@ -50,14 +46,7 @@ class JimengParser(BaseParser):
             # 1. 若有 item_id，优先请求官方 mweb get_item_info 接口 (信息最全且带多清晰度原画流)
             if item_id:
                 try:
-                    response = self.session.post(
-                        self.API_URL,
-                        headers=self.headers,
-                        json={"published_item_id": item_id},
-                        timeout=30,
-                    )
-                    response.raise_for_status()
-                    payload = response.json()
+                    payload = self.post_json(self.API_URL, {"published_item_id": item_id})
                     if str(payload.get("ret")) == "0":
                         detail = payload.get("data") or {}
                         self.set_media(self._format_data(detail))
@@ -93,26 +82,11 @@ class JimengParser(BaseParser):
             if sec_uid:
                 payload["sec_uid"] = str(sec_uid)
 
-            res = self.session.post(
-                self.CAMPAIGN_API_URL,
-                headers=headers,
-                json=payload,
-                timeout=30,
-            )
-            res.raise_for_status()
-            res_json = res.json()
-
+            res_json = self.post_json(self.CAMPAIGN_API_URL, payload, headers=headers)
             if res_json.get("err_no") != 0 or not res_json.get("data"):
-                if "item_id" in payload and query_params:
-                    payload.pop("item_id", None)
-                    res = self.session.post(
-                        self.CAMPAIGN_API_URL,
-                        headers=headers,
-                        json=payload,
-                        timeout=30,
-                    )
-                    res.raise_for_status()
-                    res_json = res.json()
+                if item_id and query_params:
+                    payload.pop("item_id")
+                    res_json = self.post_json(self.CAMPAIGN_API_URL, payload, headers=headers)
 
             if res_json.get("err_no") == 0 and res_json.get("data"):
                 formatted = self._format_campaign_data(res_json["data"])
@@ -131,53 +105,15 @@ class JimengParser(BaseParser):
         origin_video = video.get("origin_video") or {}
         transcoded = video.get("transcoded_video") or {}
 
-        primary_video = None
-        transcoded_origin = transcoded.get("origin")
-        if isinstance(transcoded_origin, dict):
-            primary_video = transcoded_origin.get("video_url")
-        if not primary_video:
-            primary_video = origin_video.get("video_url")
-        if not primary_video:
-            primary_video = cls._best_transcoded_url(transcoded)
-
-        cover_map = common.get("cover_url_map") or {}
-        cover_url = None
-        if isinstance(cover_map, dict):
-            for quality in ("4096", "2400", "1080", "720", "480", "360", "original"):
-                if cover_map.get(quality):
-                    cover_url = cover_map[quality]
-                    break
-            if not cover_url:
-                cover_url = next((url for url in cover_map.values() if url), None)
-        if not cover_url:
-            cover_url = common.get("cover_url") or video.get("cover_url")
-
-        # 提取即梦 AI 生图/图集图片
-        image_list = []
-        raw_images = detail.get("image_infos") or detail.get("image_list") or detail.get("images") or []
-        if isinstance(raw_images, list):
-            for img in raw_images:
-                if isinstance(img, str) and img.startswith("http"):
-                    image_list.append(img)
-                elif isinstance(img, dict):
-                    url_map = img.get("image_url_map") or img.get("cover_url_map") or {}
-                    img_url = None
-                    if isinstance(url_map, dict):
-                        for quality in ("original", "4096", "2400", "1080", "720"):
-                            if url_map.get(quality):
-                                img_url = url_map[quality]
-                                break
-                        if not img_url:
-                            img_url = next((u for u in url_map.values() if u), None)
-                    if not img_url:
-                        img_url = img.get("image_url") or img.get("url") or img.get("origin_url") or img.get("main_url")
-                    if img_url:
-                        image_list.append(img_url)
-
-        image_list = list(dict.fromkeys(image_list))
-        if not primary_video and not image_list and cover_url:
-            image_list = [cover_url]
-
+        source = transcoded.get("origin")
+        primary_video = source.get("video_url") if isinstance(source, dict) else None
+        primary_video = primary_video or origin_video.get("video_url") or cls._best_transcoded_url(transcoded)
+        cover_url = (
+            _preferred(common.get("cover_url_map"), ("4096", "2400", "1080", "720", "480", "360", "original"))
+            or common.get("cover_url") or video.get("cover_url")
+        )
+        images = detail.get("image_infos") or detail.get("image_list") or detail.get("images")
+        image_list = _images(images, None if primary_video else cover_url, variants=True)
         primary_video = cls._sanitize_video_url(primary_video)
         video_list = []
         if primary_video:
@@ -189,18 +125,13 @@ class JimengParser(BaseParser):
                     if u and u not in video_list:
                         video_list.append(u)
 
-        author_id = author.get("uid") or author.get("sec_uid") or ""
         return {
             "title": common.get("title") or None,
             "desc": common.get("description") or None,
             "video_url": primary_video,
             "video_list": video_list,
             "cover_url": cover_url,
-            "author": {
-                "nickname": author.get("name") or "",
-                "author_id": str(author_id) if author_id else "",
-                "avatar": author.get("avatar_url") or "",
-            },
+            "author": author.get("name") or "",
             "image_list": image_list,
         }
 
@@ -213,45 +144,20 @@ class JimengParser(BaseParser):
 
         raw_video = meta.get("video_url") or creation.get("video_url")
         download_info = meta.get("download_info")
-        watermark_ending_url = None
-        download_url = None
-        if isinstance(download_info, dict):
-            watermark_ending_url = download_info.get("watermark_ending_url")
-            download_url = download_info.get("url")
-
-        candidate_videos = []
-        for candidate in (watermark_ending_url, raw_video, download_url):
-            if candidate and isinstance(candidate, str) and candidate.startswith("http"):
-                cleaned = cls._sanitize_video_url(candidate)
-                if cleaned not in candidate_videos:
-                    candidate_videos.append(cleaned)
-
-        primary_video = candidate_videos[0] if candidate_videos else None
-        video_list = candidate_videos
-
+        if not isinstance(download_info, dict):
+            download_info = {}
+        candidates = (download_info.get("watermark_ending_url"), raw_video, download_info.get("url"))
+        video_list = list(dict.fromkeys(
+            cls._sanitize_video_url(url) for url in candidates if isinstance(url, str) and url.startswith("http")
+        ))
+        primary_video = next(iter(video_list), None)
         cover_url = meta.get("cover_url") or creation.get("cover_url") or page_info.get("cover_url")
-
-        image_list = []
-        raw_images = creation.get("image_list") or meta.get("image_list") or creation.get("images") or []
-        if isinstance(raw_images, list):
-            for img in raw_images:
-                if isinstance(img, str) and img.startswith("http"):
-                    image_list.append(img)
-                elif isinstance(img, dict):
-                    u = img.get("image_url") or img.get("url") or img.get("origin_url")
-                    if u:
-                        image_list.append(u)
-        image_list = list(dict.fromkeys(image_list))
-        if not primary_video and not image_list and cover_url:
-            image_list = [cover_url]
-
+        images = creation.get("image_list") or meta.get("image_list") or creation.get("images")
+        image_list = _images(images, None if primary_video else cover_url)
         title = meta.get("title") or creation.get("prompt") or page_info.get("title") or None
         desc = meta.get("description") or creation.get("desc") or page_info.get("desc") or None
 
-        primary_video = cls._sanitize_video_url(primary_video)
         author_name = user_info.get("name") or user_info.get("nickname") or ""
-        author_id = user_info.get("uid") or user_info.get("sec_uid") or user_info.get("author_id") or ""
-        avatar = user_info.get("avatar_url") or user_info.get("avatar") or ""
 
         return {
             "title": title,
@@ -259,16 +165,12 @@ class JimengParser(BaseParser):
             "video_url": primary_video,
             "video_list": video_list,
             "cover_url": cover_url,
-            "author": {
-                "nickname": author_name,
-                "author_id": str(author_id) if author_id else "",
-                "avatar": avatar,
-            },
+            "author": author_name,
             "image_list": image_list,
         }
 
-    @classmethod
-    def _sanitize_video_url(cls, url):
+    @staticmethod
+    def _sanitize_video_url(url):
         if not url or not isinstance(url, str):
             return url
         # 彻底移除各类 lr 水印参数
@@ -315,16 +217,39 @@ class JimengParser(BaseParser):
     def _extract_item_id_from_html(html_text):
         if not html_text or not isinstance(html_text, str):
             return None
-        patterns = [
-            r'["\']published_item_id["\']\s*:\s*["\']?(\d{10,25})',
-            r'["\']item_id["\']\s*:\s*["\']?(\d{10,25})',
-            r'["\']itemId["\']\s*:\s*["\']?(\d{10,25})',
-            r'["\']work_id["\']\s*:\s*["\']?(\d{10,25})',
-            r'["\']feed_id["\']\s*:\s*["\']?(\d{10,25})',
-            r'["\']id["\']\s*:\s*["\']?(\d{15,25})',
-        ]
-        for pattern in patterns:
-            match = re.search(pattern, html_text)
+        for key in ("published_item_id", "item_id", "itemId", "work_id", "feed_id", "id"):
+            digits = r"(\d{15,25})" if key == "id" else r"(\d{10,25})"
+            match = re.search(rf"""["']{key}["']\s*:\s*["']?""" + digits, html_text)
             if match:
                 return match.group(1)
         return None
+
+
+def _preferred(urls, order):
+    if isinstance(urls, dict):
+        for quality in order:
+            if urls.get(quality):
+                return urls[quality]
+        return next((u for u in urls.values() if u), None)
+
+
+def _images(items, fallback, *, variants=False):
+    images = {}
+    for item in items if isinstance(items, list) else ():
+        if isinstance(item, str) and item.startswith("http"):
+            url = item
+        elif isinstance(item, dict):
+            url = None
+            if variants:
+                choices = item.get("image_url_map") or item.get("cover_url_map")
+                url = _preferred(choices, ("original", "4096", "2400", "1080", "720"))
+            url = url or item.get("image_url") or item.get("url") or item.get("origin_url")
+            if variants and not url:
+                url = item.get("main_url")
+        else:
+            continue
+        if url:
+            images[url] = None
+    if not images and fallback:
+        return [fallback]
+    return list(images)

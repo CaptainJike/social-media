@@ -3,7 +3,7 @@ import { useVideoTask } from './task'
 import React, { useEffect, useState, useRef } from 'react'
 import { scope } from './scope'
 import { Select, Action, Alert, useApp, Modal } from './ui'
-import './catalog.css'
+import './catalog.css?lazy'
 
 export const previewUrl = (a) => (a.format === 'mov' ? scope + '/api/assets/' + a.id + '/preview' : a.url)
 

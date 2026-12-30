@@ -5,7 +5,7 @@ from functools import cached_property
 import re
 from urllib.parse import urlparse
 
-from bs4 import BeautifulSoup
+from utils.page import document, meta, text
 
 from configs.general_constants import USER_AGENT_M
 from src.parsers.base_parser import BaseParser
@@ -85,20 +85,17 @@ class ZhihuParser(BaseParser):
                 except Exception:
                     pass
 
-            soup = BeautifulSoup(html, "html.parser")
-            data = {}
-            og_title = soup.find("meta", property="og:title")
-            if og_title and og_title.get("content"):
-                data["title"] = og_title["content"]
-            og_image = soup.find("meta", property="og:image")
-            if og_image and og_image.get("content"):
-                data["title_image"] = og_image["content"]
-            og_desc = soup.find("meta", property="og:description") or soup.find("meta", attrs={"name": "description"})
-            if og_desc and og_desc.get("content"):
-                data["excerpt"] = og_desc["content"]
-            content_div = soup.find("div", class_=re.compile(r"Post-RichText|RichText"))
-            if content_div:
-                data["content"] = str(content_div)
+            from lxml.etree import tostring
+            page = document(html)
+            data = {
+                "title": meta(page, "og:title"),
+                "title_image": meta(page, "og:image"),
+                "excerpt": meta(page, "og:description", "description"),
+            }
+            for block in page.iter("div"):
+                if "RichText" in block.get("class", ""):
+                    data["content"] = tostring(block, method="html", encoding="unicode", with_tail=False)
+                    break
             return data
         except Exception:
             return {}
@@ -131,7 +128,8 @@ class ZhihuParser(BaseParser):
         return next((item.get("play_url") or item.get("url") for item in candidates if item.get("play_url") or item.get("url")), None)
 
     def _pin_video(self):
-        for item in self.data.get("content") or []:
+        content = self.data.get("content") or []
+        for item in content if isinstance(content, list) else []:
             if isinstance(item, dict) and item.get("type") == "video":
                 return item
         return {}
@@ -144,7 +142,10 @@ class ZhihuParser(BaseParser):
         direct_url = self._playlist_url(pin_video.get("playlist"))
         if direct_url:
             return direct_url
-        lens_match = re.search(r'data-lens-id="(\d+)"', self.data.get("content") or "")
+        content = self.data.get("content")
+        if not isinstance(content, str):
+            return None
+        lens_match = re.search(r'data-lens-id="(\d+)"', content)
         if lens_match:
             try:
                 response = self.session.get(
@@ -166,12 +167,12 @@ class ZhihuParser(BaseParser):
         excerpt = self.data.get("excerpt") or ""
         if excerpt:
             return excerpt
-        content_html = self.data.get("content_html") or self.data.get("content") or ""
-        if isinstance(content_html, str):
-            text = BeautifulSoup(content_html, "html.parser").get_text(" ", strip=True)
-            if text:
-                return text
-        return None
+        return text(self._content, " ") or None
+
+    @cached_property
+    def _content(self):
+        markup = self.data.get("content_html") or self.data.get("content")
+        return document(markup if isinstance(markup, str) else "")
 
     def get_cover_photo_url(self):
         pin_video = self._pin_video()
@@ -192,13 +193,15 @@ class ZhihuParser(BaseParser):
                 images.append(cover)
                 break
 
-        for item in self.data.get("content") or []:
+        content = self.data.get("content") or []
+        for item in content if isinstance(content, list) else []:
             if isinstance(item, dict) and item.get("type") == "image":
                 if url := self._first_url(item.get("url") or item.get("image")):
                     images.append(url)
         content_html = self.data.get("content") or self.data.get("content_html") or ""
         if isinstance(content_html, str):
-            for image in BeautifulSoup(content_html, "html.parser").find_all("img"):
+            page = self._content if content_html == (self.data.get("content_html") or self.data.get("content")) else document(content_html)
+            for image in page.iter("img"):
                 if url := image.get("data-original") or image.get("data-actualsrc") or image.get("src"):
                     if url.startswith("http"):
                         images.append(url)
@@ -206,8 +209,4 @@ class ZhihuParser(BaseParser):
 
     def get_author_info(self):
         author = self.data.get("author") or {}
-        return {
-            "nickname": author.get("name") or author.get("nickname") or "",
-            "author_id": str(author.get("id") or author.get("url_token") or author.get("urlToken") or ""),
-            "avatar": author.get("avatar_url") or author.get("avatarUrl") or "",
-        }
+        return author.get("name") or author.get("nickname") or ""

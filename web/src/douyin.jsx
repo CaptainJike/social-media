@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Upload, ScanSearch, ExternalLink } from 'lucide-react'
 import { api } from './scope'
 import { RuntimeTools } from './runtime'
-import './douyin.css'
+import './douyin.css?lazy'
 
 const phases = {
   checking: '正在本机检查视频、封面和重复记录…',

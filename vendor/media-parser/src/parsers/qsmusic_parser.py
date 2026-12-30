@@ -4,7 +4,7 @@ import json
 import re
 from urllib.parse import parse_qs, unquote, urlparse
 
-from src.parsers.base_parser import BaseParser
+from src.parsers.base_parser import BaseParser, parse_lyrics
 
 
 class QSMusicParser(BaseParser):
@@ -19,7 +19,6 @@ class QSMusicParser(BaseParser):
         super().__init__(real_url)
         self.headers = {"User-Agent": self.MOBILE_UA}
         self.title = ""
-        self.author = {"nickname": "", "author_id": "", "avatar": ""}
         self.is_preview = False
         self.track_id = self._extract_track_id(real_url)
         self._parse_page()
@@ -49,10 +48,7 @@ class QSMusicParser(BaseParser):
                 options = page_data.get("videoOptions") or {}
                 if options:
                     self.title = self.title or options.get("videoName") or options.get("title") or ""
-                    self.author["nickname"] = self.author["nickname"] or options.get("artistName") or ""
-                    avatars = options.get("artistThumbAvatarArr") or []
-                    if avatars and not self.author["avatar"]:
-                        self.author["avatar"] = self._first_url(avatars)
+                    self.author = self.author or options.get("artistName") or ""
                     self.cover_url = self.cover_url or options.get("coverURL") or options.get("firstFrameURL")
                     stream_url = options.get("url")
                     if stream_url:
@@ -66,8 +62,8 @@ class QSMusicParser(BaseParser):
                 if isinstance(lyrics_opt, dict) and lyrics_opt.get("url"):
                     self.audio_url = self.audio_url or lyrics_opt["url"]
                     self.title = self.title or lyrics_opt.get("trackName") or ""
-                    self.author["nickname"] = self.author["nickname"] or lyrics_opt.get("artistName") or ""
-                    self.author["author_id"] = self.author["author_id"] or str(lyrics_opt.get("artistIdStr") or "")
+                    self.author = self.author or lyrics_opt.get("artistName") or ""
+
                     self.cover_url = self.cover_url or lyrics_opt.get("coverURL")
                     self._apply_duration(
                         lyrics_opt.get("duration"),
@@ -78,14 +74,7 @@ class QSMusicParser(BaseParser):
                 track = track.get("track") if isinstance(track.get("track"), dict) else track
                 if not isinstance(track, dict) or not track:
                     continue
-                self.title = self.title or track.get("name") or track.get("title") or ""
-                artist = track.get("artist") or ((track.get("artists") or [{}])[0] or {}).get("user_info") or (track.get("artists") or [{}])[0] or {}
-                if isinstance(artist, dict):
-                    self.author["nickname"] = self.author["nickname"] or artist.get("nickname") or artist.get("name") or ""
-                    self.author["author_id"] = self.author["author_id"] or str(artist.get("id") or artist.get("user_id") or "")
-                    self.author["avatar"] = self.author["avatar"] or self._image_url(artist.get("avatar_url") or artist.get("url_avatar")) or ""
-                album = track.get("album") or {}
-                self.cover_url = self.cover_url or self._image_url(album.get("cover_url") or album.get("url_cover")) or self._image_url(track.get("cover_url"))
+                self._track_info(track, from_page=True)
                 self.audio_url = self.audio_url or track.get("audio_url") or track.get("play_url") or track.get("main_url")
 
                 self.subtitles = self.subtitles or self._extract_subtitles_from_dict(lyrics_opt or track)
@@ -124,21 +113,24 @@ class QSMusicParser(BaseParser):
         track = payload.get("track") or ((payload.get("seo_track") or {}).get("track") or {})
         if not isinstance(track, dict):
             track = {}
-        self.title = self.title or track.get("name") or ""
-        artist = ((track.get("artists") or [{}])[0] or {}).get("user_info") or (track.get("artists") or [{}])[0] or {}
-        if isinstance(artist, dict):
-            self.author["nickname"] = self.author["nickname"] or artist.get("nickname") or artist.get("name") or ""
-            self.author["author_id"] = self.author["author_id"] or str(artist.get("id") or artist.get("user_id") or "")
-            self.author["avatar"] = self.author["avatar"] or self._image_url(artist.get("medium_avatar_url") or artist.get("url_avatar")) or ""
-        album = track.get("album") or {}
-        self.cover_url = self.cover_url or self._image_url(album.get("cover_url") or album.get("url_cover"))
-
+        self._track_info(track)
         player = payload.get("track_player") or {}
         model = self._load_video_model(player.get("video_model"))
         if model:
             video = (model.get("video_list") or [{}])[0] or {}
             self.audio_url = self.audio_url or video.get("main_url") or video.get("backup_url")
             self._apply_duration((track.get("duration") or 0) / 1000, model.get("video_duration"))
+
+    def _track_info(self, track, from_page=False):
+        self.title = self.title or track.get("name") or (from_page and track.get("title")) or ""
+        first = (track.get("artists") or [{}])[0] or {}
+        artist = (from_page and track.get("artist")) or first.get("user_info") or first
+        if isinstance(artist, dict):
+            self.author = self.author or artist.get("nickname") or artist.get("name")
+        album = track.get("album") or {}
+        self.cover_url = self.cover_url or self._image_url(album.get("cover_url") or album.get("url_cover"))
+        if from_page and not self.cover_url:
+            self.cover_url = self._image_url(track.get("cover_url"))
 
     @staticmethod
     def _load_video_model(raw):
@@ -233,29 +225,9 @@ class QSMusicParser(BaseParser):
             or data.get("lyric_string")
         )
         if isinstance(lrc_content, str) and lrc_content.strip():
-            return self._parse_lrc_text(lrc_content)
+            return parse_lyrics(lrc_content, keep_plain=True)
 
         return None
-
-    @staticmethod
-    def _parse_lrc_text(lrc_text):
-        lines = lrc_text.splitlines()
-        subtitles = []
-        pattern = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\](.*)")
-        for line in lines:
-            line = line.strip()
-            if not line:
-                continue
-            match = pattern.match(line)
-            if match:
-                minutes, seconds, text = match.groups()
-                text = text.strip()
-                if text:
-                    total_seconds = int(minutes) * 60 + float(seconds)
-                    subtitles.append({"start": round(total_seconds, 3), "text": text})
-            elif not line.startswith("["):
-                subtitles.append({"text": line})
-        return subtitles if subtitles else None
 
     def get_video_list(self):
         return [self.video_url] if self.video_url else []

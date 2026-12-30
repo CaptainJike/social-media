@@ -128,11 +128,6 @@ class ZuiyouParser(BaseParser):
     def get_author_info(self):
         try:
             member = self.data.get("data", {}).get("post", {}).get("member", {})
-            avatar_urls = member.get("avatar_urls", {}).get("origin", {}).get("urls", [])
-            return {
-                "nickname": member.get("name", ""),
-                "author_id": str(member.get("id", "")),
-                "avatar": avatar_urls[0] if avatar_urls else "",
-            }
+            return member.get("name", "")
         except (KeyError, TypeError):
             return {}

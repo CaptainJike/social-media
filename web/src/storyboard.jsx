@@ -22,7 +22,7 @@ import { api } from './scope'
 import { uploadAsset } from './asset-upload'
 import { Action, Select, IconButton, useApp, versions, versionLabel } from './ui'
 import { RuntimeTools } from './runtime'
-import './storyboard.css'
+import './storyboard.css?lazy'
 
 const scriptOf = (shots) => shots.map((s) => s.line).join('\n')
 const blank = (line = '', asset = '') => ({ line, visual: '', asset, offsetFrames: 0, frames: 90 })

@@ -28,7 +28,7 @@ import { scope } from './scope'
 import { Action, Select, useApp, Field, Modal, IconButton, TabButton, Empty, clock } from './ui'
 import { Analyze, ModelSettings, Report, topicFrom, request } from './distill'
 import { Galaxy } from './galaxy'
-import './knowledge.css'
+import './knowledge.css?lazy'
 
 const types = {
   topic: [Lightbulb, 'amber'],

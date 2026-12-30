@@ -74,13 +74,17 @@ export function serveAsset(req, res, path) {
   if (/-[\w-]{8}\.(js|css)$/.test(path))
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
   res.setHeader('Vary', 'Accept-Encoding')
-  const gzip = req.headers['accept-encoding']
-    ?.split(',')
-    .some((x) => x.trim().toLowerCase() === 'gzip')
-  if (gzip && !req.headers.range && existsSync(file + '.gz')) {
-    res.setHeader('Content-Encoding', 'gzip')
-    stream(req, res, file + '.gz', file)
-  } else stream(req, res, file)
+  const accepted = req.headers['accept-encoding']?.toLowerCase().split(',').map((v) => v.trim())
+  if (accepted && !req.headers.range) {
+    for (const encoding of ['br', 'gzip']) {
+      const compressed = file + (encoding === 'br' ? '.br' : '.gz')
+      if (!accepted.includes(encoding) || !existsSync(compressed)) continue
+      res.setHeader('Content-Encoding', encoding)
+      stream(req, res, compressed, file)
+      return true
+    }
+  }
+  stream(req, res, file)
   return true
 }
 function stream(req, res, path, original = path) {

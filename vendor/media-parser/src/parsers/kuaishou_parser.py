@@ -383,27 +383,13 @@ class KuaishouParser(BaseParser):
             if ref:
                 author = self.client.get(ref.get("id"))
         if author is not None:
-            return {
-                "nickname": author.get("name"),
-                "unique_id": author.get("id"),
-                "avatar": author.get("headerUrl"),
-            }
+            return author.get("name")
         if photo := self._photo:
-            uid = photo.get("kwaiId") or photo.get("userEid") or photo.get("userId") or photo.get("eid")
-            return {
-                "nickname": photo.get("userName") or photo.get("user_name", ""),
-                "author_id": str(uid or ""),
-                "unique_id": str(uid or ""),
-                "avatar": self._first_url(photo.get("headUrls")) or photo.get("headUrl") or photo.get("headurl", ""),
-            }
+            return photo.get("userName") or photo.get("user_name", "")
         for value in self.structured_data.values():
             if isinstance(value, dict) and "userProfile" in value:
                 profile = value["userProfile"]["profile"]
-                return {
-                    "nickname": profile.get("user_name"),
-                    "unique_id": profile.get("user_id"),
-                    "avatar": profile.get("headurl"),
-                }
+                return profile.get("user_name")
 
     def get_audio_url(self):
         for key in ("soundTrack", "sound_track", "music"):

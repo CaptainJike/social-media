@@ -18,7 +18,7 @@ import {
   Film,
 } from 'lucide-react'
 import { Action, Select, IconButton, clock, useApp, Modal, topicVideo } from './ui'
-import './captions.css'
+import './captions.css?lazy'
 
 const base = scope + '/api/captions'
 const savedJob = scope + '.videoJob'

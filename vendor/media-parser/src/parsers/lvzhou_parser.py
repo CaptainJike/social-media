@@ -1,9 +1,7 @@
 import random
 import re
 
-from bs4 import BeautifulSoup
-
-
+from utils.page import document, first, attr, text
 from configs.general_constants import USER_AGENT_M
 from src.parsers.base_parser import BaseParser
 
@@ -15,45 +13,14 @@ class LvzhouParser(BaseParser):
             "User-Agent": random.choice(USER_AGENT_M),
             "Referer": "https://oasis.weibo.cn/",
         }
-        self.data = self.fetch_html_data()
-
-    def fetch_html_data(self):
-        try:
-            resp = self.session.get(self.real_url, headers=self.headers, timeout=10)
-            resp.raise_for_status()
-            return resp.text
-        except Exception:
-            return ""
-
-    def get_real_video_url(self):
-        soup = BeautifulSoup(self.data, "html.parser")
-        video = soup.select_one("video")
-        return video.get("src") if video else None
-
-    def get_image_list(self):
-        soup = BeautifulSoup(self.data, "html.parser")
-        return [image.get("src") for image in soup.select(".media img") if image.get("src")]
-
-    def get_cover_photo_url(self):
-        match = re.search(r"background-image:url\((.*?)\)", self.data)
-        if match:
-            return match.group(1)
-        images = self.get_image_list()
-        return images[0] if images else None
-
-    def get_title_content(self):
-        soup = BeautifulSoup(self.data, "html.parser")
-        title = soup.select_one(".status-text, .status-title")
-        return title.get_text(strip=True) if title else None
-
-    def get_author_info(self):
-        soup = BeautifulSoup(self.data, "html.parser")
-        nickname = soup.select_one(".user .nickname")
-        avatar = soup.select_one(".user .avatar img")
-        if not nickname:
-            return {}
-        return {
-            "nickname": nickname.get_text(strip=True),
-            "author_id": "",
-            "avatar": avatar.get("src", "") if avatar else "",
-        }
+        html = self.fetch_html_content(timeout=10) or ""
+        page = document(html)
+        self.video_url = attr(page.find(".//video"), "src")
+        self.title = text(first(page, "status-text", "status-title")) or None
+        self.image_list = [
+            image.get("src") for image in page.iter("img")
+            if image.get("src") and any("media" in el.get("class", "").split() for el in image.iterancestors())
+        ]
+        match = re.search(r"background-image:url\((.*?)\)", html)
+        self.cover_url = match[1] if match else next(iter(self.image_list), None)
+        self.author = text(first(page, "nickname", within="user"))

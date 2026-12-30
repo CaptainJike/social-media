@@ -85,11 +85,7 @@ class WeChatChannelsParser(BaseParser):
             "video_url": video_url,
             "video_list": [video_url] if video_url else [],
             "cover_url": feed.get("coverUrl"),
-            "author": {
-                "nickname": author.get("nickname") or "",
-                "avatar": author.get("headImgUrl") or "",
-                "author_id": author.get("id") or "",
-            },
+            "author": author.get("nickname") or "",
             "image_list": image_list,
             "audio_url": audio_url,
         }

@@ -9,19 +9,10 @@ class XiaoyunqueParser(BaseParser):
     """通过小云雀官方接口解析 xiaoyunque.jianying.com 分享链接。"""
 
     API_URL = "https://xiaoyunque.jianying.com/luckycat/cn/jianying/campaign/v1/pippit/share/landing_page"
-    USER_AGENT = (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/120.0.0.0 Safari/537.36"
-    )
 
     def __init__(self, real_url):
         super().__init__(real_url)
-        self.headers = {
-            "Accept": "application/json, text/plain, */*",
-            "Content-Type": "application/json",
-            "User-Agent": self.USER_AGENT,
-        }
+        self.headers = self.json_headers()
         self._parse_once()
 
     def _parse_once(self):
@@ -46,14 +37,7 @@ class XiaoyunqueParser(BaseParser):
                 return
 
             # 公开免登录 H5 landing_page 接口
-            response = self.session.post(
-                self.API_URL,
-                headers=self.headers,
-                json={"query_params": qdict},
-                timeout=30,
-            )
-            response.raise_for_status()
-            payload = response.json()
+            payload = self.post_json(self.API_URL, {"query_params": qdict})
             if payload.get("err_no") != 0:
                 raise ValueError(payload.get("err_tips") or "小云雀接口返回解析失败")
 
@@ -61,8 +45,8 @@ class XiaoyunqueParser(BaseParser):
         except Exception:
             pass
 
-    @classmethod
-    def _format_data(cls, data):
+    @staticmethod
+    def _format_data(data):
         page_info = data.get("page_info") or {}
 
         # 寻找命中的有效页面节点（兼容 generate_page, inspiration_page, template_page, gugu_page 等）
@@ -88,68 +72,53 @@ class XiaoyunqueParser(BaseParser):
             user_info = target_page.get("user_info") or target_page.get("author_info") or {}
             item_info = target_page.get("item_info") or {}
 
-        title = item_info.get("title") or None
-        desc = item_info.get("desc") or None
+        images = item_info.get("image_info") or item_info.get("images")
+        image_list = _urls(images, ("image_url", "url"))
 
-        # 图片列表
-        image_info = item_info.get("image_info") or item_info.get("images") or []
-        image_list = []
-        if isinstance(image_info, list):
-            for img in image_info:
-                if isinstance(img, dict) and (img.get("image_url") or img.get("url")):
-                    image_list.append(img.get("image_url") or img.get("url"))
-                elif isinstance(img, str):
-                    image_list.append(img)
-        elif isinstance(image_info, dict):
-            img_url = image_info.get("image_url") or image_info.get("url")
-            if img_url:
-                image_list.append(img_url)
+        videos = item_info.get("video_info") or item_info.get("video")
+        # 单条对象和列表的推荐播放地址优先级不同。
+        keys = ("main_url", "video_url", "url") if isinstance(videos, dict) else ("video_url", "main_url", "url")
+        video_list = list(dict.fromkeys(_urls(videos, keys)))
+        raw = item_info.get("video_url") or item_info.get("video_play_url")
+        if raw and raw not in video_list:
+            video_list.insert(0, raw)
 
-        # 视频列表与主视频
-        video_list = []
-        raw_video_url = item_info.get("video_url") or item_info.get("video_play_url")
-        video_info = item_info.get("video_info") or item_info.get("video") or []
-
-        if isinstance(video_info, list):
-            for v in video_info:
-                if isinstance(v, dict):
-                    v_url = v.get("video_url") or v.get("main_url") or v.get("url")
-                    if v_url and v_url not in video_list:
-                        video_list.append(v_url)
-                elif isinstance(v, str) and v not in video_list:
-                    video_list.append(v)
-        elif isinstance(video_info, dict):
-            v_url = video_info.get("main_url") or video_info.get("video_url") or video_info.get("url")
-            if v_url and v_url not in video_list:
-                video_list.append(v_url)
-
-        if raw_video_url and raw_video_url not in video_list:
-            video_list.insert(0, raw_video_url)
-
-        primary_video_url = video_list[0] if video_list else None
-
-        # 封面图
-        cover_url = item_info.get("cover_url") or item_info.get("poster") or item_info.get("cover")
-        if not cover_url and isinstance(video_info, list):
-            for v in video_info:
-                if isinstance(v, dict) and (v.get("cover_url") or v.get("poster") or v.get("cover")):
-                    cover_url = v.get("cover_url") or v.get("poster") or v.get("cover")
+        cover_url = _cover(item_info)
+        if not cover_url:
+            for video in _items(videos):
+                if isinstance(video, dict) and (cover_url := _cover(video)):
                     break
-        elif not cover_url and isinstance(video_info, dict):
-            cover_url = video_info.get("cover_url") or video_info.get("poster") or video_info.get("cover")
-
-        author = {
-            "nickname": user_info.get("nick_name") or user_info.get("nickname") or "",
-            "author_id": str(user_info.get("user_id") or user_info.get("sec_uid") or ""),
-            "avatar": user_info.get("avatar_url") or user_info.get("avatar") or "",
-        }
+        author = user_info.get("nick_name") or user_info.get("nickname") or ""
 
         return {
-            "title": title,
-            "desc": desc,
-            "video_url": primary_video_url,
+            "title": item_info.get("title") or None,
+            "desc": item_info.get("desc") or None,
+            "video_url": next(iter(video_list), None),
             "video_list": video_list,
             "cover_url": cover_url,
             "author": author,
             "image_list": image_list,
         }
+
+
+def _items(value):
+    if isinstance(value, dict):
+        return [value]
+    return value if isinstance(value, list) else []
+
+
+def _urls(value, keys):
+    urls = []
+    for item in _items(value):
+        if isinstance(item, str):
+            urls.append(item)
+        elif isinstance(item, dict):
+            for key in keys:
+                if item.get(key):
+                    urls.append(item[key])
+                    break
+    return urls
+
+
+def _cover(item):
+    return item.get("cover_url") or item.get("poster") or item.get("cover")

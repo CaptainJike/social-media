@@ -3,7 +3,7 @@ import json
 import re
 from urllib.parse import parse_qs, urlparse
 
-from bs4 import BeautifulSoup
+from utils.page import document
 
 from configs.general_constants import USER_AGENT_M
 from src.parsers.base_parser import BaseParser
@@ -16,10 +16,7 @@ class YuanbaoParser(BaseParser):
 
     def __init__(self, real_url):
         super().__init__(real_url)
-        self.headers = {
-            "User-Agent": USER_AGENT_M[0],
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        }
+        self.headers = self.html_headers(USER_AGENT_M[0])
 
         self.title = ""
         self._parse()
@@ -36,9 +33,10 @@ class YuanbaoParser(BaseParser):
             response.raise_for_status()
             self.real_url = response.url
 
-            payload = self._load_next_data(response.text)
+            page = document(response.text)
+            payload = self._load_next_data(page)
             page_props = payload.get("props", {}).get("pageProps", {})
-            self._parse_page_props(page_props, response.text)
+            self._parse_page_props(page_props, page)
 
             if not self.video_list and not self.image_list:
                 detail = self._fetch_standalone_share_detail(page_props)
@@ -48,17 +46,13 @@ class YuanbaoParser(BaseParser):
             pass
 
     @staticmethod
-    def _load_next_data(page_html):
-        soup = BeautifulSoup(page_html or "", "lxml")
-        script = soup.select_one("script#__NEXT_DATA__")
-        if not script or not script.string:
-            return {}
+    def _load_next_data(page):
         try:
-            return json.loads(script.string)
+            return json.loads(page.findtext(".//script[@id='__NEXT_DATA__']", "{}"))
         except (TypeError, json.JSONDecodeError):
             return {}
 
-    def _parse_page_props(self, page_props, page_html=""):
+    def _parse_page_props(self, page_props, page):
         if not isinstance(page_props, dict):
             return
 
@@ -74,9 +68,7 @@ class YuanbaoParser(BaseParser):
             self._collect_direct_media(page_props)
 
         if not self.title:
-            soup = BeautifulSoup(page_html or "", "lxml")
-            if soup.title and soup.title.string:
-                self.title = soup.title.string.strip()
+            self.title = page.findtext(".//title", "").strip()
 
         self.video_list = self._unique(self.video_list)
         self.image_list = self._unique(self.image_list)

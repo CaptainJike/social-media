@@ -117,21 +117,25 @@ test('startup rejects occupied ports from another data root without opening an a
   assert(!readdirSync(dir).includes('unrelated'))
 })
 
-test('browser assets negotiate gzip, with plain fallback, range support and no compression on account data', async (t) => {
+test('browser assets negotiate Brotli and gzip, with plain fallback, range support and no compression on account data', async (t) => {
   const dir = isolated(t)
   const app = server(dir)
   const { origin: base } = await listen(t, app)
   const page = await fetch(base)
   const src = (await page.text()).match(/src="(\/assets\/[^"]+\.js)"/)[1]
   const js = base + src
+  const br = await fetch(js, { headers: { 'Accept-Encoding': 'gzip, br' } })
   const gzip = await fetch(js, { headers: { 'Accept-Encoding': 'gzip' } })
   const raw = await fetch(js, { headers: { 'Accept-Encoding': 'gzip;q=0, identity' } })
+  assert.equal(br.headers.get('content-encoding'), 'br')
   assert.equal(gzip.headers.get('content-encoding'), 'gzip')
   assert.equal(page.headers.get('cache-control'), 'no-store')
   for (const r of [gzip, raw]) assert.match(r.headers.get('cache-control'), /immutable/)
   assert.equal(gzip.headers.get('vary'), 'Accept-Encoding')
   assert.equal(raw.headers.get('content-encoding'), null)
-  assert.equal(await gzip.text(), await raw.text())
+  const script = await raw.text()
+  assert.equal(await gzip.text(), script)
+  assert.equal(await br.text(), script)
   assert.ok(
     Number(gzip.headers.get('content-length')) < Number(raw.headers.get('content-length')) / 2,
   )

@@ -1,6 +1,6 @@
 import json
 import re
-from bs4 import BeautifulSoup
+from utils.page import document
 from configs.general_constants import USER_AGENT_M
 from src.parsers.base_parser import BaseParser
 
@@ -10,11 +10,7 @@ class DewuParser(BaseParser):
 
     def __init__(self, real_url):
         super().__init__(real_url)
-        self.headers = {
-            "User-Agent": USER_AGENT_M[0],
-            "Referer": "https://m.dewu.com/",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        }
+        self.headers = self.html_headers(USER_AGENT_M[0], "https://m.dewu.com/")
         self.title = ""
         self._parse()
 
@@ -49,15 +45,8 @@ class DewuParser(BaseParser):
             if isinstance(cover_info, dict):
                 self.cover_url = cover_info.get("url")
 
-            # 提取作者信息
             if user_data:
-                author_name = user_data.get("userName")
-                author_avatar = user_data.get("icon")
-                if author_name or author_avatar:
-                    self.author = {
-                        "name": author_name,
-                        "avatar": author_avatar,
-                    }
+                self.author = user_data.get("userName")
 
             # 提取媒体内容（优先从 media.list 提取无水印原画视频及图集）
             media_info = content_data.get("media") or {}
@@ -90,10 +79,9 @@ class DewuParser(BaseParser):
 
     def _extract_json_data(self, html):
         """从页面提取内嵌 Next.js 数据对象"""
-        soup = BeautifulSoup(html, "lxml")
-        for script in soup.find_all("script"):
-            if script.string and "metaOGInfo" in script.string:
-                return script.string.strip()
+        for script in document(html).iter("script"):
+            if script.text and "metaOGInfo" in script.text:
+                return script.text.strip()
 
         # 备用正则匹配
         match = re.search(r'<script[^>]*>(.*?metaOGInfo.*?)</script>', html, re.DOTALL)

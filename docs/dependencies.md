@@ -2,6 +2,7 @@
 
 | 组件 | 本项目用途 | 升级或替换 |
 | --- | --- | --- |
+| esbuild（MIT） | 本机打包页面、按需加载样式并生成资源清单，取代 Vite 和 Rollup。只处理公开源码 | 版本见 npm 锁文件。升级或回退时同步构建脚本、页面入口和锁文件，复验懒加载和字幕编辑器 |
 | [pixverse-cleaner](https://github.com/erikirby/pixverse-cleaner/tree/d627157) | 沿用本地定制的字幕编辑器、渲染、视频探测、母图修复、语音分句和增强网络加载代码。按职责拆分到 modules/editor、modules/transcription、modules/enhancement 和独立工作进程 | 保留 [MIT 声明](../modules/enhancement/LICENSE.pixverse-cleaner)。不依赖原仓库、原 Web 服务或其虚拟环境 |
 | [media-parser](../vendor/media-parser/NOTICE.md) | 精简解析器，适配层位于 modules/extraction | 以 REVISION 和许可证为准。升级需重测静态页面、拒绝非公开目标和文件大小限制 |
 | [抖音上传助手](https://github.com/CaptainJike/social-media-upload-douyin/tree/517a728ec6cfbb388800543e4929b2bbffdd40e1) | 复用 [Python 核心及 MIT 声明](../modules/publishing/douyin_upload.py) 和模拟页面。移除 CLI 与命令生成页，改用本机管道、工作台确认、账号浏览器目录、SQLite 选片防重和封面复核。可选 Python Playwright 与 greenlet 使用项目虚拟环境，浏览器另装，成本为本机存储、算力和上传流量 | 查重时标题送往抖音，用户另行确认选片后才提交视频及所选文案与封面。升级时核对页面控件与回读逻辑，运行离线回归。停用后仍可下载原件手动发布 |

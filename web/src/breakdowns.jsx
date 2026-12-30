@@ -18,7 +18,7 @@ import {
   Search,
 } from 'lucide-react'
 import { Action, External, IconButton, Badge, clock, day, Empty, useApp } from './ui'
-import './breakdowns.css'
+import './breakdowns.css?lazy'
 
 const request = (path = '', options) => send('breakdowns' + path, options, '无法读取提取结果')
 function srtTime(seconds) {

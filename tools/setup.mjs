@@ -76,7 +76,7 @@ function prepare(mode) {
   const install =
     mode === 'setup' ||
     !existsSync(python) ||
-    !existsSync(windows ? 'node_modules/.bin/vite.cmd' : 'node_modules/.bin/vite') ||
+    !existsSync('node_modules/esbuild/bin/esbuild') ||
     !existsSync('node_modules/react/package.json') ||
     !existsSync('node_modules/saxes/package.json') ||
     stamp(installStamp) !== installKey
@@ -145,7 +145,7 @@ export async function ready(mode) {
   execFileSync(python, [
     '-IB',
     '-c',
-    'import requests,bs4,lxml,sys; assert sys.version_info[:2]==(3,12)',
+    'import requests,lxml.etree,sys; assert sys.version_info[:2]==(3,12)',
   ])
   const tools = capabilities()
   console.log('基础环境通过 · Node ' + process.version + ' · Python 3.12 · FFmpeg / FFprobe')

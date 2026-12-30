@@ -1,8 +1,41 @@
+import re
 from src.utils.parser_transport import ParserSession
-from bs4 import BeautifulSoup
+from utils.page import document
 
 
 class BaseParser:
+    MOBILE_UA = (
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
+        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 "
+        "Mobile/15E148 Safari/604.1"
+    )
+    USER_AGENT = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    )
+
+    @staticmethod
+    def html_headers(agent, referer=None):
+        headers = {
+            "User-Agent": agent,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        }
+        if referer:
+            headers["Referer"] = referer
+        return headers
+
+    def json_headers(self):
+        return {
+            "Accept": "application/json, text/plain, */*",
+            "Content-Type": "application/json",
+            "User-Agent": self.USER_AGENT,
+        }
+
+    def post_json(self, url, payload, *, headers=None, timeout=30):
+        response = self.session.post(url, headers=headers or self.headers, json=payload, timeout=timeout)
+        response.raise_for_status()
+        return response.json()
+
     def __init__(self, real_url):
         self.real_url = real_url
         self.headers = None
@@ -52,9 +85,9 @@ class BaseParser:
     def get_video_list(self):
         return self.video_list
 
-    def fetch_html_content(self):
+    def fetch_html_content(self, timeout=5):
         try:
-            resp = self.session.get(self.real_url, headers=self.headers, timeout=5)
+            resp = self.session.get(self.real_url, headers=self.headers, timeout=timeout)
             resp.raise_for_status()
             self.html_content = resp.text
             return self.html_content
@@ -63,13 +96,23 @@ class BaseParser:
 
     @staticmethod
     def parse_html_data(html_content, pattern):
-        page_obj = BeautifulSoup(html_content, 'lxml')
-        script_tags = page_obj.find_all('script')
-        for script in script_tags:
-            if script.string:
-                match = pattern.search(script.string)
-                if match:
-                    json_data = match.group(1)
-                    json_data = json_data.rstrip(';')  # 部分需要去除分号
-                    json_data = json_data.replace('undefined', 'null')  # 小红书需要这步骤
-                    return json_data
+        for script in document(html_content).iter("script"):
+            match = pattern.search(script.text or "")
+            if match:
+                return match[1].rstrip(";").replace("undefined", "null")
+
+
+def parse_lyrics(source, *, keep_plain=False):
+    """保留时间轴，只有支持无时间歌词的来源才接收纯文本行。"""
+    if not isinstance(source, str):
+        return None
+    cues = []
+    for raw in source.splitlines():
+        line = raw.strip()
+        match = re.match(r"\[(\d+):(\d+(?:\.\d+)?)\](.*)", line)
+        if match and match[3].strip():
+            start = int(match[1]) * 60 + float(match[2])
+            cues.append({"start": round(start, 3), "text": match[3].strip()})
+        elif keep_plain and line and not line.startswith("["):
+            cues.append({"text": line})
+    return cues or None

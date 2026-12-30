@@ -5,14 +5,10 @@ import json
 import re
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from src.parsers.base_parser import BaseParser
+from src.parsers.base_parser import BaseParser, parse_lyrics
 
 
 class NeteaseMusicParser(BaseParser):
-    MOBILE_UA = (
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
-        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
-    )
     DESKTOP_UA = (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
@@ -22,7 +18,6 @@ class NeteaseMusicParser(BaseParser):
         super().__init__(real_url)
         self.headers = {"User-Agent": self.MOBILE_UA, "Referer": "https://music.163.com/"}
         self.title = ""
-        self.author = {"nickname": "", "author_id": "", "avatar": ""}
         self.media_type, self.media_id = self._detect_media(real_url)
         self._parse()
 
@@ -74,14 +69,10 @@ class NeteaseMusicParser(BaseParser):
         artists = data.get("artists") or []
         if artists and isinstance(artists[0], dict):
             artist = artists[0]
-            self.author = {
-                "nickname": artist.get("name") or data.get("artistName") or "",
-                "author_id": str(artist.get("id") or data.get("artistId") or ""),
-                "avatar": artist.get("img1v1Url") or "",
-            }
+            self.author = artist.get("name") or data.get("artistName") or ""
         elif data.get("artistName"):
-            self.author["nickname"] = data["artistName"]
-            self.author["author_id"] = str(data.get("artistId") or "")
+            self.author = data["artistName"]
+
 
         streams = []
         for quality, url in (data.get("brs") or {}).items():
@@ -106,7 +97,7 @@ class NeteaseMusicParser(BaseParser):
         self.title = (
             content.get("title")
             or content.get("text")
-            or (f"{self.author['nickname']}的音乐动态" if self.author["nickname"] else "网易云音乐动态")
+            or (f"{self.author}的音乐动态" if self.author else "网易云音乐动态")
         )
         self.cover_url = (
             video.get("coverUrl")
@@ -169,13 +160,9 @@ class NeteaseMusicParser(BaseParser):
         album = song.get("album") or {}
         self.cover_url = self.cover_url or album.get("picUrl") or album.get("blurPicUrl")
         artists = song.get("artists") or []
-        if artists and isinstance(artists[0], dict) and not self.author["nickname"]:
+        if artists and isinstance(artists[0], dict) and not self.author:
             artist = artists[0]
-            self.author = {
-                "nickname": artist.get("name") or "",
-                "author_id": str(artist.get("id") or ""),
-                "avatar": artist.get("img1v1Url") or artist.get("picUrl") or "",
-            }
+            self.author = artist.get("name") or ""
 
         player = self._request_json(
             "https://music.163.com/api/song/enhance/player/url",
@@ -191,16 +178,7 @@ class NeteaseMusicParser(BaseParser):
             "https://music.163.com/api/song/lyric",
             {"id": song_id, "lv": 1, "kv": 1, "tv": -1},
         )
-        lyric = ((payload.get("lrc") or {}).get("lyric"))
-        if not isinstance(lyric, str):
-            return
-        subtitles = []
-        for line in lyric.splitlines():
-            match = re.match(r"\[(\d+):(\d+(?:\.\d+)?)\](.*)", line.strip())
-            if match and match.group(3).strip():
-                start = int(match.group(1)) * 60 + float(match.group(2))
-                subtitles.append({"start": round(start, 3), "text": match.group(3).strip()})
-        self.subtitles = subtitles or None
+        self.subtitles = parse_lyrics((payload.get("lrc") or {}).get("lyric"))
 
     def _fetch_initial_props(self, url, user_agent):
         try:
@@ -251,11 +229,7 @@ class NeteaseMusicParser(BaseParser):
     def _set_author(self, profile):
         if not isinstance(profile, dict):
             return
-        self.author = {
-            "nickname": profile.get("nickname") or profile.get("name") or "",
-            "author_id": str(profile.get("userId") or profile.get("id") or ""),
-            "avatar": profile.get("avatarUrl") or profile.get("avatar") or "",
-        }
+        self.author = profile.get("nickname") or profile.get("name") or ""
 
     @classmethod
     def _ranked_urls(cls, entries):

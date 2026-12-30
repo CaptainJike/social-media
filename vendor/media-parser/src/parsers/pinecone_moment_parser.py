@@ -9,17 +9,11 @@ class PineconeMomentParser(BaseParser):
     """解析松果时刻公开故事、漫画及合成配音媒体。"""
 
     API_URL = "https://m.pineconemoment.com/share/item/detail"
-    MOBILE_UA = (
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
-        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 "
-        "Mobile/15E148 Safari/604.1"
-    )
 
     def __init__(self, real_url):
         super().__init__(real_url)
         self.headers = {"User-Agent": self.MOBILE_UA, "Referer": "https://m.pineconemoment.com/"}
         self.title = ""
-        self.author = {"nickname": "", "author_id": "", "avatar": ""}
         self._parse()
 
     @staticmethod
@@ -58,11 +52,7 @@ class PineconeMomentParser(BaseParser):
 
         self.title = story.get("title") or ""
         creator = story.get("creator") or story.get("sharer") or {}
-        self.author = {
-            "nickname": creator.get("nickname") or "",
-            "author_id": str(creator.get("user_id") or creator.get("short_id") or ""),
-            "avatar": creator.get("avatar") or "",
-        }
+        self.author = creator.get("nickname") or ""
         images = story.get("images") or []
         self.image_list = [
             {"url": item["url"]} for item in images

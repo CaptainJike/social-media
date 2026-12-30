@@ -11,10 +11,7 @@ class QianwenParser(BaseParser):
 
     def __init__(self, real_url):
         super().__init__(real_url)
-        self.headers = {
-            "User-Agent": USER_AGENT_M[0],
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        }
+        self.headers = self.html_headers(USER_AGENT_M[0])
         self._parse()
 
     def _parse(self):
@@ -119,12 +116,7 @@ class QianwenParser(BaseParser):
 
         creator = data.get("creator") or data.get("content", {}).get("creator", {})
         if isinstance(creator, dict) and creator:
-            author_id = creator.get("authorId") or creator.get("uid")
-            self.author = {
-                "nickname": creator.get("nick") or "",
-                "author_id": str(author_id) if author_id else "",
-                "avatar": creator.get("avatar") or "",
-            }
+            self.author = creator.get("nick") or ""
 
         images_raw = data.get("images") or []
         if not images_raw and data.get("image"):

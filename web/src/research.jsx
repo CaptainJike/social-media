@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { Select, Action, External, useApp } from './ui'
 import { legacyLabels, v2Labels } from '../../modules/topics/preflight.mjs'
-import './catalog.css'
+import './catalog.css?lazy'
 
 export const scores = v2Labels
 export const legacyScores = legacyLabels

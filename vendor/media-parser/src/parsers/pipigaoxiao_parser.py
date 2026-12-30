@@ -30,7 +30,8 @@ class PipigaoxiaoParser(BaseParser):
         if not isinstance(post, dict):
             return
         self.description = post.get("content") or None
-        self.author = self._author(data.get("user", {}), post)
+        user = data.get("user")
+        self.author = user.get("name") if isinstance(user, dict) else None
         imgs = post.get("imgs")
         if isinstance(imgs, list) and imgs:
             self.image_list = self._images(imgs)
@@ -43,9 +44,6 @@ class PipigaoxiaoParser(BaseParser):
 
     def get_cover_photo_url(self):
         return self.cover_url or ""
-
-    def get_author_info(self):
-        return self.author or {}
 
     @staticmethod
     def _images(imgs):
@@ -69,16 +67,3 @@ class PipigaoxiaoParser(BaseParser):
             return image_list
         except Exception:
             return []
-
-    @staticmethod
-    def _author(user, post):
-        if not isinstance(user, dict):
-            return {}
-        avatar = user.get("avatar", "")
-        if avatar and str(avatar).isdigit():
-            avatar = f"https://file.ippzone.com/img/view/id/{avatar}"
-        return {
-            "nickname": user.get("name", ""),
-            "author_id": str(user.get("mid") or post.get("mid", "")),
-            "avatar": str(avatar),
-        }

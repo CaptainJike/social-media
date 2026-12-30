@@ -80,10 +80,4 @@ class KlingParser(BaseParser):
 
     def get_author_info(self):
         profile = self.detail.get("userProfile") or {}
-        author_id = profile.get("userId")
-        return {
-            "nickname": profile.get("userName") or "",
-            "author_id": str(author_id) if author_id else "",
-            "avatar": self._resource_url(profile.get("avatar")) or "",
-            "description": "",
-        }
+        return profile.get("userName") or ""

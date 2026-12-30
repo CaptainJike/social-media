@@ -113,22 +113,10 @@ class HaokanParser(BaseParser):
 
     @staticmethod
     def _author(inner_data, cur_meta):
-        try:
-            author_node = inner_data.get('author') or {}
-            if isinstance(author_node, dict) and (author_node.get('name') or author_node.get('author_name')):
-                return {
-                    'nickname': author_node.get('name') or author_node.get('author_name', ''),
-                    'author_id': str(author_node.get('uk') or author_node.get('mthid') or author_node.get('id', '')),
-                    'avatar': (author_node.get('icon') or author_node.get('author_photo') or author_node.get('avatar', '')).replace('\\/', '/')
-                }
-
-            mth_node = cur_meta.get('mth', {})
-            if isinstance(mth_node, dict):
-                return {
-                    'nickname': mth_node.get('author_name', ''),
-                    'author_id': str(mth_node.get('mthid', '')),
-                    'avatar': mth_node.get('author_photo', '').replace('\\/', '/')
-                }
-            return {}
-        except Exception:
-            return {}
+        author = inner_data.get("author") or {}
+        if isinstance(author, dict):
+            name = author.get("name") or author.get("author_name")
+            if name:
+                return name
+        channel = cur_meta.get("mth")
+        return channel.get("author_name") if isinstance(channel, dict) else None

@@ -349,10 +349,6 @@ class WeiboParser(BaseParser):
             user = self.post_data.get('user', {})
             if not user and not self.post_data.get("author"):
                 return None
-            return {
-                "nickname": user.get('screen_name', '') or user.get('screenName', '') or self.post_data.get("author", ""),
-                "author_id": str(user.get('id', '') or user.get('uid', '') or self.post_data.get("author_id", "")),
-                "avatar": user.get('avatar_hd', '') or user.get('profile_image_url', '') or user.get('avatar', '') or self.post_data.get("avatar", "")
-            }
+            return user.get('screen_name', '') or user.get('screenName', '') or self.post_data.get("author", "")
         except:
             return None

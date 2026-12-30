@@ -16,7 +16,7 @@ sys.path.insert(0, str(VENDOR))
 logging.disable(logging.CRITICAL)
 
 import requests
-from bs4 import BeautifulSoup
+from utils.page import document, meta
 from configs.general_constants import DOMAIN_TO_NAME, USER_AGENT_PC
 from src.parser_factory import ParserFactory
 from src.parsers.hailuo_parser import HailuoParser
@@ -320,23 +320,18 @@ def public_metadata(url):
     if not WebFetcher._is_allowed_target(r.url):
         return {}
     html = r.content.decode("utf-8", errors="replace")
-    obj = HtmlVideoExtractor.parse_page(html)
-    soup = BeautifulSoup(html, "lxml")
-
-    def prop(name):
-        el = soup.find("meta", property=name)
-        return el.get("content") if el else None
-
+    page = document(html)
+    obj = HtmlVideoExtractor.parse_page(html, page)
     src = (
-        prop("og:video:secure_url")
-        or prop("og:video:url")
-        or prop("og:video")
+        meta(page, "og:video:secure_url")
+        or meta(page, "og:video:url")
+        or meta(page, "og:video")
         or obj.get("video_url")
     )
     return {
         **obj,
-        "title": prop("og:title") or obj.get("title"),
-        "desc": prop("og:description"),
+        "title": meta(page, "og:title") or obj.get("title"),
+        "desc": meta(page, "og:description"),
         "video_url": urljoin(r.url, src) if src else None,
     }
 

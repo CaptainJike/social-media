@@ -101,12 +101,7 @@ class SoulParser(BaseParser):
         return self._normalize_url(attachment.get("videoCoverUrl") or ext.get("videoCoverUrl"))
 
     def get_author_info(self):
-        return {
-            "nickname": self.user.get("nickName") or "",
-            "author_id": self.post.get("authorIdEcpt") or "",
-            "avatar": self._normalize_url(self.user.get("headImgurl")) or "",
-            "description": self.user.get("signature") or self.post.get("signature") or "",
-        }
+        return self.user.get("nickName") or ""
 
     def get_image_list(self):
         images = []

@@ -28,8 +28,4 @@ class WeishiParser(BaseParser):
         self.cover_url = feed.get("videoCover")
         poster = feed.get("poster", {})
         if isinstance(poster, dict):
-            self.author = {
-                "nickname": poster.get("nick", "未知用户"),
-                "avatar": poster.get("avatar", ""),
-                "author_id": poster.get("id", ""),
-            }
+            self.author = poster.get("nick", "未知用户")

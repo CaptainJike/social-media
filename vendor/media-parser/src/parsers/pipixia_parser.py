@@ -180,15 +180,6 @@ class PipixiaParser(BaseParser):
         try:
             item = self._get_item()
             author = item.get("author") or {}
-            avatar_urls = author.get("avatar", {}).get("download_list", []) or author.get("avatar", {}).get("url_list", [])
-            avatar_url = ""
-            if avatar_urls:
-                first = avatar_urls[0]
-                avatar_url = first.get("url", "") if isinstance(first, dict) else str(first)
-            return {
-                "nickname": author.get("name", ""),
-                "author_id": str(author.get("id", "") or author.get("id_str", "")),
-                "avatar": avatar_url,
-            }
+            return author.get("name", "")
         except Exception:
             return {}

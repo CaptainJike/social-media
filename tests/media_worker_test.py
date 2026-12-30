@@ -23,6 +23,32 @@ def flight(asset):
 
 
 class MediaWorkerTest(unittest.TestCase):
+    def test_article_media(self):
+        from src.parsers.wechat_mp_parser import WechatMpParser, videos
+
+        cdn = "https://mpvideo.qpic.cn/"
+        variants = (f"{{url:'{cdn}a.low',width:640,height:360}},"
+                    f"{{url:'{cdn}b',width:800,height:400}},"
+                    f"{{url:'{cdn}a.hd',width:1280,height:720}}")
+        page = f"""<meta property="og:title" content="A&amp;B"><a id="js_name">昵称</a>
+            <div id="js_content">正文<script>video_page_infos=[{variants}]</script>
+            <img data-src="https://cdn.qpic.cn/a/640?x"><mpvoice voice_encode_fileid="demo"></mpvoice></div>"""
+        with patch("requests.Session.get", return_value=Mock(text=page)):
+            data = m.fields(WechatMpParser("https://mp.weixin.qq.com/s/demo"))
+        self.assertEqual((data["title"], data["author"], data["desc"]), ("A&B", "昵称", "正文"))
+        self.assertEqual(data["image_list"], ["https://cdn.qpic.cn/a/0?x"])
+        self.assertTrue(data["audio_url"].endswith("mediaid=demo"))
+        self.assertEqual(data["video_list"], [cdn + "a.hd", cdn + "b"])
+        self.assertEqual(videos("video_page_info=" + variants), [cdn + "a.hd"])
+
+    def test_lyrics(self):
+        from src.parsers.base_parser import parse_lyrics
+
+        source = "[ti:样例]\n[01:02.33] 第一行\n[1:03]\n第二行"
+        timed = [{"start": 62.33, "text": "第一行"}]
+        self.assertEqual(parse_lyrics(source), timed)
+        self.assertEqual(parse_lyrics(source, keep_plain=True), timed + [{"text": "第二行"}])
+
     def test_share_link_rules(self):
         clean = m.UrlParser.extract_video_address
         url = "https://haokan.baidu.com/v"
@@ -72,6 +98,7 @@ class MediaWorkerTest(unittest.TestCase):
                 "downloadURL": CDN,
                 "videoURLs": {"downloadURLWithWatermark": CDN},
                 "coverURL": "https://cdn.hailuoai.video/cover.jpg",
+                "originFiles": [{"url": CDN + ".png"}, {"coverUrl": CDN + ".png"}, {"url": CDN + ".jpg"}],
                 "desc": "测试视频",
             }
         )
@@ -88,6 +115,7 @@ class MediaWorkerTest(unittest.TestCase):
         self.assertEqual(x["video_id"], "clipABC")
         self.assertEqual(x["watermark"], "platform")
         self.assertEqual(x["video_list"], [CDN])
+        self.assertEqual(x["image_list"], [CDN + ".png", CDN + ".jpg"])
         self.assertEqual(x["desc"], "测试视频")
         self.assertTrue(x["cover_url"].endswith("cover.jpg"))
 
@@ -188,6 +216,10 @@ class MediaWorkerTest(unittest.TestCase):
             data = m.parse(url)
         self.assertEqual(data["mode"], "public_html")
         self.assertEqual(data["video_url"], "https://cdn.douyinvod.com/demo.mp4")
+
+        page = '<meta content="cover" name="twitter:image"><title>A&amp;B</title><video data-src="/v.mp4">'
+        result = m.HtmlVideoExtractor.parse_page(page)
+        self.assertEqual((result["title"], result["cover_url"], result["video_url"]), ("A&B", "cover", "/v.mp4"))
 
     def test_douyin_public_player(self):
         vid = "1234567890123456789"

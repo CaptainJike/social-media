@@ -81,7 +81,7 @@ class BilibiliParser(BaseParser):
 
     def _fetch_dynamic_info(self, dynamic_id):
         headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "User-Agent": self.USER_AGENT,
             "Referer": "https://t.bilibili.com/",
         }
         return self._api(self.API_DYNAMIC_DETAIL, {"id": dynamic_id}, headers).get("item") or {}
@@ -208,20 +208,11 @@ class BilibiliParser(BaseParser):
         return ""
 
     def get_author_info(self):
-        up = self.season_info.get("up_info")
-        if up:
-            name, avatar = up.get("uname", ""), up.get("avatar", "")
-        else:
-            if self.video_info:
-                up = self.video_info.get("owner") or {}
-            else:
-                up = self.dynamic_info.get("modules", {}).get("module_author", {})
-            name, avatar = up.get("name", ""), up.get("face", "")
-        return {
-            "nickname": name,
-            "author_id": str(up.get("mid", "")),
-            "avatar": "https:" + avatar if avatar.startswith("//") else avatar,
-        }
+        if up := self.season_info.get("up_info"):
+            return up.get("uname")
+        if self.video_info:
+            return (self.video_info.get("owner") or {}).get("name")
+        return self.dynamic_info.get("modules", {}).get("module_author", {}).get("name")
 
     def get_real_video_url(self):
         """返回首个分 P 的 B 站 CDN MP4 直链；该文件已包含音轨。"""

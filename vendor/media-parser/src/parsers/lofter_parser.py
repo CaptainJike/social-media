@@ -1,6 +1,6 @@
 import json
 import re
-from bs4 import BeautifulSoup
+from utils.page import document, attr, meta
 from configs.general_constants import USER_AGENT_M
 from src.parsers.base_parser import BaseParser
 
@@ -10,11 +10,7 @@ class LofterParser(BaseParser):
 
     def __init__(self, real_url):
         super().__init__(real_url)
-        self.headers = {
-            "User-Agent": USER_AGENT_M[0],
-            "Referer": "https://www.lofter.com/",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        }
+        self.headers = self.html_headers(USER_AGENT_M[0], "https://www.lofter.com/")
         self.title = ""
         self._parse()
 
@@ -63,13 +59,7 @@ class LofterParser(BaseParser):
         if "answerDetailData" in data:
             ans = data.get("answerDetailData", {}) or {}
             blog_info = ans.get("blogInfo", {}) or {}
-            author_name = blog_info.get("blogNickName") or blog_info.get("blogName")
-            author_avatar = blog_info.get("bigAvaImg") or blog_info.get("avaImg")
-            if author_name or author_avatar:
-                self.author = {
-                    "name": author_name,
-                    "avatar": author_avatar,
-                }
+            self.author = blog_info.get("blogNickName") or blog_info.get("blogName")
             self.title = ans.get("barrage") or ans.get("answer") or ""
             for img in ans.get("images", []):
                 if isinstance(img, dict):
@@ -84,13 +74,7 @@ class LofterParser(BaseParser):
         post_view = post_bundle.get("postData", {}).get("postView", {}) or {}
 
         # 提取作者信息
-        author_name = blog_info.get("blogNickName") or blog_info.get("blogName")
-        author_avatar = blog_info.get("bigAvaImg") or blog_info.get("avaImg")
-        if author_name or author_avatar:
-            self.author = {
-                "name": author_name,
-                "avatar": author_avatar,
-            }
+        self.author = blog_info.get("blogNickName") or blog_info.get("blogName")
 
         # 提取标题与文案
         title = post_view.get("title") or post_view.get("digest") or ""
@@ -128,28 +112,12 @@ class LofterParser(BaseParser):
 
     def _fallback_html_parse(self, html):
         """备用 HTML 解析（针对老版或未渲染出初始化数据的页面）"""
-        soup = BeautifulSoup(html, "lxml")
-
-        # 标题
-        og_title = soup.find("meta", property="og:title")
-        if og_title and og_title.get("content"):
-            self.title = og_title["content"].strip()
-        elif soup.title and soup.title.string:
-            self.title = soup.title.string.strip()
-
-        # 封面
-        og_image = soup.find("meta", property="og:image")
-        if og_image and og_image.get("content"):
-            self.cover_url = og_image["content"].strip()
-
-        # 视频
-        video_tag = soup.find("video")
-        if video_tag and video_tag.get("src"):
-            self.video_url = video_tag["src"].strip()
-
-        # 图集
+        page = document(html)
+        self.title = (meta(page, "og:title") or page.findtext(".//title", "")).strip()
+        self.cover_url = (meta(page, "og:image") or "").strip() or None
+        self.video_url = (attr(page.find(".//video"), "src") or "").strip() or None
         if not self.image_list:
-            for img in soup.find_all("img"):
+            for img in page.iter("img"):
                 src = img.get("src") or img.get("data-src")
                 if src and "lf127.net" in src and "ava" not in src:
                     self.image_list.append(src)

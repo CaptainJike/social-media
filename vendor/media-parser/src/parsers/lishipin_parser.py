@@ -1,6 +1,6 @@
 import re
 import random
-from bs4 import BeautifulSoup
+from utils.page import document, first, text
 from utils.web_fetcher import UrlParser
 from src.parsers.base_parser import BaseParser
 from configs.general_constants import USER_AGENT_PC
@@ -16,7 +16,7 @@ class LishipinParser(BaseParser):
         }
         self.video_id = UrlParser.get_video_id(self.real_url)
         self.data = self.fetch_html_data()
-        self.page = BeautifulSoup(self.fetch_html_content() or "", "html.parser")
+        self.page = document(self.fetch_html_content())
 
     def fetch_html_data(self):
         jsp_url = "https://www.pearvideo.com/videoStatus.jsp"
@@ -46,8 +46,7 @@ class LishipinParser(BaseParser):
             return None
 
     def get_title_content(self):
-        summary = self.page.find("div", class_="summary")
-        return summary.get_text(strip=True) if summary else ""
+        return text(first(self.page, "summary", tag="div"))
 
     def get_cover_photo_url(self):
         try:
@@ -57,18 +56,5 @@ class LishipinParser(BaseParser):
             return ""
 
     def get_author_info(self):
-        author = self.page.find("div", class_="thiscat")
-        if not author:
-            return {}
-        name = author.find("div", class_="col-name")
-        avatar = author.find("img")
-        subscribe = author.find("div", class_="column-subscribe")
-        user_id = subscribe.get("data-userid") if subscribe else None
-        if user_id is None:
-            link = author.find("a", href=re.compile(r"author_\d+"))
-            user_id = re.search(r"author_(\d+)", link["href"])[1] if link else ""
-        return {
-            "nickname": name.get_text(strip=True) if name else "",
-            "author_id": user_id,
-            "avatar": avatar.get("src", "") if avatar else "",
-        }
+        author = first(self.page, "thiscat", tag="div")
+        return text(first(author, "col-name", tag="div"))

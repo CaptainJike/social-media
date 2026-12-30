@@ -5,18 +5,13 @@ import json
 import re
 from urllib.parse import parse_qs, urlparse
 
-from src.parsers.base_parser import BaseParser
+from src.parsers.base_parser import BaseParser, parse_lyrics
 
 
 class QQMusicParser(BaseParser):
     """解析 QQ 音乐公开歌曲与 MV 页面，返回音频流、歌词或多清晰度视频。"""
 
     API_URL = "https://u.y.qq.com/cgi-bin/musicu.fcg"
-    MOBILE_UA = (
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
-        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 "
-        "Mobile/15E148 Safari/604.1"
-    )
     DESKTOP_UA = (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -29,7 +24,6 @@ class QQMusicParser(BaseParser):
             "Referer": "https://y.qq.com/",
         }
         self.title = ""
-        self.author = {"nickname": "", "author_id": "", "avatar": ""}
 
         self.media_type, self.vid, self.songmid, self.songid = self._detect_media(real_url)
         self._parse_page()
@@ -104,11 +98,7 @@ class QQMusicParser(BaseParser):
                 creators = data.get("creator") or []
                 if creators and isinstance(creators[0], dict):
                     creator = creators[0]
-                    self.author = {
-                        "nickname": creator.get("nick") or creator.get("name") or "",
-                        "author_id": str(creator.get("mid") or creator.get("uin") or ""),
-                        "avatar": creator.get("avatar") or creator.get("headurl") or "",
-                    }
+                    self.author = creator.get("nick") or creator.get("name") or ""
 
             # 歌曲页面 SSR 结构
             song = data.get("song")
@@ -119,6 +109,13 @@ class QQMusicParser(BaseParser):
                 self._apply_song_metadata(song)
         except (json.JSONDecodeError, TypeError):
             pass
+
+    def _request(self, payload, agent):
+        headers = {**self.headers, "User-Agent": agent, "Content-Type": "application/json"}
+        try:
+            return self.post_json(self.API_URL, payload, headers=headers, timeout=10)
+        except Exception:
+            return None
 
     def _fetch_song_data(self):
         """调用 QQ 音乐 PC Web 协议接口获取歌曲信息、音频播放地址及歌词。"""
@@ -171,20 +168,8 @@ class QQMusicParser(BaseParser):
             },
         }
 
-        try:
-            response = self.session.post(
-                self.API_URL,
-                json=payload,
-                headers={
-                    "User-Agent": self.DESKTOP_UA,
-                    "Referer": "https://y.qq.com/",
-                    "Content-Type": "application/json",
-                },
-                timeout=10,
-            )
-            response.raise_for_status()
-            result = response.json()
-        except Exception:
+        result = self._request(payload, self.DESKTOP_UA)
+        if not result:
             return
 
         # 1. 歌曲元数据
@@ -207,9 +192,13 @@ class QQMusicParser(BaseParser):
         if lyric_b64 and isinstance(lyric_b64, str):
             try:
                 decoded = base64.b64decode(lyric_b64).decode("utf-8", errors="ignore")
-                self.subtitles = self._parse_lrc(decoded)
+                self.subtitles = parse_lyrics(decoded)
             except Exception:
                 pass
+
+    def _apply_singer(self, singers):
+        if singers and isinstance(singers[0], dict) and not self.author:
+            self.author = singers[0].get("name") or singers[0].get("title") or ""
 
     def _apply_song_metadata(self, track):
         if not isinstance(track, dict):
@@ -220,26 +209,7 @@ class QQMusicParser(BaseParser):
         if album_mid and not self.cover_url:
             self.cover_url = f"https://y.qq.com/music/photo_new/T002R800x800M000{album_mid}.jpg"
 
-        singers = track.get("singer") or track.get("singers") or []
-        if singers and isinstance(singers[0], dict) and not self.author["nickname"]:
-            singer = singers[0]
-            singer_mid = singer.get("mid") or (singer.get("pmid", "").rstrip("_1") if isinstance(singer.get("pmid"), str) else "")
-            avatar = f"https://y.qq.com/music/photo_new/T001R300x300M000{singer_mid}.jpg" if singer_mid else ""
-            self.author = {
-                "nickname": singer.get("name") or singer.get("title") or "",
-                "author_id": str(singer.get("mid") or singer.get("id") or ""),
-                "avatar": avatar,
-            }
-
-    @staticmethod
-    def _parse_lrc(lrc_text):
-        subtitles = []
-        for line in lrc_text.splitlines():
-            match = re.match(r"\[(\d+):(\d+(?:\.\d+)?)\](.*)", line.strip())
-            if match and match.group(3).strip():
-                start = int(match.group(1)) * 60 + float(match.group(2))
-                subtitles.append({"start": round(start, 3), "text": match.group(3).strip()})
-        return subtitles or None
+        self._apply_singer(track.get("singer") or track.get("singers") or [])
 
     def _fetch_mv_data(self):
         if not self.vid:
@@ -277,16 +247,8 @@ class QQMusicParser(BaseParser):
                 "param": {"vids": [self.vid], "request_typet": 10001},
             },
         }
-        try:
-            response = self.session.post(
-                self.API_URL,
-                json=payload,
-                headers={**self.headers, "Content-Type": "application/json"},
-                timeout=10,
-            )
-            response.raise_for_status()
-            result = response.json()
-        except Exception:
+        result = self._request(payload, self.MOBILE_UA)
+        if not result:
             return
 
         metadata = (((result.get("mvInfo") or {}).get("data") or {}).get(self.vid) or {})
@@ -300,21 +262,10 @@ class QQMusicParser(BaseParser):
         self.title = self.title or video.get("name") or video.get("raw_name") or ""
         self.cover_url = self.cover_url or video.get("cover_pic") or video.get("first_frame_pic")
 
-        singers = video.get("singers") or video.get("related_singers") or []
-        if singers and isinstance(singers[0], dict) and not self.author["nickname"]:
-            singer = singers[0]
-            self.author = {
-                "nickname": singer.get("name") or singer.get("title") or "",
-                "author_id": str(singer.get("mid") or singer.get("id") or ""),
-                "avatar": singer.get("picurl") or singer.get("avatar") or "",
-            }
+        self._apply_singer(video.get("singers") or video.get("related_singers") or [])
 
-        if not self.author["nickname"] and video.get("uploader_nick"):
-            self.author = {
-                "nickname": video.get("uploader_nick") or "",
-                "author_id": str(video.get("uploader_encuin") or video.get("uploader_uin") or ""),
-                "avatar": video.get("uploader_headurl") or "",
-            }
+        if not self.author and video.get("uploader_nick"):
+            self.author = video.get("uploader_nick") or ""
 
     @staticmethod
     def _extract_streams(stream_data):

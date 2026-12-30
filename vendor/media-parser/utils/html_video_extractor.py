@@ -1,6 +1,7 @@
 import re
 import json
 from html import unescape
+from utils.page import document, text
 
 # JSON 字段按优先级匹配，媒体地址另做类型和格式检查。
 FIELDS = {
@@ -17,13 +18,13 @@ MEDIA_MARKERS = {
 
 class HtmlVideoExtractor:
     @classmethod
-    def parse_page(cls, html):
+    def parse_page(cls, html, page=None):
         result = dict.fromkeys(FIELDS)
         if not isinstance(html, str) or not html:
             return result
         cls._read_fields(cls._extract_router_json(html), result)
         if not all(result.get(key) for key in ("title", "cover_url", "video_url")):
-            cls._extract_from_meta(html, result)
+            cls._extract_from_meta(page if page is not None else document(html), result)
         for key in MEDIA_MARKERS:
             if result[key]:
                 result[key] = cls._clean_url(result[key])
@@ -85,39 +86,26 @@ class HtmlVideoExtractor:
         return None
 
     @staticmethod
-    def _extract_from_meta(html, result):
-        # 匹配 <meta property="..." content="..."> 或 <meta name="..." content="...">
-        meta_matches = re.findall(r'<meta\s+[^>]*?(?:name|property)\s*=\s*["\']([^"\']+)["\'][^>]*?content\s*=\s*["\']([^"\']+)["\']', html, re.IGNORECASE)
-        meta_matches += [
-            (name, content)
-            for content, name in re.findall(r'<meta\s+[^>]*?content\s*=\s*["\']([^"\']+)["\'][^>]*?(?:name|property)\s*=\s*["\']([^"\']+)["\']', html, re.IGNORECASE)
-        ]
-
-        for name, content in meta_matches:
-            name_lower = name.lower()
-            content = unescape(content)
-
-            if name_lower in ('og:url', 'twitter:player', 'video:url') and ('mime_type=video' in content or '.mp4' in content or '/tos-cn-' in content or 'play' in content):
-                if not result['video_url']:
-                    result['video_url'] = content
-            elif name_lower in ('og:image', 'twitter:image'):
-                if not result['cover_url']:
-                    result['cover_url'] = content
-            elif name_lower in ('og:description', 'description', 'og:title', 'twitter:title'):
-                if not result['title']:
-                    result['title'] = content
-
-        # 标签兜底
-        if not result['title']:
-            title_match = re.search(r'<title>(.*?)</title>', html, re.IGNORECASE | re.DOTALL)
-            if title_match:
-                result['title'] = unescape(title_match.group(1)).strip()
-
-        # HTML5 <video src="..."> 兜底
-        if not result['video_url']:
-            video_match = re.search(r'<video[^>]+src=["\']([^"\']+)["\']', html, re.IGNORECASE)
-            if video_match:
-                result['video_url'] = unescape(video_match.group(1))
+    def _extract_from_meta(page, result):
+        for tag in page.iter("meta"):
+            content = tag.get("content")
+            if not content:
+                continue
+            name = (tag.get("property") or tag.get("name") or "").lower()
+            if name in ("og:url", "twitter:player", "video:url"):
+                if any(part in content for part in ("mime_type=video", ".mp4", "/tos-cn-", "play")):
+                    result["video_url"] = result["video_url"] or content
+            elif name in ("og:image", "twitter:image"):
+                result["cover_url"] = result["cover_url"] or content
+            elif name in ("og:description", "description", "og:title", "twitter:title"):
+                result["title"] = result["title"] or content
+        if not result["title"]:
+            result["title"] = text(page.find(".//title")) or None
+        if not result["video_url"]:
+            for tag in page.iter("video"):
+                if url := tag.get("src") or tag.get("data-src"):
+                    result["video_url"] = url
+                    break
 
     @staticmethod
     def _clean_url(url):

@@ -107,25 +107,11 @@ class HailuoParser(BaseParser):
         # 3. 提取封面
         self.cover_url = asset.get("coverURL") or asset.get("promptImgURL")
 
-        # 4. 提取作者信息
-        user_id = asset.get("userIDStr") or asset.get("userID")
-        if user_id:
-            self.author = {
-                "nickname": "",
-                "author_id": str(user_id),
-                "avatar": "",
-                "description": "",
-            }
-
-        # 5. 提取参考图/素材图
-        origin_files = asset.get("originFiles") or []
-        images = []
-        for item in origin_files:
-            if isinstance(item, dict):
-                url = item.get("url") or item.get("coverUrl")
-                if url and url not in images:
-                    images.append(url)
-        self.image_list = images
+        sources = asset.get("originFiles") or []
+        self.image_list = list(dict.fromkeys(
+            url for item in sources if isinstance(item, dict)
+            if (url := item.get("url") or item.get("coverUrl")) and isinstance(url, str)
+        ))
 
     def _extract_ld_json_video(self, html_content):
         matches = re.finditer(
@@ -162,9 +148,4 @@ class HailuoParser(BaseParser):
         self.cover_url = ld_video.get("thumbnailUrl")
         author_data = ld_video.get("author")
         if isinstance(author_data, dict):
-            self.author = {
-                "nickname": (author_data.get("name") or "").strip(),
-                "author_id": "",
-                "avatar": "",
-                "description": "",
-            }
+            self.author = (author_data.get("name") or "").strip()

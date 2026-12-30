@@ -93,15 +93,7 @@ class MeipaiParser(BaseParser):
 
             user_info = media_info.get("user", {})
             if isinstance(user_info, dict) and user_info:
-                avatar = user_info.get("avatar") or ""
-                if avatar.startswith("//"):
-                    avatar = "https:" + avatar
-                author_id = user_info.get("id")
-                self.author = {
-                    "nickname": user_info.get("screen_name") or "",
-                    "author_id": str(author_id) if author_id else "",
-                    "avatar": avatar,
-                }
+                self.author = user_info.get("screen_name") or ""
 
             encoded_video = media_info.get("video")
             self.video_url = self._decode_video_string(encoded_video)

@@ -2,7 +2,7 @@ import { exportsFor } from './versions.mjs'
 import React, { useState } from 'react'
 import { Action, Select, Alert, useApp } from './ui'
 import { useVideoTask } from './task'
-import './production.css'
+import './production.css?lazy'
 
 const idOf = (v) => v.url.split('/').pop()
 export function Footage({ source, player }) {
