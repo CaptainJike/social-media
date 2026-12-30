@@ -5,15 +5,9 @@ import re
 
 from bs4 import BeautifulSoup
 
-from configs.logging_config import get_logger
-from src.parser_factory import register_parser
 from src.parsers.base_parser import BaseParser
 
 
-logger = get_logger(__name__)
-
-
-@register_parser("配音秀")
 class PeiyinxiuParser(BaseParser):
     """解析配音秀公开作品页中的原始 MP4 与作品元数据。"""
 
@@ -27,9 +21,7 @@ class PeiyinxiuParser(BaseParser):
         super().__init__(real_url)
         self.headers = {"User-Agent": self.MOBILE_UA, "Referer": "https://www.peiyinxiu.com/"}
         self.title = ""
-        self.cover_url = None
         self.author = {"nickname": "", "author_id": "", "avatar": ""}
-        self.video_list = []
         self._parse_page()
 
     def _parse_page(self):
@@ -37,8 +29,7 @@ class PeiyinxiuParser(BaseParser):
             response = self.session.get(self.real_url, headers=self.headers, timeout=10)
             response.raise_for_status()
             self.html_content = response.text
-        except Exception as exc:
-            logger.warning("Failed to fetch Peiyinxiu share page: %s", exc)
+        except Exception:
             return
 
         soup = BeautifulSoup(self.html_content, "lxml")
@@ -83,18 +74,3 @@ class PeiyinxiuParser(BaseParser):
     @staticmethod
     def _unique(url):
         return [url] if url else []
-
-    def get_real_video_url(self):
-        return None
-
-    def get_video_list(self):
-        return self.video_list
-
-    def get_title_content(self):
-        return self.title
-
-    def get_cover_photo_url(self):
-        return self.cover_url
-
-    def get_author_info(self):
-        return self.author

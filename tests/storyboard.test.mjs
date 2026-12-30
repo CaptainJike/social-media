@@ -1,9 +1,9 @@
+import { tempDir, listen, postJson } from './helpers.mjs'
 import test from 'node:test'
 import { withEditor } from '../integrations/editor-mcp.mjs'
 import { setTimeout as pause } from 'node:timers/promises'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, readFileSync, realpathSync, existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { server } from '../server/main.mjs'
@@ -53,12 +53,8 @@ async function exportNative(native, root) {
 }
 async function start(t, root) {
   const app = server(root)
-  await new Promise((ok) => app.listen(0, '127.0.0.1', ok))
-  const stop = async () => {
-    if (app.listening) await new Promise((ok) => app.close(ok))
-  }
-  t.after(stop)
-  const url = 'http://127.0.0.1:' + app.address().port + '/'
+  const { origin, stop } = await listen(t, app)
+  const url = origin + '/'
   return { url, base: (await fetch(url)).url, stop }
 }
 async function request(url, body, status = 200) {
@@ -102,8 +98,7 @@ async function episode(base) {
 }
 
 test('shot order, cuts, silence, subtitle drafts and account isolation survive restart and restore', async (t) => {
-  const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'board-test-')))
-  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+  const tmp = tempDir(t, 'board-test-')
   const root = join(tmp, '独立 账号')
   const { base: a, url, stop } = await start(t, root)
   const next = await request(url + 'api/accounts', { name: '第二账号' }, 201)
@@ -165,11 +160,7 @@ test('shot order, cuts, silence, subtitle drafts and account isolation survive r
   await request(build, { kind: 'local', episode: id, revision: 1 }, 400)
   const results = await Promise.all(
     [1, 2].map(() =>
-      fetch(save, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...board, revision: 1 }),
-      }),
+      postJson(save, { ...board, revision: 1 }),
     ),
   )
   assert.deepEqual(results.map((r) => r.status).sort(), [200, 409])

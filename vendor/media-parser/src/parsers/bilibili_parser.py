@@ -1,18 +1,12 @@
-from src.parser_factory import register_parser
 import random
 import re
 
 import requests
 
 from configs.general_constants import USER_AGENT_PC
-from configs.logging_config import get_logger
 from src.parsers.base_parser import BaseParser
-from utils.web_fetcher import UrlParser
-
-logger = get_logger(__name__)
 
 
-@register_parser("哔哩哔哩")
 class BilibiliParser(BaseParser):
     """通过 B 站官方 API 获取可直接播放的单文件 MP4 地址及动态内容。"""
 
@@ -33,17 +27,25 @@ class BilibiliParser(BaseParser):
             "User-Agent": "okhttp/4.9.3",
             "Referer": "https://www.bilibili.com/",
         }
-        self.bvid = self._extract_bvid(real_url)
-        self.aid = self._extract_aid(real_url) if not self.bvid else None
-        self.ep_id = self._extract_ep_id(real_url)
-        self.season_id = self._extract_season_id(real_url) if not self.ep_id else None
-        self.dynamic_id = None if (self.bvid or self.aid or self.ep_id or self.season_id) else self._extract_dynamic_id(real_url)
+        def match(pattern, flags=0):
+            found = re.search(pattern, real_url or "", flags)
+            return found.group(1) if found else None
+
+        short = r"(?:b23\.tv|bili2233\.cn|bili22\.cn|bili23\.cn|bili33\.cn)"
+        self.bvid = match(r"(BV[a-zA-Z0-9]+)")
+        self.aid = None if self.bvid else match(rf"(?:/video/av|{short}/av|aid=)(\d+)", re.I)
+        self.ep_id = match(rf"(?:bangumi/play/ep|{short}/ep|ep_id=)(\d+)")
+        self.season_id = None if self.ep_id else match(rf"(?:bangumi/play/ss|{short}/ss|season_id=)(\d+)")
+        self.dynamic_id = None
+        if not any((self.bvid, self.aid, self.ep_id, self.season_id)):
+            self.dynamic_id = match(r"(?:t\.bilibili\.com/|opus/|dynamic_id=)(\d{17,20})")
         self.dynamic_info = {}
         self.season_info = {}
         self.bangumi_ep_info = {}
 
         if self.ep_id or self.season_id:
-            self.season_info = self._fetch_season_info(self.ep_id, self.season_id)
+            params = {"ep_id": self.ep_id} if self.ep_id else {"season_id": self.season_id}
+            self.season_info = self._api(self.API_SEASON_VIEW, params, field="result")
             if self.season_info:
                 all_eps = list(self.season_info.get("episodes", []))
                 for sec in self.season_info.get("section", []):
@@ -63,111 +65,26 @@ class BilibiliParser(BaseParser):
         self.video_info = self._fetch_video_info() if (self.bvid or self.aid) else {}
         self._play_info_by_cid = {}
 
-    @staticmethod
-    def _extract_bvid(url):
-        """从 URL 中提取 BV 号，例如 ``BV1df421v7xm``。"""
-        match = re.search(r"(BV[a-zA-Z0-9]+)", url or "")
-        if match:
-            return match.group(1)
-        return None
-
-    SHORT_LINK_DOMAINS_RE = r"(?:b23\.tv|bili2233\.cn|bili22\.cn|bili23\.cn|bili33\.cn)"
-
-    @staticmethod
-    def _extract_aid(url):
-        """从 URL 中提取 AV 号，例如 ``av117586188636547`` 或 ``aid=123``。"""
-        match = re.search(rf"(?:/video/av|{BilibiliParser.SHORT_LINK_DOMAINS_RE}/av|aid=)(\d+)", url or "", re.IGNORECASE)
-        if match:
-            return match.group(1)
-        return None
-
-    @staticmethod
-    def _extract_ep_id(url):
-        """从 URL 中提取番剧/剧集 EP 号，例如 ``ep1231565``。"""
-        match = re.search(rf"(?:bangumi/play/ep|{BilibiliParser.SHORT_LINK_DOMAINS_RE}/ep|ep_id=)(\d+)", url or "")
-        if match:
-            return match.group(1)
-        return None
-
-    @staticmethod
-    def _extract_season_id(url):
-        """从 URL 中提取番剧 Season ID，例如 ``ss12345``。"""
-        match = re.search(rf"(?:bangumi/play/ss|{BilibiliParser.SHORT_LINK_DOMAINS_RE}/ss|season_id=)(\d+)", url or "")
-        if match:
-            return match.group(1)
-        return None
-
-    def _fetch_season_info(self, ep_id=None, season_id=None):
-        """通过 PGC API 获取番剧/剧集 Season 详情。"""
-        params = {}
-        if ep_id:
-            params["ep_id"] = ep_id
-        elif season_id:
-            params["season_id"] = season_id
-        else:
-            return {}
-
+    def _api(self, url, params, headers=None, field="data"):
         try:
-            response = self.session.get(
-                self.API_SEASON_VIEW,
-                params=params,
-                headers=self.headers,
-                timeout=10,
-            )
+            response = self.session.get(url, params=params, headers=headers or self.headers, timeout=10)
             response.raise_for_status()
             result = response.json()
             if result.get("code") == 0:
-                return result.get("result") or {}
-            logger.warning("B站 PGC 接口返回错误: %s", result)
-        except Exception as error:
-            logger.error("B站 PGC 接口请求失败: %s", error)
+                data = result.get(field)
+                if url == self.API_PGC_PLAYURL and not data:
+                    data = result.get("data")
+                return data if isinstance(data, dict) else {}
+        except (requests.RequestException, ValueError, AttributeError):
+            pass
         return {}
-
-    @staticmethod
-    def _extract_dynamic_id(url):
-        """从 URL 中提取动态/Opus ID。"""
-        match = re.search(r"(?:t\.bilibili\.com/|opus/|dynamic_id=)(\d{17,20})", url or "")
-        if match:
-            return match.group(1)
-        logger.error("无法从 URL 中提取 BV 号或动态 ID: %s", url)
-        return None
 
     def _fetch_dynamic_info(self, dynamic_id):
-        """通过动态 API 获取动态详情。"""
-        if not dynamic_id:
-            return {}
-        try:
-            headers = {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-                "Referer": "https://t.bilibili.com/",
-            }
-            response = self.session.get(
-                self.API_DYNAMIC_DETAIL,
-                params={"id": dynamic_id},
-                headers=headers,
-                timeout=10,
-            )
-            response.raise_for_status()
-            result = response.json()
-        except (requests.RequestException, ValueError) as error:
-            logger.error("B站动态 API 请求失败: %s", error)
-            return {}
-
-        if result.get("code") == 0:
-            return result.get("data", {}).get("item") or {}
-        code = result.get("code")
-        msg = result.get("message") or ""
-        if code in (4101152, 4101153) or "不可见" in msg or "不存在" in msg:
-            self.terminal_error = {
-                "error_code": "MEDIA_DELETED_OR_PRIVATE",
-                "detail_msg": "该B站动态不存在、已被删除或不可见",
-            }
-        logger.error(
-            "B站动态 API 返回错误: code=%s, message=%s",
-            result.get("code"),
-            result.get("message"),
-        )
-        return {}
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Referer": "https://t.bilibili.com/",
+        }
+        return self._api(self.API_DYNAMIC_DETAIL, {"id": dynamic_id}, headers).get("item") or {}
 
     @staticmethod
     def _extract_bvid_from_dynamic(dynamic_info):
@@ -182,41 +99,11 @@ class BilibiliParser(BaseParser):
         return None
 
     def _fetch_video_info(self):
-        if not self.bvid and not getattr(self, "aid", None):
-            return {}
         params = {"bvid": self.bvid} if self.bvid else {"aid": self.aid}
-        try:
-            response = self.session.get(
-                self.API_VIEW,
-                params=params,
-                headers=self.view_headers,
-                timeout=10,
-            )
-            response.raise_for_status()
-            result = response.json()
-        except (requests.RequestException, ValueError) as error:
-            logger.error("B站 API 视频信息请求失败: %s", error)
-            return {}
-
-        if result.get("code") == 0:
-            data = result.get("data") or {}
-            if not self.bvid and data.get("bvid"):
-                self.bvid = data["bvid"]
-            return data
-
-        code = result.get("code")
-        msg = result.get("message") or ""
-        if code in (62002, 62004, -404) or "不可见" in msg or "不存在" in msg:
-            self.terminal_error = {
-                "error_code": "MEDIA_DELETED_OR_PRIVATE",
-                "detail_msg": "该B站稿件不存在、已被作者删除或不可见",
-            }
-        logger.error(
-            "B站 API 返回错误: code=%s, message=%s",
-            code,
-            msg,
-        )
-        return {}
+        data = self._api(self.API_VIEW, params, self.view_headers)
+        if not self.bvid and data.get("bvid"):
+            self.bvid = data["bvid"]
+        return data
 
     def _fetch_play_info(self, cid):
         """获取包含音视频的 durl 单文件流，不下载或转封装媒体。"""
@@ -225,80 +112,25 @@ class BilibiliParser(BaseParser):
         if cid in self._play_info_by_cid:
             return self._play_info_by_cid[cid]
 
-        # 1. 优先尝试番剧 / PGC 播放地址接口
+        # 番剧优先使用 PGC，缺少单文件流时仍尝试常规视频接口。
+        info = {}
         if self.bangumi_ep_info or self.season_info:
-            try:
-                ep_id = self.bangumi_ep_info.get("id") or self.ep_id
-                params = {
-                    "otype": "json",
-                    "qn": 80,
-                    "fnval": 1,
-                    "cid": cid,
-                }
-                if ep_id:
-                    params["ep_id"] = ep_id
-                if self.bvid:
-                    params["bvid"] = self.bvid
-                response = self.session.get(
-                    self.API_PGC_PLAYURL,
-                    params=params,
-                    headers=self.headers,
-                    timeout=10,
-                )
-                response.raise_for_status()
-                result = response.json()
-                if result.get("code") == 0:
-                    play_info = result.get("result") or result.get("data") or {}
-                    if play_info.get("durl"):
-                        self._play_info_by_cid[cid] = play_info
-                        return play_info
-            except Exception as error:
-                logger.warning("B站 PGC 播放接口请求失败: %s", error)
-
-        # 2. 常规 UGC 视频播放接口
-        if not self.bvid:
-            return {}
-
-        try:
-            response = self.session.get(
-                self.API_PLAYURL,
-                params={
-                    "otype": "json",
-                    "fnver": 0,
-                    "fnval": 3,
-                    "player": 3,
-                    "qn": 112,
-                    "bvid": self.bvid,
-                    "cid": cid,
-                    "platform": "html5",
-                    "high_quality": 1,
-                },
-                headers=self.headers,
-                timeout=10,
-            )
-            response.raise_for_status()
-            result = response.json()
-        except (requests.RequestException, ValueError) as error:
-            logger.error("B站 API 播放地址请求失败: %s", error)
-            return {}
-
-        if result.get("code") != 0:
-            code = result.get("code")
-            if code == 87008 or "充电" in str(result.get("message")):
-                self.terminal_error = {
-                    "error_code": "MEDIA_DELETED_OR_PRIVATE",
-                    "detail_msg": "该视频为B站充电专属或付费视频，无法直接提取",
-                }
-            logger.error(
-                "B站 API playurl 返回错误: code=%s, message=%s",
-                result.get("code"),
-                result.get("message"),
-            )
-            return {}
-
-        play_info = result.get("data") or {}
-        self._play_info_by_cid[cid] = play_info
-        return play_info
+            params = {"otype": "json", "qn": 80, "fnval": 1, "cid": cid}
+            if ep_id := self.bangumi_ep_info.get("id") or self.ep_id:
+                params["ep_id"] = ep_id
+            if self.bvid:
+                params["bvid"] = self.bvid
+            info = self._api(self.API_PGC_PLAYURL, params, field="result")
+        if not info.get("durl"):
+            if not self.bvid:
+                return {}
+            info = self._api(self.API_PLAYURL, {
+                "otype": "json", "fnver": 0, "fnval": 3, "player": 3, "qn": 112,
+                "bvid": self.bvid, "cid": cid, "platform": "html5", "high_quality": 1,
+            })
+        if info:
+            self._play_info_by_cid[cid] = info
+        return info
 
     @staticmethod
     def _get_durl(play_info):
@@ -376,40 +208,20 @@ class BilibiliParser(BaseParser):
         return ""
 
     def get_author_info(self):
-        if self.season_info and self.season_info.get("up_info"):
-            up = self.season_info["up_info"]
-            avatar = up.get("avatar", "")
-            if avatar.startswith("//"):
-                avatar = "https:" + avatar
-            return {
-                "nickname": up.get("uname", ""),
-                "author_id": str(up.get("mid", "")),
-                "avatar": avatar,
-            }
-        if self.video_info:
-            owner = self.video_info.get("owner") or {}
-            avatar = owner.get("face", "")
-            if avatar.startswith("//"):
-                avatar = "https:" + avatar
-            return {
-                "nickname": owner.get("name", ""),
-                "author_id": str(owner.get("mid", "")),
-                "avatar": avatar,
-            }
-        if self.dynamic_info:
-            author = (
-                self.dynamic_info.get("modules", {})
-                .get("module_author", {})
-            )
-            avatar = author.get("face", "")
-            if avatar.startswith("//"):
-                avatar = "https:" + avatar
-            return {
-                "nickname": author.get("name", ""),
-                "author_id": str(author.get("mid", "")),
-                "avatar": avatar,
-            }
-        return {"nickname": "", "author_id": "", "avatar": ""}
+        up = self.season_info.get("up_info")
+        if up:
+            name, avatar = up.get("uname", ""), up.get("avatar", "")
+        else:
+            if self.video_info:
+                up = self.video_info.get("owner") or {}
+            else:
+                up = self.dynamic_info.get("modules", {}).get("module_author", {})
+            name, avatar = up.get("name", ""), up.get("face", "")
+        return {
+            "nickname": name,
+            "author_id": str(up.get("mid", "")),
+            "avatar": "https:" + avatar if avatar.startswith("//") else avatar,
+        }
 
     def get_real_video_url(self):
         """返回首个分 P 的 B 站 CDN MP4 直链；该文件已包含音轨。"""
@@ -434,7 +246,3 @@ class BilibiliParser(BaseParser):
     def get_image_list(self):
         """返回动态或 Opus 帖中的原始图片列表。"""
         return self._get_dynamic_pics()
-
-    def get_audio_url(self):
-        """durl 单文件已内嵌音轨，无需再下载 DASH 音频或调用 FFmpeg。"""
-        return None

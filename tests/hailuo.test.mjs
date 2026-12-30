@@ -1,6 +1,6 @@
+import { chromePage } from './helpers.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chromium } from 'playwright-core'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -28,9 +28,7 @@ test('H3 preset checks dimensions and missing mark, lists saved repairs and reus
   ])
   const bytes = readFileSync(source)
   const key = createHash('sha256').update(bytes).digest('hex').slice(0, 24)
-  const browser = await chromium.launch({ channel: 'chrome', headless: true })
-  t.after(() => browser.close())
-  const p = await browser.newPage({ viewport: { width: 1280, height: 810 } })
+  const p = await chromePage(t, 1280, 810)
   p.setDefaultTimeout(12000)
   const errors = []
   p.on('pageerror', (err) => errors.push(err.message))

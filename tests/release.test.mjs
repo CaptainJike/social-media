@@ -1,28 +1,15 @@
+import { tempDir, listen } from './helpers.mjs'
 import { python } from '../tools/runtime.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import {
-  mkdtempSync,
-  readdirSync,
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-  rmSync,
-  copyFileSync,
-  chmodSync,
-} from 'node:fs'
+import { readdirSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, chmodSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { server } from '../server/main.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-function isolated(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'release-test-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  return dir
-}
+const isolated = (t) => tempDir(t, 'release-test-')
 
 test('release guard verifies actual Git index, excludes private data and rejects credential literals', (t) => {
   const cwd = isolated(t)
@@ -101,8 +88,7 @@ test('release guard verifies actual Git index, excludes private data and rejects
 test('startup rejects occupied ports from another data root without opening an account', async (t) => {
   const dir = isolated(t)
   const app = server(dir)
-  await new Promise((ok) => app.listen(0, '127.0.0.1', ok))
-  t.after(() => app.close())
+  await listen(t, app)
   const port = app.address().port
   const response = await fetch('http://127.0.0.1:' + port + '/api/health')
   const body = await response.json()
@@ -134,9 +120,7 @@ test('startup rejects occupied ports from another data root without opening an a
 test('browser assets negotiate gzip, with plain fallback, range support and no compression on account data', async (t) => {
   const dir = isolated(t)
   const app = server(dir)
-  await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve))
-  t.after(() => app.close())
-  const base = 'http://127.0.0.1:' + app.address().port
+  const { origin: base } = await listen(t, app)
   const page = await fetch(base)
   const src = (await page.text()).match(/src="(\/assets\/[^"]+\.js)"/)[1]
   const js = base + src

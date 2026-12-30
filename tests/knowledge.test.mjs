@@ -1,34 +1,17 @@
-import { chromium } from 'playwright-core'
+import { tempDir, listen, chromePage, postJson as post } from './helpers.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { server } from '../server/main.mjs'
 import { openDatabase, referenceStore } from '../storage/database.mjs'
 import { backup, restore } from '../tools/backup.mjs'
 
-const post = (url, data) =>
-  fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  })
 async function setup(t, analysisTransport) {
-  const root = mkdtempSync(join(tmpdir(), 'knowledge-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const root = tempDir(t, 'knowledge-')
   const dir = join(root, 'data')
   async function start() {
     const app = server(dir, { analysisTransport })
-    await new Promise((ok) => app.listen(0, '127.0.0.1', ok))
-    const close = () =>
-      app.listening &&
-      new Promise((ok) => {
-        app.close(ok)
-        app.closeAllConnections()
-      })
-    t.after(close)
-    const base = 'http://127.0.0.1:' + app.address().port
+    const { origin: base, stop: close } = await listen(t, app)
     return { base, close, space: (id) => base + '/w/' + id }
   }
   const api = await start()
@@ -148,9 +131,7 @@ test('browser: theme, distillation, knowledge search, edit, draw, graph traversa
     })
   }
   db.close()
-  const browser = await chromium.launch({ channel: 'chrome', headless: true })
-  t.after(() => browser.close())
-  const p = await browser.newPage({ viewport: { width: 1280, height: 860 } })
+  const p = await chromePage(t, 1280, 860)
   const errors = []
   p.on('pageerror', (err) => errors.push(err.message))
   p.setDefaultTimeout(6000)
@@ -399,9 +380,7 @@ test('browser: configure, decline then run video analysis, reuse in topic and ap
     return response()
   })
   seedAI(dir, a, '光')
-  const browser = await chromium.launch({ channel: 'chrome', headless: true })
-  t.after(() => browser.close())
-  const p = await browser.newPage()
+  const p = await chromePage(t)
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
   p.setDefaultTimeout(6000)
@@ -479,8 +458,7 @@ test('browser: configure, decline then run video analysis, reuse in topic and ap
 })
 
 test('upgrading a v13 workspace preserves manual cards and adds empty analysis tables', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'knowledge-upgrade-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const dir = tempDir(t, 'knowledge-upgrade-')
   const old = openDatabase(dir)
   old.exec(
     'DROP TABLE watches; DROP TABLE publications; DROP TABLE briefs; DROP TABLE knowledge_analysis; DROP TABLE analysis_preferences; PRAGMA user_version=13',

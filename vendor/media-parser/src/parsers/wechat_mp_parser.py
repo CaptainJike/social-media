@@ -1,4 +1,3 @@
-from src.parser_factory import register_parser
 """微信公众号 (WeChat Official Accounts) 文章图文与媒体解析器。"""
 
 from html import unescape
@@ -6,14 +5,9 @@ import re
 
 from bs4 import BeautifulSoup
 
-from configs.logging_config import get_logger
 from src.parsers.base_parser import BaseParser
 
 
-logger = get_logger(__name__)
-
-
-@register_parser("微信公众号")
 class WechatMpParser(BaseParser):
     """通过 SSR 页面结构解析 mp.weixin.qq.com 公众号文章、原画图集与音频。"""
 
@@ -24,7 +18,10 @@ class WechatMpParser(BaseParser):
 
     def __init__(self, real_url):
         super().__init__(real_url)
-        self.article_data = self._fetch_article()
+        self.set_media(self._fetch_article())
+        self.title = self.title or "微信公众号文章"
+        author = self.author or {}
+        self.author = {key: author.get(key) or "" for key in ("nickname", "author_id", "avatar")}
 
     def _fetch_article(self):
         """抓取并解析公众号文章 HTML 内容。"""
@@ -38,18 +35,10 @@ class WechatMpParser(BaseParser):
             html = response.text
 
             if "环境异常" in html and ("secitptpage/verify" in html or "完成验证后即可继续访问" in html):
-                self.terminal_error = {
-                    "error_code": "WECHAT_MP_VERIFY_REQUIRED",
-                    "detail_msg": "微信公众号访问触发安全验证，请稍后重试",
-                }
-                return {"title": None, "desc": None, "video_url": None, "video_list": [], "cover_url": None, "author": None, "image_list": []}
+                return {}
 
             if any(kw in html for kw in ("该内容已被发布者删除", "此内容因违规无法查看", "此内容已被发布者删除", "该内容因违规无法查看")):
-                self.terminal_error = {
-                    "error_code": "MEDIA_DELETED_OR_PRIVATE",
-                    "detail_msg": "该公众号文章已被作者删除或违规下架",
-                }
-                return {"title": None, "desc": None, "video_url": None, "video_list": [], "cover_url": None, "author": None, "image_list": []}
+                return {}
 
             soup = BeautifulSoup(html, "html.parser")
 
@@ -206,43 +195,6 @@ class WechatMpParser(BaseParser):
                 "video_url": video_url,
                 "video_list": video_list,
             }
-        except Exception as exc:
-            logger.warning("Failed to fetch WeChat MP article: %s", exc)
+        except Exception:
+            pass
         return {}
-
-    def get_real_video_url(self):
-        """提取首个视频直链（如文章内嵌视频源）。"""
-        return self.article_data.get("video_url")
-
-    def get_title_content(self):
-        """提取文章标题。"""
-        return self.article_data.get("title") or "微信公众号文章"
-
-    def get_description(self):
-        """提取已去除 HTML 标记的文章正文。"""
-        return self.article_data.get("desc") or None
-
-    def get_cover_photo_url(self):
-        """提取文章封面图。"""
-        return self.article_data.get("cover_url")
-
-    def get_author_info(self):
-        """提取公众号名称及 gh_ 标识。"""
-        author = self.article_data.get("author") or {}
-        return {
-            "nickname": author.get("nickname") or "",
-            "author_id": author.get("author_id") or "",
-            "avatar": author.get("avatar") or "",
-        }
-
-    def get_audio_url(self):
-        """提取语音播报或内嵌音频直链。"""
-        return self.article_data.get("audio_url")
-
-    def get_image_list(self):
-        """提取正文所有原画高清插图。"""
-        return self.article_data.get("image_list") or []
-
-    def get_video_list(self):
-        """提取文章内嵌的所有视频直链列表。"""
-        return self.article_data.get("video_list") or []

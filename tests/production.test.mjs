@@ -1,8 +1,8 @@
+import { tempDir, listen, postJson } from './helpers.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
-import { readFileSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   preflight,
@@ -367,29 +367,17 @@ test('calibration counts unique projects, skips unbound scores and requires enou
 })
 
 test('topic_scores persist per account and reject cross-account references', async (t) => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'scores test-')))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const dir = tempDir(t, 'scores test-')
   const app = server(dir, { online: async () => false })
-  await new Promise((ok) => app.listen(0, '127.0.0.1', ok))
-  t.after(
-    () =>
-      new Promise((ok) => {
-        app.close(ok)
-        app.closeAllConnections()
-      }),
-  )
-  const url = 'http://127.0.0.1:' + app.address().port + '/'
+  const { origin } = await listen(t, app)
+  const url = origin + '/'
   const reg = registry(dir)
   const a = reg.create('账号A', () => {})
   const b = reg.create('账号B', () => {})
   reg.close()
 
   const post = (path, body) =>
-    fetch(url + path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
+    postJson(url + path, body)
 
   const created = await (
     await post('w/' + a.id + '/api/action', {
@@ -512,8 +500,7 @@ test('frame sampling survives partial reads and distinguishes frozen and cut int
 })
 
 test('schema 11 upgrade locks only pre-project scores and retains unknown evidence across restarts', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'upgrade-scores-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const dir = tempDir(t, 'upgrade-scores-')
   const old = new DatabaseSync(join(dir, 'studio.sqlite'))
   for (const name of [
     '001-studio',
@@ -568,8 +555,7 @@ test('schema 11 upgrade locks only pre-project scores and retains unknown eviden
 })
 
 test('same topic and history IDs in two accounts keep independent gates, locks and backups', async (t) => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'score accounts-')))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const root = tempDir(t, 'score accounts-')
   const dir = join(root, 'work')
   const reg = registry(dir)
   const accounts = ['A', 'B'].map((format) =>
@@ -587,15 +573,10 @@ test('same topic and history IDs in two accounts keep independent gates, locks a
   )
   reg.close()
   const app = server(dir, { online: async () => false })
-  await new Promise((ok) => app.listen(0, '127.0.0.1', ok))
-  t.after(() => app.close())
+  const { origin } = await listen(t, app)
   const post = async (account, path, data) => {
-    const url = 'http://127.0.0.1:' + app.address().port + '/w/' + account.id + '/api/' + path
-    return fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    })
+    const url = origin + '/w/' + account.id + '/api/' + path
+    return postJson(url, data)
   }
   const payload = {
     topic: 't',

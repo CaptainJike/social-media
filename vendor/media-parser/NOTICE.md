@@ -4,11 +4,13 @@
 
 本目录从该提交提取下列文件。工作台的接口和适配代码位于工作台自己的 modules/extraction/ 目录。
 
-- `configs/` 下的包入口、站点映射、常量与日志配置
-- `src/` 的包入口、解析器注册表、`utils/cookie_manager.py`、`utils/parser_transport.py` 与所需的 `parsers/` 模块
+- `configs/` 下的包入口、站点映射、常量与本地兼容日志入口
+- `src/` 的包入口、解析器注册表、`utils/parser_transport.py` 与所需的 `parsers/` 模块
 - `utils/` 的包入口、`web_fetcher.py` 与 `html_video_extractor.py`
 
 发行清单另行排除含上游应用密钥或签名参数的央视、剪映、酷狗音乐、快影、闲鱼和新片场专用模块。干净安装时这些来源只使用公开页面元数据，可能无法取得媒体。已有本地模块不进入 Git 或源码包。
+
+本地版将各站点的链接参数与通用字段读取合并，移除上游后台凭据、环境文件加载、代理池分支和文件日志。仅保留匿名解析及单次请求的会话与超时控制。
 
 未引入上游网站、管理端、Flask 服务、用户、支付、数据库或代理池。未引入 `douyin`、`xigua`、`toutiao`、`tencent_channel`、`yangshipin`、`pinduoduo`、`doubao`、`fanqie` 的专用解析器及关联脚本。对应站点只尝试读取公开网页。
 

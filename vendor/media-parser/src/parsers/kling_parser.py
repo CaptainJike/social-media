@@ -1,18 +1,12 @@
-from src.parser_factory import register_parser
 """可灵AI 分享作品解析器。"""
 
 import re
 from urllib.parse import parse_qs, urlparse
 
 from configs.general_constants import USER_AGENT_M
-from configs.logging_config import get_logger
 from src.parsers.base_parser import BaseParser
 
 
-logger = get_logger(__name__)
-
-
-@register_parser("可灵AI")
 class KlingParser(BaseParser):
     """通过可灵公开分享接口提取作品媒体信息。"""
 
@@ -47,7 +41,6 @@ class KlingParser(BaseParser):
 
     def _fetch_detail(self):
         if not self.creative_id:
-            logger.warning("Unable to extract Kling creative_id from URL: %s", self.real_url)
             return {}
         try:
             response = self.session.get(
@@ -64,9 +57,8 @@ class KlingParser(BaseParser):
             data = result.get("data")
             if result.get("status") == 200 and result.get("result") == 1 and isinstance(data, dict):
                 return data
-            logger.warning("Kling API returned error: %s", result)
-        except Exception as exc:
-            logger.warning("Failed to fetch Kling data: %s", exc)
+        except Exception:
+            pass
         return {}
 
     @staticmethod

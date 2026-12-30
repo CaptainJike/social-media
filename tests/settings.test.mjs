@@ -1,22 +1,10 @@
+import { tempDir, listen, postJson } from './helpers.mjs'
 import test from 'node:test'
 import { execFileSync } from 'node:child_process'
 import { setTimeout as pause } from 'node:timers/promises'
 import assert from 'node:assert/strict'
-import {
-  mkdtempSync,
-  rmSync,
-  mkdirSync,
-  writeFileSync,
-  readFileSync,
-  renameSync,
-  symlinkSync,
-  readdirSync,
-  copyFileSync,
-  existsSync,
-  realpathSync,
-} from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync, renameSync, symlinkSync, readdirSync, copyFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { server } from '../server/main.mjs'
@@ -26,11 +14,7 @@ import { backup, restore } from '../tools/backup.mjs'
 import { preflight } from '../modules/topics/preflight.mjs'
 import { defaults, validFeed } from '../modules/topics/preferences.mjs'
 
-function temp(t) {
-  const r = realpathSync(mkdtempSync(join(tmpdir(), 'account checks-')))
-  t.after(() => rmSync(r, { recursive: true, force: true }))
-  return r
-}
+const temp = (t) => tempDir(t, 'account checks-')
 async function start(t, path) {
   const probes = []
   const app = server(path, {
@@ -39,10 +23,7 @@ async function start(t, path) {
       return true
     },
   })
-  await new Promise((ok) => app.listen(0, '127.0.0.1', ok))
-  const close = () => (app.listening ? new Promise((ok) => app.close(ok)) : undefined)
-  t.after(close)
-  const url = 'http://127.0.0.1:' + app.address().port
+  const { origin: url, stop: close } = await listen(t, app)
   const ids = (await (await fetch(url + '/api/accounts')).json()).accounts.map((x) => x.id)
   return { probes, close, url, ids }
 }
@@ -54,11 +35,7 @@ function api(url, id) {
     return r.json()
   }
   const post = async (endpoint, body, status = 200) => {
-    const r = await fetch(base + endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
+    const r = await postJson(base + endpoint, body)
     const data = await r.json()
     assert.equal(r.status, status, data.error)
     return data

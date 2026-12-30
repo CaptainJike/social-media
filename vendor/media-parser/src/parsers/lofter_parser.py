@@ -2,14 +2,9 @@ import json
 import re
 from bs4 import BeautifulSoup
 from configs.general_constants import USER_AGENT_M
-from configs.logging_config import get_logger
-from src.parser_factory import register_parser
 from src.parsers.base_parser import BaseParser
 
-logger = get_logger(__name__)
 
-
-@register_parser("网易LOFTER")
 class LofterParser(BaseParser):
     """网易 LOFTER (乐乎) 社区解析器，支持二次元/同人/摄影等原画图集与短视频提取。"""
 
@@ -21,11 +16,6 @@ class LofterParser(BaseParser):
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         }
         self.title = ""
-        self.description = None
-        self.cover_url = None
-        self.video_url = None
-        self.image_list = []
-        self.author = None
         self._parse()
 
     def _parse(self):
@@ -33,7 +23,6 @@ class LofterParser(BaseParser):
             return
         html = self.fetch_html_content()
         if not html:
-            logger.warning("Failed to fetch HTML content for LOFTER URL: %s", self.real_url)
             return
 
         try:
@@ -42,8 +31,7 @@ class LofterParser(BaseParser):
                 self._parse_from_init_data(parsed_data)
             else:
                 self._fallback_html_parse(html)
-        except Exception as exc:
-            logger.exception("Error parsing LOFTER post data: %s", exc)
+        except Exception:
             self._fallback_html_parse(html)
 
         if self.title:
@@ -59,8 +47,8 @@ class LofterParser(BaseParser):
                 json_str = html[start:end].rstrip(";").strip()
                 try:
                     return json.loads(json_str)
-                except json.JSONDecodeError as err:
-                    logger.warning("Failed to decode window.__initialize_data__ JSON: %s", err)
+                except json.JSONDecodeError:
+                    pass
 
         match = re.search(r'window\.__initialize_data__\s*=\s*(\{.*?\})\s*(?:;|</script>)', html, re.DOTALL)
         if match:
@@ -166,20 +154,5 @@ class LofterParser(BaseParser):
                 if src and "lf127.net" in src and "ava" not in src:
                     self.image_list.append(src)
 
-    def get_real_video_url(self):
-        return self.video_url
-
     def get_title_content(self):
         return self.title or ""
-
-    def get_description(self):
-        return self.description
-
-    def get_cover_photo_url(self):
-        return self.cover_url
-
-    def get_author_info(self):
-        return self.author
-
-    def get_image_list(self):
-        return self.image_list

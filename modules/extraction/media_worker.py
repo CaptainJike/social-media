@@ -4,7 +4,6 @@ import contextlib
 import ipaddress
 import json
 import logging
-import os
 import re
 import sys
 import time
@@ -14,7 +13,6 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 
 VENDOR = Path(__file__).resolve().parents[2] / "vendor/media-parser"
 sys.path.insert(0, str(VENDOR))
-os.environ["LOG_TO_FILE"] = "0"
 logging.disable(logging.CRITICAL)
 
 import requests
@@ -22,7 +20,6 @@ from bs4 import BeautifulSoup
 from configs.general_constants import DOMAIN_TO_NAME, USER_AGENT_PC
 from src.parser_factory import ParserFactory
 from src.parsers.hailuo_parser import HailuoParser
-from src.utils.cookie_manager import without_platform_cookies
 from src.utils.parser_transport import Attempt, ParseFailure, attempt_context
 from utils.html_video_extractor import HtmlVideoExtractor
 from utils.web_fetcher import UrlParser, WebFetcher
@@ -396,7 +393,7 @@ def parse(text):
     ):
         return error("SHARE_REQUIRED")
     attempt = Attempt(time.monotonic() + 22)
-    with without_platform_cookies(), attempt_context(attempt):
+    with attempt_context(attempt):
         real = url if douyin_id(url) else WebFetcher.fetch_redirect_url(url)
         if not real or not WebFetcher._is_allowed_target(real):
             return error(

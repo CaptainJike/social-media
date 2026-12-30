@@ -1,6 +1,6 @@
+import { chromePage } from './helpers.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chromium } from 'playwright-core'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -9,9 +9,7 @@ import { fixture } from './fixture.mjs'
 test('browser: topic, review, two local composes, fees, reporting and narrow screen', async (t) => {
   const { url, read, dir, prefix, root } = await fixture(t)
   const raw = readFileSync(prefix + '.mp4')
-  const browser = await chromium.launch({ channel: 'chrome', headless: true })
-  t.after(() => browser.close())
-  const page = await browser.newPage({ viewport: { width: 1280, height: 810 } })
+  const page = await chromePage(t, 1280, 810)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(5500)
@@ -262,9 +260,7 @@ test('browser: V2 scoring gates, rubric, snapshot persistence and calibration pa
       'A', 'A', 1, 90, 90, 90, 90, 90, 90, 90, 90);
   `)
   db.close()
-  const browser = await chromium.launch({ channel: 'chrome', headless: true })
-  t.after(() => browser.close())
-  const page = await browser.newPage({ viewport: { width: 1280, height: 844 } })
+  const page = await chromePage(t, 1280, 844)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(8000)

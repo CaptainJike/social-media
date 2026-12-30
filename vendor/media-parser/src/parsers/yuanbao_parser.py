@@ -1,22 +1,14 @@
 import html
 import json
-import os
 import re
 from urllib.parse import parse_qs, urlparse
 
 from bs4 import BeautifulSoup
 
 from configs.general_constants import USER_AGENT_M
-from configs.logging_config import get_logger
-from src.parser_factory import register_parser
 from src.parsers.base_parser import BaseParser
-from src.utils.cookie_manager import get_platform_cookie
 
 
-logger = get_logger(__name__)
-
-
-@register_parser("腾讯元宝")
 class YuanbaoParser(BaseParser):
     """腾讯元宝公开对话、AI 生图和 AI 视频分享解析器。"""
 
@@ -28,16 +20,8 @@ class YuanbaoParser(BaseParser):
             "User-Agent": USER_AGENT_M[0],
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         }
-        cookie = get_platform_cookie("yuanbao")
-        if cookie:
-            self.headers["Cookie"] = cookie
 
         self.title = ""
-        self.cover_url = None
-        self.video_url = None
-        self.video_list = []
-        self.image_list = []
-        self.author = None
         self._parse()
 
     def _parse(self):
@@ -60,8 +44,8 @@ class YuanbaoParser(BaseParser):
                 detail = self._fetch_standalone_share_detail(page_props)
                 if detail:
                     self._parse_share_detail(detail)
-        except Exception as exc:
-            logger.warning("Failed to parse Yuanbao share page: %s", exc)
+        except Exception:
+            pass
 
     @staticmethod
     def _load_next_data(page_html):
@@ -228,8 +212,6 @@ class YuanbaoParser(BaseParser):
             "x-source": "web",
             "x-verify-flag": "1",
         }
-        if self.headers.get("Cookie"):
-            headers["Cookie"] = self.headers["Cookie"]
 
         try:
             response = self.session.post(
@@ -246,8 +228,7 @@ class YuanbaoParser(BaseParser):
                 return {}
             payload = response.json()
             return payload if isinstance(payload, dict) and not payload.get("error") else {}
-        except Exception as exc:
-            logger.debug("Yuanbao standalone share API failed: %s", exc)
+        except Exception:
             return {}
 
     @staticmethod
@@ -319,21 +300,3 @@ class YuanbaoParser(BaseParser):
     @staticmethod
     def _unique(values):
         return list(dict.fromkeys(value for value in values if value))
-
-    def get_real_video_url(self):
-        return self.video_url
-
-    def get_video_list(self):
-        return self.video_list
-
-    def get_title_content(self):
-        return self.title
-
-    def get_cover_photo_url(self):
-        return self.cover_url
-
-    def get_author_info(self):
-        return self.author
-
-    def get_image_list(self):
-        return self.image_list

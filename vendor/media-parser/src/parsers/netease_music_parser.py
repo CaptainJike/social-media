@@ -5,15 +5,9 @@ import json
 import re
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from configs.logging_config import get_logger
-from src.parser_factory import register_parser
 from src.parsers.base_parser import BaseParser
 
 
-logger = get_logger(__name__)
-
-
-@register_parser("网易云音乐")
 class NeteaseMusicParser(BaseParser):
     MOBILE_UA = (
         "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
@@ -28,11 +22,6 @@ class NeteaseMusicParser(BaseParser):
         super().__init__(real_url)
         self.headers = {"User-Agent": self.MOBILE_UA, "Referer": "https://music.163.com/"}
         self.title = ""
-        self.cover_url = None
-        self.video_list = []
-        self.audio_url = None
-        self.image_list = []
-        self.subtitles = None
         self.author = {"nickname": "", "author_id": "", "avatar": ""}
         self.media_type, self.media_id = self._detect_media(real_url)
         self._parse()
@@ -69,8 +58,7 @@ class NeteaseMusicParser(BaseParser):
             response.raise_for_status()
             payload = response.json()
             return payload if isinstance(payload, dict) else {}
-        except Exception as exc:
-            logger.warning("Failed to fetch NetEase Music API %s: %s", url, exc)
+        except Exception:
             return {}
 
     def _parse_mv(self):
@@ -224,8 +212,7 @@ class NeteaseMusicParser(BaseParser):
             )
             response.raise_for_status()
             self.html_content = response.text
-        except Exception as exc:
-            logger.warning("Failed to fetch NetEase Music share page: %s", exc)
+        except Exception:
             return {}
         match = re.search(
             r"window\.__INITIAL_PROPS__\s*=\s*(\{.*?\})\s*</script>",
@@ -236,8 +223,7 @@ class NeteaseMusicParser(BaseParser):
             return {}
         try:
             return json.loads(match.group(1))
-        except json.JSONDecodeError as exc:
-            logger.warning("Failed to parse NetEase Music initial props: %s", exc)
+        except json.JSONDecodeError:
             return {}
 
     def _fetch_event_data(self, url):
@@ -248,8 +234,7 @@ class NeteaseMusicParser(BaseParser):
                 timeout=10,
             )
             response.raise_for_status()
-        except Exception as exc:
-            logger.warning("Failed to fetch NetEase Music event: %s", exc)
+        except Exception:
             return {}
         match = re.search(
             r'<textarea[^>]+id="event-data"[^>]*>\s*(.*?)\s*</textarea>',
@@ -260,8 +245,7 @@ class NeteaseMusicParser(BaseParser):
             return {}
         try:
             return json.loads(html.unescape(match.group(1)))
-        except json.JSONDecodeError as exc:
-            logger.warning("Failed to parse NetEase Music event data: %s", exc)
+        except json.JSONDecodeError:
             return {}
 
     def _set_author(self, profile):
@@ -332,27 +316,3 @@ class NeteaseMusicParser(BaseParser):
     @staticmethod
     def _unique(values):
         return list(dict.fromkeys(value for value in values if value))
-
-    def get_real_video_url(self):
-        return None
-
-    def get_video_list(self):
-        return self.video_list
-
-    def get_audio_url(self):
-        return self.audio_url
-
-    def get_title_content(self):
-        return self.title
-
-    def get_cover_photo_url(self):
-        return self.cover_url
-
-    def get_author_info(self):
-        return self.author
-
-    def get_image_list(self):
-        return self.image_list
-
-    def get_subtitles(self):
-        return self.subtitles

@@ -1,16 +1,11 @@
-from src.parser_factory import register_parser
 import json
 import re
 import urllib.parse
 
 from configs.general_constants import USER_AGENT_M
-from configs.logging_config import get_logger
 from src.parsers.base_parser import BaseParser
 
-logger = get_logger(__name__)
 
-
-@register_parser("通义千问")
 class QianwenParser(BaseParser):
     """通义千问（Qwen）及夸克 AI 生成作品与对话分享解析器。"""
 
@@ -20,12 +15,6 @@ class QianwenParser(BaseParser):
             "User-Agent": USER_AGENT_M[0],
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         }
-        self.title = None
-        self.cover_url = None
-        self.video_url = None
-        self.video_list = []
-        self.image_list = []
-        self.author = None
         self._parse()
 
     def _parse(self):
@@ -58,8 +47,8 @@ class QianwenParser(BaseParser):
                             self._extract_from_data(data)
                             if self.image_list or self.video_list or self.video_url:
                                 return
-            except Exception as exc:
-                logger.warning("Failed to fetch Qianwen share info via API: %s", exc)
+            except Exception:
+                pass
 
         # 2. 回退到 HTML SSR 解析（适用于 activity.qianwen.com 等 AI Studio 页面）
         try:
@@ -99,9 +88,8 @@ class QianwenParser(BaseParser):
                 initial_data = {}
 
             self._extract_from_data(initial_data)
-
-        except Exception as exc:
-            logger.warning("Failed to parse Qianwen share page: %s", exc)
+        except Exception:
+            pass
 
     def _extract_from_data(self, data):
         """从解析后的字典中统一提取标题、作者、图片及视频。"""
@@ -208,20 +196,5 @@ class QianwenParser(BaseParser):
         _walk(data)
         return videos, images
 
-    def get_real_video_url(self):
-        return self.video_url
-
-    def get_video_list(self):
-        return self.video_list
-
     def get_title_content(self):
         return self.title or ""
-
-    def get_cover_photo_url(self):
-        return self.cover_url
-
-    def get_author_info(self):
-        return self.author
-
-    def get_image_list(self):
-        return self.image_list

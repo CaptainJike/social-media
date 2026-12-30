@@ -1,51 +1,30 @@
+import { tempDir, listen, chromePage, postJson } from './helpers.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  realpathSync,
-  existsSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  renameSync,
-  appendFileSync,
-} from 'node:fs'
+import { existsSync, symlinkSync, renameSync, appendFileSync } from 'node:fs'
 import { setTimeout as wait } from 'node:timers/promises'
-import { chromium } from 'playwright-core'
 import { server } from '../server/main.mjs'
 import { backup, restore } from '../tools/backup.mjs'
 import { capabilities } from '../tools/runtime.mjs'
 import { episode, version, offline, seed } from './douyin-fixture.mjs'
 
 function fixture(t) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), '投稿 验证-')))
+  const root = tempDir(t, '投稿 验证-')
   const data = join(root, 'data')
   const [a, b] = seed(data)
-  t.after(() => rmSync(root, { recursive: true, force: true }))
   return { root, data, a, b }
 }
 
 async function start(t, data, douyinWorker) {
   const app = server(data, { douyinWorker })
-  await new Promise((ok) => app.listen(0, '127.0.0.1', ok))
-  const stop = () =>
-    app.listening &&
-    new Promise((ok) => {
-      app.close(ok)
-      app.closeAllConnections()
-    })
-  t.after(stop)
+  const { origin, stop } = await listen(t, app)
   return {
     stop,
     client(id) {
-      const base = 'http://127.0.0.1:' + app.address().port + '/w/' + id + '/'
+      const base = origin + '/w/' + id + '/'
       const post = async (route, data, expected = 200) => {
-        const r = await fetch(base + 'api/' + route, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data),
-        })
+        const r = await postJson(base + 'api/' + route, data)
         const result = await r.json()
         assert.equal(r.status, expected, result.error)
         return result
@@ -185,9 +164,7 @@ test(
 test('Douyin: review modal persists copy locally and fits narrow screens', async (t) => {
   const { data, a } = fixture(t)
   const A = (await start(t, data, offline())).client(a)
-  const browser = await chromium.launch({ channel: 'chrome', headless: true })
-  t.after(() => browser.close())
-  const page = await browser.newPage()
+  const page = await chromePage(t)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(12000)

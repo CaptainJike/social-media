@@ -1,12 +1,8 @@
 import re
-import requests
 import random
-from src.utils.parser_transport import ParserSession, current_attempt
-from urllib.parse import urljoin, urlparse, parse_qs, urlencode
-from configs.logging_config import get_logger
+from src.utils.parser_transport import ParserSession
+from urllib.parse import urljoin, urlparse, parse_qs, urlencode, quote
 from configs.general_constants import USER_AGENT_PC, DOMAIN_TO_NAME
-
-logger = get_logger(__name__)
 
 
 class WebFetcher:
@@ -53,7 +49,6 @@ class WebFetcher:
         if not isinstance(url, str) or not url.strip() or max_redirects < 1:
             return None
         if not WebFetcher._is_allowed_target(url):
-            logger.warning("Blocked outbound request to unsafe target: %s", UrlParser.get_domain(url))
             return None
         # 知乎公开 API 可直接通过内容 ID 解析，访问网页常触发 403 风控。
         # 绿洲分享页会对通用桌面请求头返回 500，由解析器使用移动端请求头抓取。
@@ -65,12 +60,8 @@ class WebFetcher:
         try:
             current_url = url
             for _ in range(max_redirects):
-                # 发送请求，禁止重定向
-                if current_attempt():
-                    with ParserSession() as session:
-                        resp = session.get(current_url, headers=WebFetcher.headers, allow_redirects=False, timeout=5)
-                else:
-                    resp = requests.get(current_url, headers=WebFetcher.headers, allow_redirects=False, timeout=5)
+                with ParserSession() as session:
+                    resp = session.get(current_url, headers=WebFetcher.headers, allow_redirects=False, timeout=5)
                 resp.raise_for_status()
                 redirect_url = resp.headers.get("location")
                 if not redirect_url and resp.status_code == 200 and isinstance(getattr(resp, "text", None), str):
@@ -83,10 +74,6 @@ class WebFetcher:
                     if any(path in redirect_url for path in ["/login", "/404", "/captcha", "/verify", "/error", "/visitor"]):
                         break
                     if not WebFetcher._is_allowed_target(redirect_url):
-                        logger.warning(
-                            "Blocked redirect to unsafe target: %s",
-                            UrlParser.get_domain(redirect_url),
-                        )
                         return None
                     current_url = redirect_url
                     if UrlParser.get_platform(current_url) and UrlParser.get_domain(current_url) not in WebFetcher.SHORT_LINK_DOMAINS:
@@ -101,23 +88,63 @@ class WebFetcher:
                 return None
 
             return UrlParser.extract_video_address(current_url)
-        except requests.RequestException as e:
-            logger.error(f"Failed to get the page: {e}")
+        except Exception:
             return None
-        except Exception as e:
-            logger.error(f"An error occurred: {e}")
-            return None
+
+
+# Preserve the first value of each field in platform order.
+QUERY_FIELDS = {
+    "好看视频": "vid id context pd src nid sign word oword atn frsrcid",
+    "小红书": "xsec_token xsec_source source xhsshare app_platform",
+    "闲鱼": "id itemId item_id price tk shareurl short_name sp_tk",
+    "酷狗音乐": "hash sruserid kgsscty1 chain chl",
+    "抖音": "modal_id ep_id album_id episode_id playlet_id series_id",
+    "豆包": "share_id source_type video_id share_scene vid",
+    "即梦AI": (
+        "item_id id published_item_id search_keyword share_token share_sec_uid "
+        "share_sec_did share_campaign_key share_category share_from ct ab_vid scene "
+        "reward_type is_self_create_apperance author_id template_type_id "
+        "workDetailType itemType act_key"
+    ),
+    "夸克AI": "shareId share_id authorId author_id channel_from biz_id qwcontainer url env",
+    "可灵AI": "creative_id work_id creative_type",
+    "Soul": "postIdEcpt sign signVersion",
+    "汽水音乐": "track_id ugc_video_id",
+    "QQ音乐": "vid songid songId songmid songMid id __",
+    "网易云音乐": "id uid userid type eventId songId",
+    "松果时刻": (
+        "sharer_id author_id channel version style_id share_id project_id story_type "
+        "story_id item_type item_id"
+    ),
+    "剪映": "template_id item_type",
+    "快影": "id templateId template_id userId app_name page_name",
+    "微信公众号": (
+        "__biz mid idx sn chksm t vid vidsn voice_id item_show_type scene subscene "
+        "clicktime enterid sharer_shareinfo sharer_shareinfo_first"
+    ),
+    "通义千问": (
+        "shareId share_id authorId author_id bizId biz_id enter_from fp_from "
+        "channel_from image_index qwcontainer env"
+    ),
+    "拼多多": (
+        "goods_id feed_id review_id ps _oak_share_url _t_timestamp share_uin "
+        "refer_share_uin refer_share_id channel page_from"
+    ),
+    "得物": "trendId shareId source shareType shareChannel isScreenShot",
+    "网易LOFTER": "incantation permalink postId blogId",
+    "星绘AI": "share_code share_id entity_type is_mine resource_count share_token",
+    "央视": "item_id articleId pid guid",
+    "央视频": "vid cid type serverFrom articleid articleId id",
+    "微博": "fid",
+    "腾讯频道": "b",
+    "视频号": "id",
+    "绿洲": "sid",
+    "腾讯元宝": "userId",
+}
+RAW_FIELD = {"微视": "id", "全民K歌": "s", "最右": "pid"}
 
 
 class UrlParser:
-    @staticmethod
-    def convert_to_https(url):
-        if not url:
-            return None
-        if url.startswith('http://'):
-            return 'https://' + url[7:]
-        return url
-
     @staticmethod
     def get_url(text):
         if not isinstance(text, str):
@@ -127,14 +154,9 @@ class UrlParser:
         if not match:
             return None
         raw_url = match.group()
-        # 清洗抖音/快手等短链误拼接的口令数字后缀（如 /3.05、/7.46）
-        douyin_match = re.match(r'^(https?:\/\/v\.douyin\.com\/[a-zA-Z0-9_-]+)\/\d+(?:\.\d+)?\/?$', raw_url)
-        if douyin_match:
-            return douyin_match.group(1) + '/'
-        kuaishou_match = re.match(r'^(https?:\/\/v\.kuaishou\.com\/[a-zA-Z0-9_-]+)\/\d+(?:\.\d+)?\/?$', raw_url)
-        if kuaishou_match:
-            return kuaishou_match.group(1) + '/'
-        return raw_url
+        # 去掉口令末尾的数字后缀。
+        short = re.match(r'^(https?://v\.(?:douyin|kuaishou)\.com/[a-zA-Z0-9_-]+)/\d+(?:\.\d+)?/?$', raw_url)
+        return short.group(1) + '/' if short else raw_url
 
     @staticmethod
     def get_domain(url):
@@ -178,441 +200,63 @@ class UrlParser:
     def extract_video_address(url):
         if not isinstance(url, str) or not url:
             return None
-        parsed_url = urlparse(url)
-        domain = UrlParser.get_domain(url)
+        parsed = urlparse(url)
+        host = f"{parsed.scheme}://{UrlParser.get_domain(url)}"
+        address = (host + parsed.path).removesuffix("/")
         platform = UrlParser.get_platform(url)
-        address = f"{parsed_url.scheme}://{domain}{parsed_url.path}"
-        if address.endswith('/'):
-            address = address[:-1]
-        if platform == '好看视频':
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ('vid', 'id', 'context', 'pd', 'src', 'nid', 'sign', 'word', 'oword', 'atn', 'frsrcid'):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                from urllib.parse import quote
-                address = f"{address}?{urlencode(preserved_params, quote_via=quote)}"
-        elif platform == "微视":
-            query_params = parse_qs(parsed_url.query)
-            vid = query_params.get('id', [None])[0]  # 使用 get 方法避免 KeyError
-            if vid:
-                address = f"{address}?id={vid}"
-        elif platform == "小红书":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ('xsec_token', 'xsec_source', 'source', 'xhsshare', 'app_platform'):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "快手":
-            address = address.replace('http://', 'https://')
-        elif platform == "闲鱼":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ('id', 'itemId', 'item_id', 'price', 'tk', 'shareurl', 'short_name', 'sp_tk'):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "酷狗音乐":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ('hash', 'sruserid', 'kgsscty1', 'chain', 'chl'):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "抖音":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ('modal_id', 'ep_id', 'album_id', 'episode_id', 'playlet_id', 'series_id'):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "全民K歌":
-            query_params = parse_qs(parsed_url.query)
-            s = query_params.get('s', [None])[0]
-            if s:
-                address = f"{address}?s={s}"
-        elif platform == "最右":
-            query_params = parse_qs(parsed_url.query)
-            pid = query_params.get('pid', [None])[0]
-            if pid:
-                address = f"{address}?pid={pid}"
-        elif platform == "豆包":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ('share_id', 'source_type', 'video_id', 'share_scene', 'vid'):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "即梦AI":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in (
-                'item_id',
-                'id',
-                'published_item_id',
-                'search_keyword',
-                'share_token',
-                'share_sec_uid',
-                'share_sec_did',
-                'share_campaign_key',
-                'share_category',
-                'share_from',
-                'ct',
-                'ab_vid',
-                'scene',
-                'reward_type',
-                'is_self_create_apperance',
-                'author_id',
-                'template_type_id',
-                'workDetailType',
-                'itemType',
-                'act_key',
-            ):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "夸克AI":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ("shareId", "share_id", "authorId", "author_id", "channel_from", "biz_id", "qwcontainer", "url", "env"):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "可灵AI":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ("creative_id", "work_id", "creative_type"):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "微博":
-            query_params = parse_qs(parsed_url.query)
-            if value := query_params.get("fid", [None])[0]:
-                address = f"{address}?{urlencode({'fid': value})}"
-        elif platform == "Soul":
-            fragment = parsed_url.fragment
-            if "?" in fragment:
-                fragment_path, fragment_query = fragment.split("?", 1)
-                query_params = parse_qs(fragment_query)
-                preserved_params = []
-                for key in ("postIdEcpt", "sign", "signVersion"):
-                    value = query_params.get(key, [None])[0]
-                    if value is not None:
-                        preserved_params.append((key, value))
-                if preserved_params:
-                    address = f"{address}#{fragment_path}?{urlencode(preserved_params)}"
-        elif platform == "汽水音乐":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ("track_id", "ugc_video_id"):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "QQ音乐":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ("vid", "songid", "songId", "songmid", "songMid", "id", "__"):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
+        query = parsed.query
+        if platform == "快手":
+            return address.replace("http://", "https://")
+        if platform in ("红果短剧", "番茄小说", "红果漫剧", "小云雀AI"):
+            return address + ("?" + query if query else "")
+        fragment = ""
+        if platform == "Soul":
+            path, _, query = parsed.fragment.partition("?")
+            fragment = "#" + path
         elif platform == "网易云音乐":
-            query_params = parse_qs(parsed_url.query)
-            fragment = parsed_url.fragment.lstrip("/")
-            if "?" in fragment:
-                fragment_path, fragment_query = fragment.split("?", 1)
-                if fragment_path in {"song", "mv", "event"}:
-                    address = f"{parsed_url.scheme}://{domain}/{fragment_path}"
-                    query_params = parse_qs(fragment_query)
-            preserved_params = []
-            for key in ("id", "uid", "userid", "type", "eventId", "songId"):
-                value = query_params.get(key, [None])[0]
-                if value is not None and value != "null":
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "松果时刻":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ("sharer_id", "author_id", "channel", "version", "style_id", "share_id", "project_id", "story_type", "story_id", "item_type", "item_id"):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "腾讯频道":
-            query_params = parse_qs(parsed_url.query)
-            if value := query_params.get("b", [None])[0]:
-                address = f"{address}?{urlencode({'b': value})}"
-        elif platform == "剪映":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ("template_id", "item_type"):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "快影":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ("id", "templateId", "template_id", "userId", "app_name", "page_name"):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "微信公众号":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in (
-                "__biz", "mid", "idx", "sn", "chksm", "t", "vid", "vidsn",
-                "voice_id", "item_show_type", "scene", "subscene", "clicktime",
-                "enterid", "sharer_shareinfo", "sharer_shareinfo_first"
-            ):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params, safe='=/')}"
-        elif platform == "视频号":
-            query_params = parse_qs(parsed_url.query)
-            short_uri = query_params.get('id', [None])[0]
-            if short_uri:
-                address = f"{address}?{urlencode({'id': short_uri})}"
-        elif platform == "绿洲":
-            query_params = parse_qs(parsed_url.query)
-            if value := query_params.get("sid", [None])[0]:
-                address = f"{address}?{urlencode({'sid': value})}"
-        elif platform == "通义千问":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ("shareId", "share_id", "authorId", "author_id", "bizId", "biz_id", "enter_from", "fp_from", "channel_from", "image_index", "qwcontainer", "env"):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "腾讯元宝":
-            query_params = parse_qs(parsed_url.query)
-            user_id = query_params.get("userId", [None])[0]
-            if user_id:
-                address = f"{address}?{urlencode({'userId': user_id})}"
-        elif platform == "拼多多":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in (
-                "goods_id",
-                "feed_id",
-                "review_id",
-                "ps",
-                "_oak_share_url",
-                "_t_timestamp",
-                "share_uin",
-                "refer_share_uin",
-                "refer_share_id",
-                "channel",
-                "page_from",
-            ):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform in ("红果短剧", "番茄小说", "红果漫剧", "小云雀AI"):
-            if parsed_url.query:
-                address = f"{address}?{parsed_url.query}"
-        elif platform == "得物":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ("trendId", "shareId", "source", "shareType", "shareChannel", "isScreenShot"):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "网易LOFTER":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ("incantation", "permalink", "postId", "blogId"):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "星绘AI":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ("share_code", "share_id", "entity_type", "is_mine", "resource_count", "share_token"):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "央视":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ("item_id", "articleId", "pid", "guid"):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        elif platform == "央视频":
-            query_params = parse_qs(parsed_url.query)
-            preserved_params = []
-            for key in ("vid", "cid", "type", "serverFrom", "articleid", "articleId", "id"):
-                value = query_params.get(key, [None])[0]
-                if value is not None:
-                    preserved_params.append((key, value))
-            if preserved_params:
-                address = f"{address}?{urlencode(preserved_params)}"
-        return address
+            path, sep, params = parsed.fragment.lstrip("/").partition("?")
+            if sep and path in {"song", "mv", "event"}:
+                address, query = host + "/" + path, params
+
+        fields = parse_qs(query)
+        if platform in RAW_FIELD:
+            key = RAW_FIELD[platform]
+            return f"{address}?{key}={fields[key][0]}" if key in fields else address
+        keep = [
+            (key, fields[key][0]) for key in QUERY_FIELDS.get(platform, "").split()
+            if key in fields and not (platform == "网易云音乐" and fields[key][0] == "null")
+        ]
+        if not keep:
+            return address
+        if platform == "好看视频":
+            return address + "?" + urlencode(keep, quote_via=quote)
+        safe = "=/" if platform == "微信公众号" else ""
+        return address + fragment + "?" + urlencode(keep, safe=safe)
 
     @staticmethod
     def get_video_id(url):
         try:
-            parsed_url = urlparse(url)
-            query_params = parse_qs(parsed_url.query)
-            # 尝试从查询参数中获取视频ID
+            parsed = urlparse(url)
             match_vid = re.search(r'(?:["%22]|%22)?(?:vid|video_id|content_id|material_id)(?:["%22]|%22)?\s*(?:[:=]|%3A)\s*(?:["%22]|%22)?(\d{15,22})', url)
             if match_vid:
                 return match_vid.group(1)
-            params_trend_id = query_params.get('trendId', [None])[0]
-            if params_trend_id:
-                return params_trend_id
-            params_share_id = query_params.get('shareId', [None])[0]
-            if params_share_id:
-                return params_share_id
-            params_vid = query_params.get('vid', [None])[0]
-            if params_vid:
-                return params_vid
-            params_songid = (
-                query_params.get('songid', [None])[0]
-                or query_params.get('songId', [None])[0]
-                or query_params.get('songmid', [None])[0]
-                or query_params.get('songMid', [None])[0]
-            )
-            if params_songid:
-                return params_songid
-            params_hash = query_params.get('hash', [None])[0]
-            if params_hash:
-                return params_hash
-            params_item_id = query_params.get('itemId', [None])[0] or query_params.get('item_id', [None])[0]
-            if params_item_id:
-                return params_item_id
-            params_id = query_params.get('id', [None])[0]
-            if params_id:
-                return params_id
-            params_modal_id = query_params.get('modal_id', [None])[0]
-            if params_modal_id:
-                return params_modal_id
-            params_ep_id = query_params.get('ep_id', [None])[0]
-            if params_ep_id:
-                return params_ep_id
-            params_episode_id = query_params.get('episode_id', [None])[0]
-            if params_episode_id:
-                return params_episode_id
-            params_album_id = query_params.get('album_id', [None])[0]
-            if params_album_id:
-                return params_album_id
-            params_playlet_id = query_params.get('playlet_id', [None])[0]
-            if params_playlet_id:
-                return params_playlet_id
-            params_series_id = query_params.get('series_id', [None])[0]
-            if params_series_id:
-                return params_series_id
-            params_v = query_params.get('v', [None])[0]
-            if params_v:
-                return params_v
-            params_s = query_params.get('s', [None])[0]
-            if params_s:
-                return params_s
-            params_pid = query_params.get('pid', [None])[0]
-            if params_pid:
-                return params_pid
-            params_video_id = query_params.get('video_id', [None])[0]
-            if params_video_id:
-                return params_video_id
-            params_creative_id = query_params.get('creative_id', [None])[0]
-            if params_creative_id:
-                return params_creative_id
-            params_work_id = query_params.get('work_id', [None])[0]
-            if params_work_id:
-                return params_work_id
-            fragment_query = parse_qs(parsed_url.fragment.split('?', 1)[1]) if '?' in parsed_url.fragment else {}
-            params_post_id = fragment_query.get('postIdEcpt', [None])[0]
-            if params_post_id:
-                return params_post_id
-            params_track_id = query_params.get('track_id', [None])[0]
-            if params_track_id:
-                return params_track_id
-            params_ugc_video_id = query_params.get('ugc_video_id', [None])[0]
-            if params_ugc_video_id:
-                return params_ugc_video_id
-            params_template_id = query_params.get('template_id', [None])[0]
-            if params_template_id:
-                return params_template_id
-            params_feed_id = query_params.get('feed_id', [None])[0]
-            if params_feed_id:
-                return params_feed_id
-            params_goods_id = query_params.get('goods_id', [None])[0]
-            if params_goods_id:
-                return params_goods_id
-            params_review_id = query_params.get('review_id', [None])[0]
-            if params_review_id:
-                return params_review_id
-            params_ps = query_params.get('ps', [None])[0]
-            if params_ps:
-                return params_ps
-            params_share_code = query_params.get('share_code', [None])[0]
-            if params_share_code:
-                return params_share_code
-            params_item_id = query_params.get('item_id', [None])[0]
-            if params_item_id:
-                return params_item_id
-            params_article_id = query_params.get('articleId', [None])[0] or query_params.get('articleid', [None])[0]
-            if params_article_id:
-                return params_article_id
-            params_guid = query_params.get('guid', [None])[0]
-            if params_guid:
-                return params_guid
-            # 尝试从URL路径中获取视频ID
-            path_segments = parsed_url.path.strip('/').split('/')
-            if path_segments:
-                video_id = path_segments[-1]
-                if video_id.endswith('.html'):
-                    video_id = video_id[:-5]
-                elif video_id.endswith('.shtml'):
-                    video_id = video_id[:-6]
-                desktop_mv = re.fullmatch(r'mv_([0-9a-fA-F]{32})', video_id)
-                if desktop_mv:
-                    return desktop_mv.group(1)
-                return video_id
-            logger.warning(f'Unable to retrieve video ID from URL: {url}')
-            return None
-        except Exception as e:
-            logger.error(f"An error occurred while extracting video ID: {e}")
+            fields = parse_qs(parsed.query)
+            # A Soul fragment has priority over music and template IDs.
+            for key in (
+                "trendId shareId vid songid songId songmid songMid hash itemId item_id id "
+                "modal_id ep_id episode_id album_id playlet_id series_id v s pid video_id "
+                "creative_id work_id #postIdEcpt track_id ugc_video_id template_id feed_id "
+                "goods_id review_id ps share_code articleId articleid guid"
+            ).split():
+                if key == "#postIdEcpt":
+                    fragment = parse_qs(parsed.fragment.partition("?")[2])
+                    if "postIdEcpt" in fragment:
+                        return fragment["postIdEcpt"][0]
+                elif key in fields:
+                    return fields[key][0]
+            last = parsed.path.strip("/").rsplit("/", 1)[-1]
+            video_id = re.sub(r"\.s?html$", "", last)
+            desktop_mv = re.fullmatch(r"mv_([0-9a-fA-F]{32})", video_id)
+            return desktop_mv.group(1) if desktop_mv else video_id
+        except (AttributeError, TypeError, ValueError):
             return None

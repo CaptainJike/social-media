@@ -1,76 +1,31 @@
-from src.parser_factory import register_parser
 import re
 import json
 from src.parsers.base_parser import BaseParser
-from configs.logging_config import get_logger
 from configs.general_constants import USER_AGENT_PC, USER_AGENT_M
-from src.utils.cookie_manager import get_platform_cookie
-import requests
-
-logger = get_logger(__name__)
 
 
-@register_parser("小红书")
 class XiaohongshuParser(BaseParser):
     def __init__(self, real_url):
         super().__init__(real_url)
         self.note_data = {}
         self.fetch_and_parse()
 
-    @staticmethod
-    def _is_risk_redirect(url):
-        url = url or ""
-        return "xiaohongshu.com/404" in url and (
-            "/404/sec_" in url or "xhs_sec_server" in url or "error_code=300031" in url
-        )
-
     def fetch_and_parse(self):
         pc_ua = USER_AGENT_PC[0] if USER_AGENT_PC else "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
         mobile_ua = USER_AGENT_M[0] if USER_AGENT_M else "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
-        cookie = get_platform_cookie("xiaohongshu")
-
-        # 优先使用 PC 端 UA 请求以获得无水印高品质音视频流与原图，若失败再回退至移动端 UA
-        candidate_uas = [pc_ua, mobile_ua]
-
-        for i, ua in enumerate(candidate_uas):
-            is_last = (i == len(candidate_uas) - 1)
+        # 桌面页优先，遇到访问限制时回退到移动页。
+        blocked = ("xiaohongshu.com/404", "undertake_note_error", "xiaohongshu.com/login")
+        for ua in (pc_ua, mobile_ua):
             headers = {
                 "User-Agent": ua,
                 "Referer": "https://www.xiaohongshu.com/",
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             }
-            if cookie:
-                headers["Cookie"] = cookie
             try:
                 resp = self.session.get(self.real_url, headers=headers, timeout=6)
-                if resp.status_code == 404:
-                    if is_last:
-                        self.terminal_error = {"detail_msg": "该小红书笔记已被作者删除或不存在"}
+                if resp.status_code != 200 or any(marker in resp.url for marker in blocked):
                     continue
-                if resp.status_code != 200:
-                    continue
-                if self._is_risk_redirect(resp.url):
-                    # /404/sec_*（error_code=300031「当前笔记暂时无法浏览」）是安全风控拦截，
-                    # 公开笔记同样会命中，不能当成已删除；按 Cookie/风控处理以便换 IP 或更新凭据重试。
-                    if is_last:
-                        self.terminal_error = {
-                            "error_code": "XIAOHONGSHU_COOKIE_REQUIRED",
-                            "detail_msg": "访问被小红书安全风控拦截（当前笔记暂时无法浏览），请更新小红书 Cookie 或稍后重试",
-                        }
-                    continue
-                if "xiaohongshu.com/404" in resp.url or "undertake_note_error" in resp.url:
-                    if is_last:
-                        self.terminal_error = {"detail_msg": "该小红书笔记已被作者删除或不存在"}
-                    continue
-                if "xiaohongshu.com/login" in resp.url:
-                    if is_last and not self.terminal_error:
-                        if not cookie:
-                            self.terminal_error = {"detail_msg": "访问被小红书风控拦截（需在后台系统设置中配置小红书 Cookie 凭据）"}
-                        else:
-                            self.terminal_error = {"detail_msg": "小红书 Cookie 凭据可能已失效或访问受限，请在后台更新"}
-                    continue
-
                 self.html_content = resp.text
                 note = self._extract_note_from_html(self.html_content)
                 if note:
@@ -78,15 +33,8 @@ class XiaohongshuParser(BaseParser):
                     return
                 if self.terminal_error:
                     return
-            except requests.RequestException as e:
-                logger.warning(f"小红书请求失败 (UA: {ua[:30]}...): {e}")
+            except Exception:
                 continue
-            except Exception as e:
-                logger.error(f"解析小红书页面异常: {e}")
-                continue
-
-        if not self.note_data and not self.terminal_error:
-            logger.error(f"未能解析出小红书笔记数据: {self.real_url}")
 
     def _extract_note_from_html(self, html_content):
         if not html_content:
@@ -106,8 +54,7 @@ class XiaohongshuParser(BaseParser):
         json_str = re.sub(r'new\s+Date\s*\([^)]*\)', 'null', json_str)
         try:
             full_data = json.loads(json_str)
-        except json.JSONDecodeError as e:
-            logger.error(f"小红书 JSON 解析失败: {e}")
+        except json.JSONDecodeError:
             return None
 
         # 1. PC 端结构: full_data['note']['noteDetailMap'][first_note_id]['note']
@@ -225,8 +172,8 @@ class XiaohongshuParser(BaseParser):
                                 return self._ensure_https(mv2_origin_key)
                             else:
                                 return f"https://sns-video-bd.xhscdn.com/{mv2_origin_key.lstrip('/')}"
-                except Exception as e:
-                    logger.debug(f"解析 mediaV2 失败: {e}")
+                except Exception:
+                    pass
 
             # 3. 检查 h264/h265/av1 中的 stream，优先使用无水印流（如 streamType 258 或 301，或 streamDesc X264_MP4）
             stream = video_info.get('media', {}).get('stream', {}) or video_info.get('stream', {})
@@ -259,8 +206,7 @@ class XiaohongshuParser(BaseParser):
             if fallback_candidates:
                 return fallback_candidates[0]
             return None
-        except Exception as e:
-            logger.error(f"获取小红书视频真实地址异常: {e}")
+        except Exception:
             return None
 
     def get_title_content(self):

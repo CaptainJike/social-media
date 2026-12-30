@@ -1,9 +1,8 @@
+import { tempDir, listen, chromePage, postJson } from './helpers.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, realpathSync, rmSync, renameSync } from 'node:fs'
+import { renameSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
-import { chromium } from 'playwright-core'
 import { DatabaseSync } from 'node:sqlite'
 import { agenda } from '../storage/agenda.mjs'
 import { registry } from '../storage/accounts.mjs'
@@ -12,9 +11,8 @@ import { backup, restore } from '../tools/backup.mjs'
 import { episode, version, seed, offline } from './douyin-fixture.mjs'
 
 function fixture(t) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'solo-plans-'))),
+  const dir = tempDir(t, 'solo-plans-'),
     root = join(dir, 'data')
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
   const ids = seed(root),
     r = registry(root)
   ids.push(r.create('空白频道').id)
@@ -29,23 +27,12 @@ async function serve(t, root) {
       throw Error('offline')
     },
   })
-  await new Promise((done) => app.listen(0, '127.0.0.1', done))
-  const stop = () =>
-    app.listening &&
-    new Promise((done) => {
-      app.close(done)
-      app.closeAllConnections()
-    })
-  t.after(stop)
+  const { origin, stop } = await listen(t, app)
   function client(id) {
-    const url = 'http://127.0.0.1:' + app.address().port + '/w/' + id + '/'
+    const url = origin + '/w/' + id + '/'
     const state = async () => (await fetch(url + 'api/state')).json()
     const send = async (body, status = 200, path = 'action') => {
-      const res = await fetch(url + 'api/' + path, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ revision: (await state()).revision, ...body }),
-      })
+      const res = await postJson(url + 'api/' + path, { revision: (await state()).revision, ...body })
       const data = await res.json()
       assert.equal(res.status, status, data.error)
       return data
@@ -190,9 +177,7 @@ test('browser: from approved version to a single timely observation, scoped pins
   await a.send(approve)
   await b.send(approve)
   await b.send(posted)
-  const browser = await chromium.launch({ channel: 'chrome', headless: true })
-  t.after(() => browser.close())
-  const page = await browser.newPage()
+  const page = await chromePage(t)
   page.setDefaultTimeout(5500)
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))

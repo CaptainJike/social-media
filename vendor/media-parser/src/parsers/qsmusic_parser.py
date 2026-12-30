@@ -1,18 +1,12 @@
-from src.parser_factory import register_parser
 """汽水音乐分享解析器。"""
 
 import json
 import re
 from urllib.parse import parse_qs, unquote, urlparse
 
-from configs.logging_config import get_logger
 from src.parsers.base_parser import BaseParser
 
 
-logger = get_logger(__name__)
-
-
-@register_parser("汽水音乐")
 class QSMusicParser(BaseParser):
     """解析汽水音乐歌曲与 UGC 视频分享页。"""
 
@@ -25,13 +19,8 @@ class QSMusicParser(BaseParser):
         super().__init__(real_url)
         self.headers = {"User-Agent": self.MOBILE_UA}
         self.title = ""
-        self.cover_url = None
-        self.video_url = None
-        self.audio_url = None
         self.author = {"nickname": "", "author_id": "", "avatar": ""}
-        self.subtitles = None
         self.is_preview = False
-        self.full_duration = None
         self.track_id = self._extract_track_id(real_url)
         self._parse_page()
 
@@ -40,11 +29,10 @@ class QSMusicParser(BaseParser):
             response = self.session.get(
                 self.real_url, headers=self.headers, allow_redirects=True, timeout=15
             )
-            self.html_content = response.text
             self.track_id = self.track_id or self._extract_track_id(response.url)
             self._parse_router_data(response.text)
-        except Exception as exc:
-            logger.warning("Failed to fetch QSMusic HTML page: %s", exc)
+        except Exception:
+            pass
 
         if not self.title or not (self.video_url or self.audio_url):
             self._parse_track_payload()
@@ -101,8 +89,8 @@ class QSMusicParser(BaseParser):
                 self.audio_url = self.audio_url or track.get("audio_url") or track.get("play_url") or track.get("main_url")
 
                 self.subtitles = self.subtitles or self._extract_subtitles_from_dict(lyrics_opt or track)
-        except (json.JSONDecodeError, TypeError) as exc:
-            logger.warning("Error parsing QSMusic router data: %s", exc)
+        except (json.JSONDecodeError, TypeError):
+            pass
 
     def _parse_track_payload(self):
         """走 Web 播放接口兜底。"""
@@ -125,8 +113,7 @@ class QSMusicParser(BaseParser):
                 )
                 response.raise_for_status()
                 candidate = response.json()
-            except Exception as exc:
-                logger.warning("Failed to fetch QSMusic track payload (%s): %s", path, exc)
+            except Exception:
                 continue
             if isinstance(candidate, dict):
                 payload = candidate
@@ -167,7 +154,6 @@ class QSMusicParser(BaseParser):
         """比对曲目声明时长与实际下发流时长，识别汽水 VIP 试听片段。"""
         if not isinstance(full_seconds, (int, float)) or full_seconds <= 0:
             return
-        self.full_duration = round(float(full_seconds), 3)
         if not isinstance(clip_seconds, (int, float)) or clip_seconds <= 0:
             return
         self.is_preview = clip_seconds < full_seconds - 1
@@ -270,24 +256,6 @@ class QSMusicParser(BaseParser):
             elif not line.startswith("["):
                 subtitles.append({"text": line})
         return subtitles if subtitles else None
-
-    def get_real_video_url(self):
-        return self.video_url
-
-    def get_audio_url(self):
-        return self.audio_url
-
-    def get_title_content(self):
-        return self.title
-
-    def get_cover_photo_url(self):
-        return self.cover_url
-
-    def get_author_info(self):
-        return self.author
-
-    def get_subtitles(self):
-        return self.subtitles
 
     def get_video_list(self):
         return [self.video_url] if self.video_url else []

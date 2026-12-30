@@ -2,14 +2,9 @@ import json
 import re
 from bs4 import BeautifulSoup
 from configs.general_constants import USER_AGENT_M
-from configs.logging_config import get_logger
-from src.parser_factory import register_parser
 from src.parsers.base_parser import BaseParser
 
-logger = get_logger(__name__)
 
-
-@register_parser("得物")
 class DewuParser(BaseParser):
     """得物 App 社区动态解析器，支持无水印原画视频、图文图集、标题与作者信息提取。"""
 
@@ -21,11 +16,6 @@ class DewuParser(BaseParser):
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         }
         self.title = ""
-        self.description = None
-        self.cover_url = None
-        self.video_url = None
-        self.image_list = []
-        self.author = None
         self._parse()
 
     def _parse(self):
@@ -33,20 +23,17 @@ class DewuParser(BaseParser):
             return
         html = self.fetch_html_content()
         if not html:
-            logger.warning("Failed to fetch HTML content for Dewu URL: %s", self.real_url)
             return
 
         try:
             raw_json = self._extract_json_data(html)
             if not raw_json:
-                logger.warning("Failed to locate Next.js metaOGInfo data in Dewu page")
                 return
 
             data = json.loads(raw_json)
             page_props = data.get("props", {}).get("pageProps", {})
             meta_data_list = page_props.get("metaOGInfo", {}).get("data", [])
             if not meta_data_list or not isinstance(meta_data_list, list):
-                logger.warning("Dewu metaOGInfo data list is empty")
                 return
 
             target_data = meta_data_list[0]
@@ -98,9 +85,8 @@ class DewuParser(BaseParser):
             # 图文兜底：若是纯图文作品且 media.list 为空，使用 cover_url 作为单图
             if not self.video_url and not self.image_list and self.cover_url:
                 self.image_list.append(self.cover_url)
-
-        except Exception as exc:
-            logger.exception("Error parsing Dewu share data: %s", exc)
+        except Exception:
+            pass
 
     def _extract_json_data(self, html):
         """从页面提取内嵌 Next.js 数据对象"""
@@ -115,20 +101,5 @@ class DewuParser(BaseParser):
             return match.group(1).strip()
         return None
 
-    def get_real_video_url(self):
-        return self.video_url
-
     def get_title_content(self):
         return self.title or ""
-
-    def get_description(self):
-        return self.description
-
-    def get_cover_photo_url(self):
-        return self.cover_url
-
-    def get_author_info(self):
-        return self.author
-
-    def get_image_list(self):
-        return self.image_list

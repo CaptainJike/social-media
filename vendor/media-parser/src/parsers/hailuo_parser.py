@@ -1,17 +1,12 @@
-from src.parser_factory import register_parser
 """海螺AI（Hailuo AI / MiniMax）视频与作品分享解析器。"""
 
 import json
 import re
 
 from configs.general_constants import USER_AGENT_PC
-from configs.logging_config import get_logger
 from src.parsers.base_parser import BaseParser
 
-logger = get_logger(__name__)
 
-
-@register_parser("海螺AI")
 class HailuoParser(BaseParser):
     """海螺AI（MiniMax）视频与作品分享解析器。
 
@@ -26,13 +21,6 @@ class HailuoParser(BaseParser):
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
         }
-        self.title = None
-        self.description = None
-        self.cover_url = None
-        self.video_url = None
-        self.video_list = []
-        self.image_list = []
-        self.author = None
         self._parse()
 
     def _parse(self):
@@ -180,24 +168,3 @@ class HailuoParser(BaseParser):
                 "avatar": "",
                 "description": "",
             }
-
-    def get_real_video_url(self):
-        return self.video_url
-
-    def get_title_content(self):
-        return self.title
-
-    def get_description(self):
-        return self.description
-
-    def get_cover_photo_url(self):
-        return self.cover_url
-
-    def get_author_info(self):
-        return self.author
-
-    def get_image_list(self):
-        return self.image_list
-
-    def get_video_list(self):
-        return self.video_list

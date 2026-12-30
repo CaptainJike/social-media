@@ -1,9 +1,8 @@
+import { chromePage } from './helpers.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
-import { chromium } from 'playwright-core'
 import { fixture } from './fixture.mjs'
 
 const api = '/api/breakdowns'
@@ -145,9 +144,7 @@ test('no speech and unavailable media never become a successful transcript', asy
 
 test('browser: submit, review, mark quotes, export SRT, open topic editor and save only on confirmation', async (t) => {
   const { url, read } = await fixture(t, media, sample)
-  const browser = await chromium.launch({ channel: 'chrome', headless: true })
-  t.after(() => browser.close())
-  const p = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  const p = await chromePage(t, 1280, 800)
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
   p.setDefaultTimeout(6000)

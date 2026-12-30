@@ -1,34 +1,18 @@
-from src.parser_factory import register_parser
 import re
 import json
 import random
-import urllib.parse
 from src.parsers.base_parser import BaseParser
-from configs.general_constants import USER_AGENT_PC, USER_AGENT_M
-from configs.logging_config import get_logger
+from configs.general_constants import USER_AGENT_PC
 
-logger = get_logger(__name__)
 
-@register_parser("AcFun")
 class AcfunParser(BaseParser):
     def __init__(self, real_url):
         super().__init__(real_url)
         self.headers = {
             'User-Agent': random.choice(USER_AGENT_PC),
         }
-        self.video_id = self._extract_video_id()
         self.post_data = self._fetch_post_data()
 
-    def _extract_video_id(self):
-        if not self.real_url:
-            return None
-
-        # PC URL, like: acfun.cn/v/ac43445963
-        match = re.search(r'acfun\.cn/v/(ac\d+)', self.real_url)
-        if match:
-            return match.group(1)
-
-        return None
     def _fetch_post_data(self):
         try:
             resp = self.session.get(self.real_url, headers=self.headers, timeout=10)
@@ -38,11 +22,10 @@ class AcfunParser(BaseParser):
                 if match:
                     json_data = json.loads(match.group(1))
                     return json_data
-        except Exception as e:
-            logger.warning(f"AcFun fetch failed: {e}")
+        except Exception:
+            pass
 
         return {}
-
 
     def get_real_video_url(self):
         try:
@@ -58,9 +41,8 @@ class AcfunParser(BaseParser):
                           # but `url` provides the manifest format which we can return.
                           url = representation[0].get('url')
                           return url
-
-        except Exception as e:
-            logger.warning(f"Failed to extract real video url: {e}")
+        except Exception:
+            pass
 
         return None
 
@@ -69,9 +51,6 @@ class AcfunParser(BaseParser):
 
     def get_cover_photo_url(self):
         return self.post_data.get('coverUrl', None)
-
-    def get_image_list(self):
-        return []
 
     def get_author_info(self):
         try:

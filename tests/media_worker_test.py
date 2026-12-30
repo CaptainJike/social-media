@@ -23,6 +23,48 @@ def flight(asset):
 
 
 class MediaWorkerTest(unittest.TestCase):
+    def test_share_link_rules(self):
+        clean = m.UrlParser.extract_video_address
+        url = "https://haokan.baidu.com/v"
+        self.assertEqual(clean(url + "?word=a+b&vid=2&vid=3&extra=1"), url + "?vid=2&word=a%20b")
+        self.assertEqual(clean("https://music.163.com/#/song?id=7&uid=null"), "https://music.163.com/song?id=7")
+        soul = "https://w13.soulsmile.cn/p#post?postIdEcpt=demo&sign=v"
+        self.assertEqual(clean(soul), soul)
+        self.assertEqual(m.UrlParser.get_video_id(soul), "demo")
+        self.assertEqual(m.UrlParser.get_url("https://v.kuaishou.com/demo/1.23"), "https://v.kuaishou.com/demo/")
+
+    def test_anonymous_feed_and_deadline(self):
+        from src.utils.parser_transport import ParserSession
+
+        feed = {"feedInfo": {"title": "标题", "h264VideoInfo": {"videoUrl": CDN}}}
+        res = Mock(url="https://channels.weixin.qq.com/", headers={}, status_code=200)
+        res.json.return_value = {"data": feed}
+        cls = m.ParserFactory.get_parser_class("视频号")
+        with (
+            patch.dict("os.environ", {"YUANBAO_COOKIE": "demo"}),
+            patch("requests.Session.send", return_value=res) as send,
+            m.attempt_context(m.Attempt(m.time.monotonic() + 10)),
+        ):
+            result = m.fields(cls(res.url + "sph/demo"))
+            self.assertEqual((result["title"], result["video_list"]), ("标题", [CDN]))
+            send.assert_called_once()
+            self.assertNotIn("Cookie", send.call_args.args[0].headers)
+            self.assertEqual(send.call_args.kwargs["proxies"], {})
+            self.assertFalse(ParserSession().trust_env)
+        with m.attempt_context(m.Attempt(0)), self.assertRaises(m.ParseFailure):
+            ParserSession().get(SHARE)
+
+    def test_share_qualities_and_legacy_metadata(self):
+        cls = m.ParserFactory.get_parser_class("好看视频")
+        streams = [{"rank": 1, "url": "low.mp4"}, {"rank": 3, "url": CDN}]
+        for key, payload in [
+            ("jsonData", {"data": {"videoInfo": {"clarityArr": streams}}}),
+            ("__PRELOADED_STATE__", {"curVideoMeta": {"clarityUrl": streams}}),
+        ]:
+            html = "<script>window." + key + " = " + json.dumps(payload) + ";</script>"
+            with patch("requests.Session.get", return_value=Mock(status_code=200, content=html.encode())):
+                self.assertEqual(m.fields(cls("https://haokan.baidu.com/v?vid=7"))["video_url"], CDN)
+
     def test_international_share_and_transient_timeout(self):
         response = flight(
             {

@@ -1,16 +1,11 @@
-from src.parser_factory import register_parser
 import base64
 import json
 import re
 
 from configs.general_constants import USER_AGENT_M
-from configs.logging_config import get_logger
 from src.parsers.base_parser import BaseParser
 
-logger = get_logger(__name__)
 
-
-@register_parser("美拍")
 class MeipaiParser(BaseParser):
     """美拍短视频解析器，通过 H5 页面的 window.PHPDATA 与嵌入式解密算法提取媒体信息。"""
 
@@ -23,10 +18,6 @@ class MeipaiParser(BaseParser):
             "Referer": "https://www.meipai.com/",
         }
         self.media_id = self._extract_media_id()
-        self.title = None
-        self.cover_url = None
-        self.video_url = None
-        self.author = None
         self._parse()
 
     def _extract_media_id(self):
@@ -67,13 +58,11 @@ class MeipaiParser(BaseParser):
             if resp.status_code == 200:
                 return resp.url
             return raw_url
-        except Exception as exc:
-            logger.warning("Failed to decode Meipai video string: %s", exc)
+        except Exception:
             return None
 
     def _parse(self):
         if not self.media_id:
-            logger.warning("Unable to extract Meipai media_id from URL: %s", self.real_url)
             return
 
         target_url = f"http://www.meipai.com/media/{self.media_id}"
@@ -83,7 +72,6 @@ class MeipaiParser(BaseParser):
 
             start_idx = resp.text.find("window.PHPDATA = ")
             if start_idx == -1:
-                logger.warning("window.PHPDATA not found in Meipai page: %s", target_url)
                 return
 
             start_json = start_idx + len("window.PHPDATA = ")
@@ -117,17 +105,8 @@ class MeipaiParser(BaseParser):
 
             encoded_video = media_info.get("video")
             self.video_url = self._decode_video_string(encoded_video)
-        except Exception as exc:
-            logger.warning("Failed to parse Meipai media: %s", exc)
-
-    def get_real_video_url(self):
-        return self.video_url
+        except Exception:
+            pass
 
     def get_title_content(self):
         return self.title or ""
-
-    def get_cover_photo_url(self):
-        return self.cover_url
-
-    def get_author_info(self):
-        return self.author

@@ -1,62 +1,72 @@
-import importlib
-import pkgutil
-import threading
-from typing import Dict, Type
-import src.parsers
-from src.parsers.base_parser import BaseParser
+"""按平台加载单个解析器。平台名来自域名表，导入路径仅来自源码清单。"""
+from functools import cache
+from importlib import import_module
+from pkgutil import iter_modules
+
+from src import parsers
+
+
+BUILTINS = {
+    "AcFun": ("acfun", "AcfunParser"),
+    "哔哩哔哩": ("bilibili", "BilibiliParser"),
+    "星绘AI": ("butterflyai", "ButterflyAIParser"),
+    "得物": ("dewu", "DewuParser"),
+    "海螺AI": ("hailuo", "HailuoParser"),
+    "好看视频": ("haokan", "HaokanParser"),
+    "虎牙": ("huya", "HuyaParser"),
+    "即梦AI": ("jimeng", "JimengParser"),
+    "可灵AI": ("kling", "KlingParser"),
+    "快手": ("kuaishou", "KuaishouParser"),
+    "梨视频": ("lishipin", "LishipinParser"),
+    "网易LOFTER": ("lofter", "LofterParser"),
+    "绿洲": ("lvzhou", "LvzhouParser"),
+    "美拍": ("meipai", "MeipaiParser"),
+    "网易云音乐": ("netease_music", "NeteaseMusicParser"),
+    "配音秀": ("peiyinxiu", "PeiyinxiuParser"),
+    "松果时刻": ("pinecone_moment", "PineconeMomentParser"),
+    "皮皮搞笑": ("pipigaoxiao", "PipigaoxiaoParser"),
+    "皮皮虾": ("pipixia", "PipixiaParser"),
+    "通义千问": ("qianwen", "QianwenParser"),
+    "QQ音乐": ("qqmusic", "QQMusicParser"),
+    "汽水音乐": ("qsmusic", "QSMusicParser"),
+    "全民K歌": ("quanminkge", "QuanminkgeParser"),
+    "夸克AI": ("quark_ai", "QuarkAIParser"),
+    "Soul": ("soul", "SoulParser"),
+    "视频号": ("wechat_channels", "WeChatChannelsParser"),
+    "微信公众号": ("wechat_mp", "WechatMpParser"),
+    "微博": ("weibo", "WeiboParser"),
+    "微视": ("weishi", "WeishiParser"),
+    "小红书": ("xiaohongshu", "XiaohongshuParser"),
+    "小云雀AI": ("xiaoyunque", "XiaoyunqueParser"),
+    "腾讯元宝": ("yuanbao", "YuanbaoParser"),
+    "知乎": ("zhihu", "ZhihuParser"),
+    "最右": ("zuiyou", "ZuiyouParser"),
+}
+_extensions = {}
+
+
+def register_parser(*names):
+    """兼容另行安装的本地解析器。"""
+    def register(cls):
+        for name in names:
+            _extensions[name] = cls
+        return cls
+    return register
+
+
+@cache
+def _load_extensions():
+    builtins = {name + "_parser" for name, _ in BUILTINS.values()}
+    for _, module, _ in iter_modules(parsers.__path__):
+        if module not in builtins and module != "base_parser" and not module.startswith("_"):
+            import_module(f"src.parsers.{module}")
 
 
 class ParserFactory:
-    platform_to_parser: Dict[str, Type[BaseParser]] = {}
-    _discovered = False
-    _lock = threading.Lock()
-
-    @classmethod
-    def register(cls, platform: str, parser_class: Type[BaseParser]):
-        """显式注册一个 Parser 类。"""
-        cls.platform_to_parser[platform] = parser_class
-
-    @classmethod
-    def _discover(cls):
-        """自动扫描并载入 src.parsers 下的所有解析器模块（线程安全）。"""
-        if cls._discovered:
-            return
-        with cls._lock:
-            if cls._discovered:
-                return
-            package = src.parsers
-            for _, module_name, _ in pkgutil.iter_modules(package.__path__):
-                if module_name != "base_parser" and not module_name.startswith("_"):
-                    importlib.import_module(f"src.parsers.{module_name}")
-            cls._discovered = True
-
-    @classmethod
-    def get_parser_class(cls, platform: str):
-        cls._discover()
-        return cls.platform_to_parser.get(platform)
-
-    @classmethod
-    def create_parser(cls, platform: str, real_url: str):
-        cls._discover()
-        parser_class = cls.platform_to_parser.get(platform)
-        if parser_class is None:
-            raise ValueError(f"不支持的平台：{platform}")
-        return parser_class(real_url)
-
-
-def register_parser(*platform_names: str):
-    """用于装饰器注册 Parser 的方法。
-
-    示例:
-        @register_parser("抖音")
-        class DouyinParser(BaseParser):
-            ...
-    """
-    def decorator(cls):
-        for name in platform_names:
-            ParserFactory.register(name, cls)
-        return cls
-    return decorator
-
-
-# 确保在需要时通过 get_parser_class/create_parser 懒加载发现解析器
+    @staticmethod
+    def get_parser_class(platform):
+        if platform in BUILTINS:
+            module, name = BUILTINS[platform]
+            return getattr(import_module(f"src.parsers.{module}_parser"), name)
+        _load_extensions()
+        return _extensions.get(platform)

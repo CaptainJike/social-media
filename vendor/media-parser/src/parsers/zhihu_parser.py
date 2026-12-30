@@ -1,22 +1,16 @@
-from src.parser_factory import register_parser
 """知乎问答、文章、视频与 Pin 解析器。"""
 
 import json
+from functools import cached_property
 import re
 from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
 from configs.general_constants import USER_AGENT_M
-from configs.logging_config import get_logger
 from src.parsers.base_parser import BaseParser
-from src.utils.cookie_manager import get_platform_cookie
 
 
-logger = get_logger(__name__)
-
-
-@register_parser("知乎")
 class ZhihuParser(BaseParser):
     """通过知乎公开 API 解析问答、文章、zvideo 与 Pin 内容。"""
 
@@ -25,9 +19,6 @@ class ZhihuParser(BaseParser):
     def __init__(self, real_url):
         super().__init__(real_url)
         self.headers = {"User-Agent": USER_AGENT_M[0], "Referer": "https://www.zhihu.com/"}
-        cookie = get_platform_cookie("zhihu")
-        if cookie:
-            self.headers["Cookie"] = cookie
         self.content_type, self.content_id = self._extract_content_id()
         self.data = self._fetch_data()
 
@@ -48,7 +39,6 @@ class ZhihuParser(BaseParser):
 
     def _fetch_data(self):
         if not self.content_id:
-            logger.warning("Unable to extract Zhihu content ID: %s", self.real_url)
             return {}
         api_path = {
             "answer": "answers",
@@ -68,9 +58,8 @@ class ZhihuParser(BaseParser):
             data = response.json()
             if isinstance(data, dict) and not data.get("error"):
                 return data
-            logger.warning("Zhihu API returned error: %s", data)
-        except Exception as exc:
-            logger.warning("Zhihu API fetch failed: %s", exc)
+        except Exception:
+            pass
 
         return self._fetch_from_html()
 
@@ -93,8 +82,8 @@ class ZhihuParser(BaseParser):
                     target_key = mapping.get(self.content_type)
                     if target_key and self.content_id in entities.get(target_key, {}):
                         return entities[target_key][self.content_id]
-                except Exception as e:
-                    logger.debug("Failed to parse Zhihu SSR state: %s", e)
+                except Exception:
+                    pass
 
             soup = BeautifulSoup(html, "html.parser")
             data = {}
@@ -111,8 +100,7 @@ class ZhihuParser(BaseParser):
             if content_div:
                 data["content"] = str(content_div)
             return data
-        except Exception as exc:
-            logger.debug("Zhihu HTML fallback failed: %s", exc)
+        except Exception:
             return {}
 
     @staticmethod
@@ -122,7 +110,9 @@ class ZhihuParser(BaseParser):
         if isinstance(value, dict):
             return next((value.get(key) for key in ("url", "play_url") if value.get(key)), None)
         if isinstance(value, list):
-            return next((ZhihuParser._first_url(item) for item in value if ZhihuParser._first_url(item)), None)
+            for item in value:
+                if url := ZhihuParser._first_url(item):
+                    return url
         return None
 
     @staticmethod
@@ -164,8 +154,8 @@ class ZhihuParser(BaseParser):
                 )
                 response.raise_for_status()
                 return self._playlist_url(response.json().get("playlist"))
-            except Exception as exc:
-                logger.warning("Zhihu Lens video fetch failed: %s", exc)
+            except Exception:
+                pass
         return None
 
     def get_title_content(self):
@@ -188,31 +178,19 @@ class ZhihuParser(BaseParser):
         return (
             self._first_url(pin_video.get("thumbnail"))
             or self._first_url(pin_video.get("cover_url"))
-            or self._first_url(self.data.get("title_image"))
-            or self._first_url(self.data.get("title_img"))
-            or self._first_url(self.data.get("titleImage"))
-            or self._first_url(self.data.get("cover_url"))
-            or self._first_url(self.data.get("cover"))
-            or self._first_url(self.data.get("thumbnail"))
-            or self._first_url(self.data.get("image_url"))
-            or self._first_url(self.data.get("imageUrl"))
             or self._first_url(self.get_image_list())
         )
 
     def get_image_list(self):
+        return self._images
+
+    @cached_property
+    def _images(self):
         images = []
-        cover = (
-            self._first_url(self.data.get("title_image"))
-            or self._first_url(self.data.get("title_img"))
-            or self._first_url(self.data.get("titleImage"))
-            or self._first_url(self.data.get("cover_url"))
-            or self._first_url(self.data.get("cover"))
-            or self._first_url(self.data.get("thumbnail"))
-            or self._first_url(self.data.get("image_url"))
-            or self._first_url(self.data.get("imageUrl"))
-        )
-        if cover:
-            images.append(cover)
+        for key in ("title_image", "title_img", "titleImage", "cover_url", "cover", "thumbnail", "image_url", "imageUrl"):
+            if cover := self._first_url(self.data.get(key)):
+                images.append(cover)
+                break
 
         for item in self.data.get("content") or []:
             if isinstance(item, dict) and item.get("type") == "image":

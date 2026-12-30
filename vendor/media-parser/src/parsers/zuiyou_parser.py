@@ -1,5 +1,3 @@
-from src.parser_factory import register_parser
-
 import random
 from urllib.parse import parse_qs, urlparse
 
@@ -9,7 +7,6 @@ from configs.general_constants import USER_AGENT_PC
 # 最右实况图（动态照片）的动态片段实测 1-3 秒，帖子主视频实测 15 秒以上，用时长区分两者
 LIVE_PHOTO_MAX_DURATION = 5
 
-@register_parser("最右")
 class ZuiyouParser(BaseParser):
     def __init__(self, real_url):
         super().__init__(real_url)
@@ -121,9 +118,6 @@ class ZuiyouParser(BaseParser):
             return ""
         except Exception:
             return ""
-
-    def get_title_content(self):
-        return None
 
     def get_description(self):
         try:

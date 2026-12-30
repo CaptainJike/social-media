@@ -1,16 +1,15 @@
+import { tempDir } from './helpers.mjs'
 import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
-import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { statSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { server } from '../server/main.mjs'
 import { backup, restore } from '../tools/backup.mjs'
 
 test('B0 isolated edition: same-name scopes, metadata baseline and disaster clone', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'p0-bench-'))
+  const dir = tempDir(t, 'p0-bench-')
   const root = join(dir, 'primary')
   const app = server(root)
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
   await new Promise((ok, fail) => app.once('error', fail).listen(0, '127.0.0.1', ok))
   const origin = 'http://127.0.0.1:' + app.address().port
   const query = async (path, body) => {

@@ -1,5 +1,3 @@
-from src.parser_factory import register_parser
-
 import json
 import random
 import re
@@ -7,12 +5,8 @@ from urllib.parse import unquote, urljoin
 
 from src.parsers.base_parser import BaseParser
 from configs.general_constants import USER_AGENT_PC
-from configs.logging_config import get_logger
-
-logger = get_logger(__name__)
 
 
-@register_parser("皮皮虾")
 class PipixiaParser(BaseParser):
     def __init__(self, real_url):
         super().__init__(real_url)
@@ -30,30 +24,20 @@ class PipixiaParser(BaseParser):
             return None
         for s in re.findall(r'<script[^>]*>(.*?)</script>', html_text, re.DOTALL):
             st = s.strip()
-            if '%22ppxItemDetail%22' in st or '%22itemId%22' in st or '%7B%22' in st:
-                try:
-                    payload = json.loads(unquote(st))
-                    item = payload.get('ppxItemDetail', {}).get('item')
-                    if item:
-                        if not self.page_title:
-                            self.page_title = payload.get('seoTDK', {}).get('title', '')
-                            if self.page_title:
-                                self.page_title = re.sub(r"\s*-\s*皮皮虾\s*$", "", self.page_title).strip()
-                        return item
-                except Exception:
-                    pass
-            elif 'ppxItemDetail' in st:
-                try:
-                    payload = json.loads(st)
-                    item = payload.get('ppxItemDetail', {}).get('item')
-                    if item:
-                        if not self.page_title:
-                            self.page_title = payload.get('seoTDK', {}).get('title', '')
-                            if self.page_title:
-                                self.page_title = re.sub(r"\s*-\s*皮皮虾\s*$", "", self.page_title).strip()
-                        return item
-                except Exception:
-                    pass
+            if any(token in st for token in ('%22ppxItemDetail%22', '%22itemId%22', '%7B%22')):
+                st = unquote(st)
+            elif 'ppxItemDetail' not in st:
+                continue
+            try:
+                payload = json.loads(st)
+                item = payload.get('ppxItemDetail', {}).get('item')
+                if item:
+                    if not self.page_title:
+                        title = payload.get('seoTDK', {}).get('title', '')
+                        self.page_title = re.sub(r"\s*-\s*皮皮虾\s*$", "", title).strip() if title else title
+                    return item
+            except (ValueError, TypeError, AttributeError):
+                continue
         return None
 
     def fetch_html_data(self):
@@ -64,8 +48,7 @@ class PipixiaParser(BaseParser):
             )
             raw_text = getattr(resp, "text", None)
             self.html_content = raw_text if isinstance(raw_text, str) else ""
-        except Exception as e:
-            logger.warning(f"Failed to fetch HTML content for Pipixia: {e}")
+        except Exception:
             self.html_content = ""
 
         if self.html_content:

@@ -105,6 +105,7 @@ tests/douyin_fixture.py
 tests/ego-check.test.mjs
 tests/fixture.mjs
 tests/hailuo.test.mjs
+tests/helpers.mjs
 tests/independent.test.mjs
 tests/intake.test.mjs
 tests/intake_fixture.py
@@ -185,7 +186,6 @@ vendor/media-parser/src/parsers/xiaoyunque_parser.py
 vendor/media-parser/src/parsers/yuanbao_parser.py
 vendor/media-parser/src/parsers/zhihu_parser.py
 vendor/media-parser/src/parsers/zuiyou_parser.py
-vendor/media-parser/src/utils/cookie_manager.py
 vendor/media-parser/src/utils/parser_transport.py
 vendor/media-parser/utils/__init__.py
 vendor/media-parser/utils/html_video_extractor.py

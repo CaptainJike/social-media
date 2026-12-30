@@ -1,14 +1,13 @@
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { tempDir, listen, postJson } from './helpers.mjs'
+import { writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { server } from '../server/workspace.mjs'
 import { pilot, seed } from './seed.mjs'
 import { loadLibrary } from '../server/library.mjs'
 import { openDatabase, transaction, persistState } from '../storage/database.mjs'
 export async function fixture(t, mediaWorker, recognize) {
-  const root = mkdtempSync(join(tmpdir(), 'social-media-test-'))
-  t.after(() => rmSync(root, { force: true, recursive: true }))
+  const root = tempDir(t, 'social-media-test-')
   const dir = join(root, 'data')
   const home = join(root, 'OpenTV', '试镜测试')
   mkdirSync(join(home, '导出'), { recursive: true })
@@ -48,15 +47,9 @@ export async function fixture(t, mediaWorker, recognize) {
     name: '测试空间',
     preset: 'molicat',
   })
-  await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve))
-  t.after(() => app.close())
-  const url = 'http://127.0.0.1:' + app.address().port
+  const { origin: url } = await listen(t, app)
   const read = async (path = '/api/state') => (await fetch(url + path)).json()
   const post = (body, path = '/api/action') =>
-    fetch(url + path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
+    postJson(url + path, body)
   return { url, read, post, root, dir, prefix }
 }

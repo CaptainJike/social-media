@@ -1,27 +1,15 @@
+import { tempDir } from './helpers.mjs'
 import { loadLibrary } from '../server/library.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  existsSync,
-  linkSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs'
+import { existsSync, linkSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { registry } from '../storage/accounts.mjs'
 import { openDatabase } from '../storage/database.mjs'
 import { backup } from '../tools/backup.mjs'
 
-function temp(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'solo-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  return dir
-}
+const temp = (t) => tempDir(t, 'solo-')
 
 test('new installations only need an account index and existing local metadata stays untouched', (t) => {
   const dir = temp(t)

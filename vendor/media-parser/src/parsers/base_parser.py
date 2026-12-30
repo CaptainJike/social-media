@@ -1,8 +1,5 @@
-import requests
 from src.utils.parser_transport import ParserSession
 from bs4 import BeautifulSoup
-from configs.logging_config import get_logger
-logger = get_logger(__name__)
 
 
 class BaseParser:
@@ -12,40 +9,48 @@ class BaseParser:
         self.html_content = None
         self.session = ParserSession()
         self.terminal_error = None
-        self.no_media_in_content = False
+        self.title = self.author = self.description = None
+        self.cover_url = self.audio_url = self.video_url = self.subtitles = None
+        self.video_list = []
+        self.image_list = []
+
+    def set_media(self, media):
+        """将已按工作台格式整理的字段转为标准属性，忽略站点的其他字段。"""
+        self.title = media.get("title") or None
+        self.description = media.get("desc") or None
+        self.author = media.get("author")
+        self.cover_url = media.get("cover_url")
+        self.audio_url = media.get("audio_url")
+        self.video_url = media.get("video_url")
+        self.video_list = media.get("video_list") or []
+        self.image_list = media.get("image_list") or []
 
     def get_real_video_url(self):
-        raise NotImplementedError
+        return self.video_url
 
     def get_title_content(self):
-        raise NotImplementedError
+        return self.title
 
     def get_description(self):
-        """获取作品文案或描述；平台没有独立描述时返回 None。"""
-        return None
+        return self.description
 
     def get_cover_photo_url(self):
-        raise NotImplementedError
+        return self.cover_url
 
     def get_author_info(self):
-        """获取作者信息 (昵称、头像、ID等)"""
-        raise NotImplementedError
+        return self.author
 
     def get_audio_url(self):
-        """获取音频解析链接"""
-        return None
+        return self.audio_url
 
     def get_subtitles(self):
-        """获取平台原生字幕或歌词；不支持时返回 None。"""
-        return None
+        return self.subtitles
 
     def get_image_list(self):
-        """获取图文列表"""
-        return []
+        return self.image_list
 
     def get_video_list(self):
-        """获取同一分享内容中的多个视频。"""
-        return []
+        return self.video_list
 
     def fetch_html_content(self):
         try:
@@ -53,11 +58,7 @@ class BaseParser:
             resp.raise_for_status()
             self.html_content = resp.text
             return self.html_content
-        except requests.RequestException as e:
-            logger.error(f"Failed to get the page: {self.real_url}, Error: {e}")
-            return None
-        except Exception as e:
-            logger.error(f"An unexpected error occurred while fetching {self.real_url}: {e}")
+        except Exception:
             return None
 
     @staticmethod
@@ -72,4 +73,3 @@ class BaseParser:
                     json_data = json_data.rstrip(';')  # 部分需要去除分号
                     json_data = json_data.replace('undefined', 'null')  # 小红书需要这步骤
                     return json_data
-        logger.error("Video object not found")

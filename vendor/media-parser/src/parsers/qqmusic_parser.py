@@ -5,15 +5,9 @@ import json
 import re
 from urllib.parse import parse_qs, urlparse
 
-from configs.logging_config import get_logger
-from src.parser_factory import register_parser
 from src.parsers.base_parser import BaseParser
 
 
-logger = get_logger(__name__)
-
-
-@register_parser("QQ音乐")
 class QQMusicParser(BaseParser):
     """解析 QQ 音乐公开歌曲与 MV 页面，返回音频流、歌词或多清晰度视频。"""
 
@@ -35,11 +29,7 @@ class QQMusicParser(BaseParser):
             "Referer": "https://y.qq.com/",
         }
         self.title = ""
-        self.cover_url = None
         self.author = {"nickname": "", "author_id": "", "avatar": ""}
-        self.video_list = []
-        self.audio_url = None
-        self.subtitles = None
 
         self.media_type, self.vid, self.songmid, self.songid = self._detect_media(real_url)
         self._parse_page()
@@ -86,8 +76,7 @@ class QQMusicParser(BaseParser):
             response.raise_for_status()
             self.html_content = response.text
             final_url = response.url or self.real_url
-        except Exception as exc:
-            logger.warning("Failed to fetch QQMusic page: %s", exc)
+        except Exception:
             return
 
         # 如果初始未检测到媒体类型，从重定向后的 URL 再次检测
@@ -128,8 +117,8 @@ class QQMusicParser(BaseParser):
                 self.songmid = self.songmid or song.get("mid")
                 self.songid = self.songid or (str(song.get("id")) if song.get("id") else None)
                 self._apply_song_metadata(song)
-        except (json.JSONDecodeError, TypeError) as exc:
-            logger.warning("Failed to parse QQMusic SSR payload: %s", exc)
+        except (json.JSONDecodeError, TypeError):
+            pass
 
     def _fetch_song_data(self):
         """调用 QQ 音乐 PC Web 协议接口获取歌曲信息、音频播放地址及歌词。"""
@@ -195,8 +184,7 @@ class QQMusicParser(BaseParser):
             )
             response.raise_for_status()
             result = response.json()
-        except Exception as exc:
-            logger.warning("Failed to fetch QQMusic song data: %s", exc)
+        except Exception:
             return
 
         # 1. 歌曲元数据
@@ -220,8 +208,8 @@ class QQMusicParser(BaseParser):
             try:
                 decoded = base64.b64decode(lyric_b64).decode("utf-8", errors="ignore")
                 self.subtitles = self._parse_lrc(decoded)
-            except Exception as exc:
-                logger.debug("Failed to decode QQMusic lyrics: %s", exc)
+            except Exception:
+                pass
 
     def _apply_song_metadata(self, track):
         if not isinstance(track, dict):
@@ -298,8 +286,7 @@ class QQMusicParser(BaseParser):
             )
             response.raise_for_status()
             result = response.json()
-        except Exception as exc:
-            logger.warning("Failed to fetch QQMusic MV data: %s", exc)
+        except Exception:
             return
 
         metadata = (((result.get("mvInfo") or {}).get("data") or {}).get(self.vid) or {})
@@ -351,24 +338,3 @@ class QQMusicParser(BaseParser):
 
         streams.sort(key=lambda value: value[0], reverse=True)
         return list(dict.fromkeys(url for _, url in streams))
-
-    def get_real_video_url(self):
-        return None
-
-    def get_video_list(self):
-        return self.video_list
-
-    def get_audio_url(self):
-        return self.audio_url
-
-    def get_subtitles(self):
-        return self.subtitles
-
-    def get_title_content(self):
-        return self.title
-
-    def get_cover_photo_url(self):
-        return self.cover_url
-
-    def get_author_info(self):
-        return self.author

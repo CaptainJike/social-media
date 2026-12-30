@@ -1,27 +1,18 @@
+import { tempDir, listen, postJson } from './helpers.mjs'
 import { python } from '../tools/runtime.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import {
-  mkdtempSync,
-  mkdirSync,
-  writeFileSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-} from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { registry } from '../storage/accounts.mjs'
 import { server } from '../server/main.mjs'
 import { openDatabase } from '../storage/database.mjs'
 import { backup, restore } from '../tools/backup.mjs'
 
 test('catalog: isolated preview, rollback, deduplication, typed data, reimport, restore and video reuse', async (t) => {
-  const temp = realpathSync(mkdtempSync(join(tmpdir(), 'studio-intake-')))
-  t.after(() => rmSync(temp, { recursive: true, force: true }))
+  const temp = tempDir(t, 'studio-intake-')
   const source = join(temp, '原工作区'),
     data = join(temp, 'data')
   const py = (args) =>
@@ -129,9 +120,8 @@ test('catalog: isolated preview, rollback, deduplication, typed data, reimport, 
   assert.match(readFileSync(join(destination, '创作稿/工程/参考.py'), 'utf8'), /never run/)
   assert.throws(() => py(checkout), /不存在的目录/)
   const app = server(data, { online: async () => false })
-  await new Promise((ok) => app.listen(0, '127.0.0.1', ok))
-  t.after(() => new Promise((ok) => app.close(ok)))
-  const base = 'http://127.0.0.1:' + app.address().port + '/w/'
+  const { origin } = await listen(t, app)
+  const base = origin + '/w/'
   const url = base + id + '/api/',
     blank = base + other + '/api/'
   const state = await fetch(url + 'state').then((r) => r.json())
@@ -162,11 +152,7 @@ test('catalog: isolated preview, rollback, deduplication, typed data, reimport, 
   assert.equal(state.assets.find((x) => x.aliases.includes('02-logo/copy.png')).parts.length, 2)
   assert.deepEqual((await fetch(blank + 'state').then((r) => r.json())).generationRuns, [])
   const send = (to, body) =>
-    fetch(to, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
+    postJson(to, body)
   const asset = state.assets.find((x) => x.usage === 'overlay').id
   const target = state.assets.find((x) => x.usage === 'portrait').id
   const topic = { type: 'topic', title: '测试', asset, kind: '经验分享', revision: 0, budget: 0 }

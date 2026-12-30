@@ -1,12 +1,12 @@
+import { chromePage } from './helpers.mjs'
 import { openDatabase, transaction } from '../storage/database.mjs'
 import { importDraft } from '../storage/import-draft.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chromium } from 'playwright-core'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, readFileSync, existsSync } from 'node:fs'
 import { fixture } from './fixture.mjs'
 
 test('workbench owns upload, editing, export, review and draft reuse', async (t) => {
@@ -62,9 +62,7 @@ test('workbench owns upload, editing, export, review and draft reuse', async (t)
       .status,
     403,
   )
-  const browser = await chromium.launch({ channel: 'chrome', headless: true })
-  t.after(() => browser.close())
-  const p = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  const p = await chromePage(t, 1280, 800)
   p.setDefaultTimeout(10000)
   const errors = []
   p.on('request', (request) => {

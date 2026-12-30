@@ -1,32 +1,18 @@
+import { tempDir, listen, chromePage, postJson } from './helpers.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chromium } from 'playwright-core'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { setTimeout as wait } from 'node:timers/promises'
 import { server } from '../server/main.mjs'
 import { backup, restore } from '../tools/backup.mjs'
 
-function temp(t) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'studio smoke-')))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  return dir
-}
+const temp = (t) => tempDir(t, 'studio smoke-')
 async function start(t, dir) {
   const app = server(dir, { online: async () => false })
-  await new Promise((ok) => app.listen(0, '127.0.0.1', ok))
-  async function stop() {
-    if (!app.listening) return
-    await new Promise((ok) => {
-      app.close(ok)
-      // Chrome can keep a speculative socket open until the browser teardown hook.
-      app.closeAllConnections()
-    })
-  }
-  t.after(stop)
-  const url = 'http://127.0.0.1:' + app.address().port + '/'
+  const { origin, stop } = await listen(t, app)
+  const url = origin + '/'
   const base = (await fetch(url)).url
   const read = () => get(base + 'api/state')
   return { url, base, read, stop }
@@ -57,16 +43,8 @@ async function get(url) {
   assert.equal(r.status, 200)
   return r.json()
 }
-const post = (url, body) =>
-  fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
 async function pageFor(t, base) {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true })
-  t.after(() => browser.close())
-  const page = await browser.newPage({ viewport: { width: 1340, height: 900 } })
+  const page = await chromePage(t, 1340, 900)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(20000)
@@ -231,7 +209,7 @@ test('browser: independent library MP4 to caption draft, assign without copying,
     Buffer.from(await (await fetch(new URL(s.assets[0].url, url))).arrayBuffer()),
     readFileSync(video),
   )
-  const b = await (await post(url + 'api/accounts', { name: '另一个账号' })).json()
+  const b = await (await postJson(url + 'api/accounts', { name: '另一个账号' })).json()
   const other = url + 'w/' + b.id + '/api/'
   assert.equal(
     (
@@ -244,7 +222,7 @@ test('browser: independent library MP4 to caption draft, assign without copying,
   )
   assert.equal(
     (
-      await post(other + 'action', {
+      await postJson(other + 'action', {
         type: 'attach',
         episode: episodes[0].id,
         version: original.key,
@@ -254,13 +232,13 @@ test('browser: independent library MP4 to caption draft, assign without copying,
     400,
   )
   assert.equal(
-    (await post(other + 'render', { episode: episodes[0].id, source: original.key, cards: [] }))
+    (await postJson(other + 'render', { episode: episodes[0].id, source: original.key, cards: [] }))
       .status,
     400,
   )
   assert.equal(
     (
-      await post(base + 'api/action', {
+      await postJson(base + 'api/action', {
         type: 'attach',
         episode: episodes[0].id,
         version: original.key,
@@ -398,7 +376,7 @@ test('home resumes the running project only for its own account and follows save
   await click('开始计时')
   await shown('结束计时')
   const id = (await read()).episodes[0].id
-  const other = await (await post(url + 'api/accounts', { name: '另一频道' })).json()
+  const other = await (await postJson(url + 'api/accounts', { name: '另一频道' })).json()
   await page.goto(url + 'w/' + other.id + '/')
   await shown('制作第一条视频')
   assert.equal(await action.count(), 0)
@@ -595,7 +573,7 @@ test('render profiles separate draft caches and preserve duration, audio, cues a
         body: JSON.stringify(d),
       })
     ).json()
-    const result = await (await post(path + '/export', { rev: save.rev })).json()
+    const result = await (await postJson(path + '/export', { rev: save.rev })).json()
     const { version } = await complete(api + 'drafts/export/' + result.token)
     const row = (await read()).captionVersions.find((v) => v.key === version)
     assert.deepEqual(

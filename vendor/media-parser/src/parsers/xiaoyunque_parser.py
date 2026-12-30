@@ -1,15 +1,10 @@
-from src.parser_factory import register_parser
 """小云雀AI (xiaoyunque.jianying.com) 分享解析器。"""
 
 from urllib.parse import parse_qs, urlparse
 
-from configs.logging_config import get_logger
 from src.parsers.base_parser import BaseParser
 
-logger = get_logger(__name__)
 
-
-@register_parser("小云雀AI")
 class XiaoyunqueParser(BaseParser):
     """通过小云雀官方接口解析 xiaoyunque.jianying.com 分享链接。"""
 
@@ -26,15 +21,6 @@ class XiaoyunqueParser(BaseParser):
             "Accept": "application/json, text/plain, */*",
             "Content-Type": "application/json",
             "User-Agent": self.USER_AGENT,
-        }
-        self.data = {
-            "title": "",
-            "desc": None,
-            "video_url": None,
-            "video_list": [],
-            "cover_url": None,
-            "author": None,
-            "image_list": [],
         }
         self._parse_once()
 
@@ -57,7 +43,6 @@ class XiaoyunqueParser(BaseParser):
                 qdict = {k: v[0] for k, v in parse_qs(parsed.query).items()}
 
             if not qdict:
-                logger.warning(f"Unable to extract Xiaoyunque query parameters from URL: {self.real_url}")
                 return
 
             # 公开免登录 H5 landing_page 接口
@@ -72,9 +57,9 @@ class XiaoyunqueParser(BaseParser):
             if payload.get("err_no") != 0:
                 raise ValueError(payload.get("err_tips") or "小云雀接口返回解析失败")
 
-            self.data.update(self._format_data(payload.get("data") or {}))
-        except Exception as exc:
-            logger.exception(f"Failed to parse Xiaoyunque share: {exc}")
+            self.set_media(self._format_data(payload.get("data") or {}))
+        except Exception:
+            pass
 
     @classmethod
     def _format_data(cls, data):
@@ -168,24 +153,3 @@ class XiaoyunqueParser(BaseParser):
             "author": author,
             "image_list": image_list,
         }
-
-    def get_real_video_url(self):
-        return self.data.get("video_url")
-
-    def get_video_list(self):
-        return self.data.get("video_list") or []
-
-    def get_title_content(self):
-        return self.data.get("title") or None
-
-    def get_description(self):
-        return self.data.get("desc") or None
-
-    def get_cover_photo_url(self):
-        return self.data.get("cover_url")
-
-    def get_author_info(self):
-        return self.data.get("author")
-
-    def get_image_list(self):
-        return self.data.get("image_list") or []

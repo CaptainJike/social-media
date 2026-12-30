@@ -1,14 +1,10 @@
-from src.parser_factory import register_parser
 import re
 import json
 import random
 from urllib.parse import parse_qs, urlparse
 from src.parsers.base_parser import BaseParser
 from configs.general_constants import USER_AGENT_PC, USER_AGENT_M
-from configs.logging_config import get_logger
-from src.utils.cookie_manager import get_platform_cookie
 
-logger = get_logger(__name__)
 
 ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
@@ -31,7 +27,6 @@ def mid_to_id(mid):
     res.reverse()
     return str(int(''.join(res)))
 
-@register_parser("微博")
 class WeiboParser(BaseParser):
     def __init__(self, real_url):
         super().__init__(real_url)
@@ -39,9 +34,6 @@ class WeiboParser(BaseParser):
             'User-Agent': random.choice(USER_AGENT_PC),
             'referer': 'https://weibo.com/'
         }
-        cookie = get_platform_cookie("weibo")
-        if cookie:
-            self.headers['Cookie'] = cookie
         self.video_oid = self._extract_video_oid()
         self.numeric_id = self._extract_id()
         self.post_data = self._fetch_post_data()
@@ -114,7 +106,6 @@ class WeiboParser(BaseParser):
             return {}
 
         if not self.numeric_id:
-            logger.error("WeiboParser: Could not extract numeric ID.")
             return {}
 
         url = f"https://m.weibo.cn/statuses/show?id={self.numeric_id}"
@@ -131,8 +122,8 @@ class WeiboParser(BaseParser):
                 data = resp.json()
                 if data.get('ok') == 1:
                     return data.get('data', {})
-        except Exception as e:
-            logger.warning(f"Weibo API fetch failed: {e}")
+        except Exception:
+            pass
 
         return self._fallback_fetch_ajax()
 
@@ -178,8 +169,7 @@ class WeiboParser(BaseParser):
                 timeout=10,
             )
             return self._parse_jsonp(response.text).get("retcode") == 20000000
-        except Exception as exc:
-            logger.warning(f"Weibo visitor initialization failed: {exc}")
+        except Exception:
             return False
 
     def _fetch_video_page_data(self):
@@ -206,8 +196,8 @@ class WeiboParser(BaseParser):
                 play_info = data.get("data", {}).get("Component_Play_Playinfo")
                 if play_info:
                     return play_info
-        except Exception as exc:
-            logger.warning(f"Weibo video component fetch failed: {exc}")
+        except Exception:
+            pass
 
         if self.video_oid and self.video_oid.startswith("1022:"):
             try:
@@ -220,8 +210,8 @@ class WeiboParser(BaseParser):
                 data = response.json()
                 if data.get("code") == 100000 and data.get("data"):
                     return data.get("data")
-            except Exception as exc:
-                logger.warning(f"Weibo live room fetch failed: {exc}")
+            except Exception:
+                pass
 
         return {}
 
@@ -238,8 +228,8 @@ class WeiboParser(BaseParser):
                 data = match.group(1)
                 j = json.loads(data)
                 return j.get('status', {})
-        except Exception as e:
-            logger.warning(f"Weibo chunk fallback fetch failed: {e}")
+        except Exception:
+            pass
 
         # Fallback to PC Ajax API
         url_pc = f"https://weibo.com/ajax/statuses/show?id={self.numeric_id}"
@@ -251,8 +241,8 @@ class WeiboParser(BaseParser):
             resp = self.session.get(url_pc, headers=headers_pc, timeout=10)
             if resp.status_code == 200:
                 return resp.json()
-        except Exception as e:
-            logger.error(f"Weibo PC Ajax fetch failed: {e}")
+        except Exception:
+            pass
 
         return {}
 
@@ -284,7 +274,6 @@ class WeiboParser(BaseParser):
             for pb in playback_list:
                 if 'play_info' in pb and pb['play_info'].get('url'):
                     return pb['play_info']['url']
-
         except Exception:
             pass
 

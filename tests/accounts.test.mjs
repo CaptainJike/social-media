@@ -1,11 +1,10 @@
+import { tempDir, listen, chromePage, postJson as send } from './helpers.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, rm, readFile, stat } from 'node:fs/promises'
+import { stat } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
-import { chromium } from 'playwright-core'
 import { server } from '../server/main.mjs'
 
 const read = async (url) => {
@@ -13,24 +12,11 @@ const read = async (url) => {
   assert.equal(r.status, 200, url + ' ' + r.status)
   return r.json()
 }
-const send = (url, body) =>
-  fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
 async function start(t, dir, options = {}) {
   const app = server(dir, { online: async () => false, ...options })
-  await new Promise((done) => app.listen(0, '127.0.0.1', done))
-  const stop = () => (app.listening ? new Promise((done) => app.close(done)) : undefined)
-  t.after(stop)
-  return { origin: 'http://127.0.0.1:' + app.address().port, stop }
+  return listen(t, app)
 }
-async function temp(t) {
-  const dir = await mkdtemp(join(tmpdir(), '账号 空间-'))
-  t.after(() => rm(dir, { recursive: true, force: true }))
-  return dir
-}
+const temp = (t) => tempDir(t, '账号 空间-')
 async function complete(fn) {
   for (let i = 0; i < 120; i++) {
     const job = await fn()
@@ -43,7 +29,7 @@ async function complete(fn) {
   throw Error('测试任务未完成')
 }
 test('two accounts isolate same filename, same content ID, concurrent work, revisions and restart', async (t) => {
-  const dir = await temp(t)
+  const dir = temp(t)
   const gate = Promise.withResolvers()
   let calls = 0
   const { origin, stop } = await start(t, dir, {
@@ -134,11 +120,9 @@ test('two accounts isolate same filename, same content ID, concurrent work, revi
 })
 
 test('browser: empty install, create, switch, account-specific profile, edit and export without a brand or ASR model', async (t) => {
-  const dir = await temp(t)
+  const dir = temp(t)
   const { origin } = await start(t, dir)
-  const browser = await chromium.launch({ channel: 'chrome', headless: true })
-  t.after(() => browser.close())
-  const p = await browser.newPage({ viewport: { width: 1320, height: 920 } })
+  const p = await chromePage(t, 1320, 920)
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
   p.setDefaultTimeout(11000)

@@ -1,15 +1,9 @@
-import json
 import re
 from urllib.parse import parse_qs, urlparse
 from configs.general_constants import USER_AGENT_M
-from configs.logging_config import get_logger
-from src.parser_factory import register_parser
 from src.parsers.base_parser import BaseParser
 
-logger = get_logger(__name__)
 
-
-@register_parser("星绘AI")
 class ButterflyAIParser(BaseParser):
     """星绘 AI (ButterflyAI / 字节跳动豆包家族) 解析器，支持无水印原画图集与视频生成作品提取。"""
 
@@ -21,11 +15,6 @@ class ButterflyAIParser(BaseParser):
             "Accept": "application/json, text/plain, */*",
         }
         self.title = ""
-        self.description = None
-        self.cover_url = None
-        self.video_url = None
-        self.image_list = []
-        self.author = None
         self._parse()
 
     def _parse(self):
@@ -49,11 +38,10 @@ class ButterflyAIParser(BaseParser):
                     final_qs = parse_qs(final_parsed.query)
                     share_token = final_qs.get("share_code", [None])[0] or final_qs.get("share_token", [None])[0]
                     share_record_id = final_qs.get("share_id", [""])[0] or final_qs.get("share_record_id", [""])[0]
-                except Exception as e:
-                    logger.warning("Failed to follow ButterflyAI redirect for %s: %s", self.real_url, e)
+                except Exception:
+                    pass
 
         if not share_token and not share_record_id:
-            logger.warning("Could not find share_token or share_record_id from %s", self.real_url)
             return
 
         api_url = "https://www.butterflyai.cn/butterfly/community/v1/share/record/get?aid=564650"
@@ -71,14 +59,12 @@ class ButterflyAIParser(BaseParser):
             res = self.session.post(api_url, json=payload, headers=self.headers, timeout=5)
             res.raise_for_status()
             data = res.json()
-        except Exception as e:
-            logger.error("Failed to request ButterflyAI API: %s", e)
+        except Exception:
             return
 
         status_info = data.get("status_info") or {}
         status_code = status_info.get("status_code", data.get("status_code", 0))
         if status_code != 0:
-            logger.warning("ButterflyAI API returned error code %s: %s", status_code, status_info.get("status_msg") or data.get("message"))
             return
 
         share_record = data.get("share_record") or {}
@@ -140,20 +126,6 @@ class ButterflyAIParser(BaseParser):
         self.cover_url = artwork.get("cover_image_url") or artwork.get("cover_url")
         if not self.cover_url and rendering_video:
             self.cover_url = rendering_video.get("cover_image_url")
-    def get_real_video_url(self):
-        return self.video_url
 
     def get_title_content(self):
         return self.title or ""
-
-    def get_description(self):
-        return self.description
-
-    def get_cover_photo_url(self):
-        return self.cover_url
-
-    def get_author_info(self):
-        return self.author
-
-    def get_image_list(self):
-        return self.image_list

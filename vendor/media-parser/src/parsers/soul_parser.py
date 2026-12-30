@@ -1,4 +1,3 @@
-from src.parser_factory import register_parser
 """Soul 分享帖解析器。"""
 
 import json
@@ -6,14 +5,9 @@ import random
 from urllib.parse import parse_qs, urlparse
 
 from configs.general_constants import USER_AGENT_M
-from configs.logging_config import get_logger
 from src.parsers.base_parser import BaseParser
 
 
-logger = get_logger(__name__)
-
-
-@register_parser("Soul")
 class SoulParser(BaseParser):
     """通过 Soul H5 公开接口提取帖子媒体和作者信息。"""
 
@@ -54,8 +48,7 @@ class SoulParser(BaseParser):
             response = self.session.get(api_url, params=params, headers=self.headers, timeout=15)
             response.raise_for_status()
             return response.json()
-        except Exception as exc:
-            logger.warning("Failed to fetch Soul API %s: %s", api_url, exc)
+        except Exception:
             return {}
 
     def _fetch_post_detail(self):
@@ -63,7 +56,6 @@ class SoulParser(BaseParser):
         post = (result.get("data") or {}).get("post") or {}
         if result.get("success") and isinstance(post, dict):
             return post
-        logger.warning("Soul post detail API returned error: %s", result)
         return {}
 
     def _fetch_user_info(self, author_id_ecpt):
@@ -73,7 +65,6 @@ class SoulParser(BaseParser):
         data = result.get("data") or {}
         if result.get("success") and isinstance(data, dict):
             return data
-        logger.warning("Soul user info API returned error: %s", result)
         return {}
 
     @staticmethod

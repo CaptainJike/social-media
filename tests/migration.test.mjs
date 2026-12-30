@@ -1,7 +1,7 @@
+import { tempDir } from './helpers.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { tmpdir } from 'node:os'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { migrate } from '../tools/legacy/migrate.mjs'
 import { backup, restore } from '../tools/backup.mjs'
@@ -10,8 +10,7 @@ import { openDatabase, readState } from '../storage/database.mjs'
 import { registry } from '../storage/accounts.mjs'
 
 test('migration: no writes to source, retry, conflict, backup, restore and damaged backup rejected', (t) => {
-  const temp = mkdtempSync(join(tmpdir(), 'studio-restore-'))
-  t.after(() => rmSync(temp, { recursive: true, force: true }))
+  const temp = tempDir(t, 'studio-restore-')
   const source = join(temp, '原项目'),
     dir = join(temp, 'target')
   const project = join(source, '工作台/data')
@@ -73,8 +72,7 @@ test('migration: no writes to source, retry, conflict, backup, restore and damag
   original.close()
 })
 test('failed migration publishes no account', (t) => {
-  const temp = mkdtempSync(join(tmpdir(), 'studio-broken-'))
-  t.after(() => rmSync(temp, { recursive: true, force: true }))
+  const temp = tempDir(t, 'studio-broken-')
   const legacy = join(temp, 'source/工作台/data')
   mkdirSync(legacy, { recursive: true })
   writeFileSync(join(legacy, 'studio.json'), JSON.stringify({ version: 99 }))

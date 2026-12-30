@@ -1,49 +1,35 @@
-from src.parser_factory import register_parser
 import json
+from functools import cached_property
 import random
 import requests
 from urllib.parse import urlparse
 from utils.web_fetcher import UrlParser
 from src.parsers.base_parser import BaseParser
-from src.utils.cookie_manager import get_platform_cookie
 from src.utils.parser_transport import report_cookie_required
 from configs.general_constants import USER_AGENT_M, USER_AGENT_PC
-from configs.logging_config import get_logger
-
-logger = get_logger(__name__)
 
 
-@register_parser("快手")
 class KuaishouParser(BaseParser):
     def __init__(self, real_url):
         super().__init__(real_url)
         # 独立请求原本不共享 Cookie，统一传输后继续保持此行为。
         self.session.isolate_cookies = True
 
-        custom_cookie = get_platform_cookie("kuaishou")
-        self.custom_cookie = custom_cookie or ""
-
         self.headers = {
             "content-type": "application/json; charset=UTF-8",
             'User-Agent': random.choice(USER_AGENT_PC),
             'referer': 'https://www.kuaishou.com/',
         }
-        if self.custom_cookie:
-            self.headers['cookie'] = self.custom_cookie
 
         self.video_id = UrlParser.get_video_id(self.real_url)
         self.page_type = "UNKNOWN"
         self.structured_data = {}
-        self.client = {}
         self.cookie_required = False
-        self.terminal_error = None
 
         # 快手不同公开路由的稳定性差异较大，命中风控时自动切换备用路由重试。
         self._load_page_with_fallbacks()
 
-        # 提取核心数据客户端对象
-        self.client = self.structured_data.get('defaultClient',
-                                               {}) if self.page_type == "VIDEO" else self.structured_data
+        self.client = self.structured_data.get("defaultClient", {}) if self.page_type == "VIDEO" else {}
 
     @staticmethod
     def _is_blocked_payload(html_content):
@@ -84,8 +70,6 @@ class KuaishouParser(BaseParser):
             "referer": "https://v.m.chenzhongtech.com/",
             "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         }
-        if self.custom_cookie:
-            headers["cookie"] = self.custom_cookie
         return headers
 
     def _fetch_html_with_headers(self, url, headers):
@@ -93,11 +77,9 @@ class KuaishouParser(BaseParser):
             resp = self.session.get(url, headers=headers, timeout=5)
             resp.raise_for_status()
             return resp.text
-        except requests.RequestException as e:
-            logger.error(f"Failed to get the page: {url}, Error: {e}")
+        except requests.RequestException:
             return None
-        except Exception as e:
-            logger.error(f"An unexpected error occurred while fetching {url}: {e}")
+        except Exception:
             return None
 
     def _is_valid_video_state(self, page_type, structured_data):
@@ -140,7 +122,6 @@ class KuaishouParser(BaseParser):
         self.real_url = candidate_url
         self.html_content = self._fetch_html_with_headers(candidate_url, headers)
         if self._is_blocked_payload(self.html_content):
-            logger.warning(f"Kuaishou blocked route {candidate_url}, trying fallback")
             self.cookie_required = True
             report_cookie_required()
             return False
@@ -149,7 +130,6 @@ class KuaishouParser(BaseParser):
         if page_type == "UNKNOWN" or not structured_data:
             return False
         if not self._is_valid_video_state(page_type, structured_data):
-            logger.warning(f"Kuaishou route {candidate_url} returned incomplete video state, trying fallback")
             return False
 
         self.page_type = page_type
@@ -212,67 +192,23 @@ class KuaishouParser(BaseParser):
                     self.page_type = "GRAPHQL"
                     self.structured_data = detail
                     return True
-        except Exception as e:
-            logger.debug(f"Kuaishou GraphQL request failed: {e}")
+        except Exception:
+            pass
         return False
 
     def _load_page_with_fallbacks(self):
-        blocked = False
         for candidate_url in self._candidate_urls():
             # 快手移动端页面优先返回完整的 INIT_STATE；桌面端页面仅作为兼容兜底。
             if self._try_parse_candidate(candidate_url, self._build_mobile_headers()):
                 return
-            if self.cookie_required:
-                blocked = True
             if self._try_parse_candidate(candidate_url, self.headers):
                 return
-            if self.cookie_required:
-                blocked = True
 
         if self.video_id and self._try_graphql_api(self.video_id):
             return
 
-        if blocked or self.cookie_required:
-            self.cookie_required = True
-            self.terminal_error = {
-                "detail_msg": "解析失败：该链接触发快手安全校验，请在配置中提供有效快手 Cookie 后重试",
-                "error_code": "KUAISHOU_COOKIE_REQUIRED",
-            }
-
         self.page_type = "UNKNOWN"
         self.structured_data = {}
-
-    def _extract_json_object(self, text, start_index):
-        """稳健提取 JSON 对象：通过括号匹配解决额外数据报错"""
-        if start_index == -1 or not text:
-            return None
-
-        bracket_count = 0
-        in_string = False
-        escape_next = False
-        quote_char = ""
-
-        for i in range(start_index, len(text)):
-            char = text[i]
-            if in_string:
-                if escape_next:
-                    escape_next = False
-                elif char == "\\":
-                    escape_next = True
-                elif char == quote_char:
-                    in_string = False
-                continue
-
-            if char in ("'", '"'):
-                in_string = True
-                quote_char = char
-            elif char == '{':
-                bracket_count += 1
-            elif char == '}':
-                bracket_count -= 1
-                if bracket_count == 0:
-                    return text[start_index:i + 1]
-        return None
 
     def _find_nested_dict(self, data, required_keys):
         """在快手扁平状态里查找同时具备指定字段的节点。"""
@@ -293,39 +229,34 @@ class KuaishouParser(BaseParser):
                 )
         return {}
 
-    def _get_atlas_payload(self):
+    @cached_property
+    def _atlas_payload(self):
         if self.page_type not in ("ATLAS", "VIDEO"):
             return {}
 
-        payload = self._find_nested_dict(self.structured_data, ("atlas", "photo"))
-        if payload:
-            return payload
+        return (self._find_nested_dict(self.structured_data, ("atlas", "photo"))
+                or self._find_nested_dict(self.structured_data, ("photo",)))
 
-        payload = self._find_nested_dict(self.structured_data, ("photo",))
-        if payload:
-            return payload
+    @property
+    def _photo(self):
+        payload = self.structured_data if self.page_type == "GRAPHQL" else self._atlas_payload
+        return payload.get("photo", {})
 
+    @property
+    def _detail(self):
+        if self.page_type == "VIDEO":
+            return self.client.get(f"VisionVideoDetailPhoto:{self.video_id}", {})
         return {}
 
-    def _get_atlas_variants(self):
-        payload = self._get_atlas_payload()
-        photo = payload.get("photo", {})
-
-        variants = []
-        ext_atlas = photo.get("ext_params", {}).get("atlas")
-        if isinstance(ext_atlas, dict):
-            variants.append(ext_atlas)
-
-        atlas = payload.get("atlas")
-        if isinstance(atlas, dict):
-            variants.append(atlas)
-
-        return variants
-
-    @staticmethod
-    def _atlas_is_webp(atlas):
-        image_paths = atlas.get("list") or []
-        return any(str(path).lower().endswith(".webp") for path in image_paths)
+    def _image_atlas(self):
+        if self.page_type == "GRAPHQL":
+            return self._photo.get("atlas") or {}
+        ext = self._photo.get("ext_params", {}).get("atlas")
+        variants = [a for a in (ext, self._atlas_payload.get("atlas")) if isinstance(a, dict)]
+        for atlas in variants:
+            if any(str(path).lower().endswith(".webp") for path in atlas.get("list") or []):
+                return atlas
+        return variants[0] if variants else {}
 
     @staticmethod
     def _normalize_url(url):
@@ -382,281 +313,127 @@ class KuaishouParser(BaseParser):
         if not self.html_content:
             return "UNKNOWN", {}
 
-        # 1. 视频详情页 (Apollo)
-        if "window.__APOLLO_STATE__" in self.html_content:
-            marker = "window.__APOLLO_STATE__"
-            start_pos = self.html_content.find(marker) + len(marker)
-            start_pos = self.html_content.find("{", start_pos)
-            json_str = self._extract_json_object(self.html_content, start_pos)
-            if json_str:
+        # 只解码赋值后的首个对象，忽略后续脚本。移动端 JSON 允许未转义的控制字符。
+        for marker, kind in (("window.__APOLLO_STATE__", "VIDEO"), ("window.INIT_STATE", "ATLAS")):
+            start = self.html_content.find(marker)
+            if start < 0:
+                continue
+            start = self.html_content.find("{", start + len(marker))
+            if start >= 0:
                 try:
-                    return "VIDEO", json.loads(json_str)
-                except json.JSONDecodeError as e:
-                    logger.warning(f"Failed to decode Kuaishou Apollo data: {e}")
-
-        # 2. 某些图文或移动端适配页 (INIT_STATE)
-        if "window.INIT_STATE" in self.html_content:
-            marker = "window.INIT_STATE"
-            start_pos = self.html_content.find(marker) + len(marker)
-            start_pos = self.html_content.find("{", start_pos)
-            json_str = self._extract_json_object(self.html_content, start_pos)
-            if json_str:
-                try:
-                    return "ATLAS", json.loads(json_str, strict=False)
-                except json.JSONDecodeError as e:
-                    logger.warning(f"Failed to decode Kuaishou INIT_STATE data: {e}")
-
+                    data, _ = json.JSONDecoder(strict=kind == "VIDEO").raw_decode(self.html_content, start)
+                    return kind, data
+                except json.JSONDecodeError:
+                    continue
         return "UNKNOWN", {}
 
     def get_real_video_url(self):
-        try:
-            if self.page_type == "GRAPHQL":
-                photo = self.structured_data.get("photo", {})
-                video_url = (
-                    self._first_url(photo.get("mainMvUrls"))
-                    or self._normalize_url(photo.get("photoUrl"))
-                )
-                if video_url:
-                    return video_url
-                manifest = photo.get("manifest", {})
-                for adaptation_set in manifest.get("adaptationSet", []):
-                    for representation in adaptation_set.get("representation", []):
-                        backup_urls = representation.get("backupUrl") or []
-                        if backup_urls:
-                            return self._first_url(backup_urls)
-                        rep_url = representation.get("url")
-                        if rep_url:
-                            return self._normalize_url(rep_url)
-                return None
+        if self.page_type == "VIDEO":
+            stream = self.client.get("VisionVideoSetRepresentation:1", {})
+            return stream.get("url") or self._detail.get("photoUrl") or None
 
-            if self.page_type == "VIDEO":
-                # 优先从标准表示层获取
-                video_url = self.client.get('VisionVideoSetRepresentation:1', {}).get('url')
-                # 兜底：直接从 Photo 对象获取
-                if not video_url:
-                    photo_key = f"VisionVideoDetailPhoto:{self.video_id}"
-                    video_url = self.client.get(photo_key, {}).get('photoUrl')
-
-                return video_url.replace("\u002F", "/") if video_url else None
-
-            payload = self._get_atlas_payload()
-            photo = payload.get("photo", {})
-            video_url = (
-                self._first_url(photo.get("mainMvUrls"))
-                or self._first_url(photo.get("photoUrls"))
-            )
-
-            if video_url:
-                return video_url
-
-            manifest = photo.get("manifest", {})
-            for adaptation_set in manifest.get("adaptationSet", []):
-                for representation in adaptation_set.get("representation", []):
-                    backup_urls = representation.get("backupUrl") or []
-                    if backup_urls:
-                        return self._first_url(backup_urls)
-                    m3u8_slice = representation.get("m3u8Slice")
-                    if m3u8_slice and "http" in m3u8_slice:
-                        for line in m3u8_slice.splitlines():
-                            line = line.strip()
-                            if line.startswith("http://") or line.startswith("https://"):
-                                return line
-        except Exception as e:
-            logger.warning(f"Failed to parse video URL: {e}")
-            return None
-
-        return None
-
-    def get_title_content(self):
-        return None
+        photo = self._photo
+        graphql = self.page_type == "GRAPHQL"
+        url = self._first_url(photo.get("mainMvUrls"))
+        if not url:
+            url = (self._normalize_url(photo.get("photoUrl")) if graphql
+                   else self._first_url(photo.get("photoUrls")))
+        if url:
+            return url
+        for group in photo.get("manifest", {}).get("adaptationSet", []):
+            for stream in group.get("representation", []):
+                if stream.get("backupUrl"):
+                    return self._first_url(stream["backupUrl"])
+                if graphql:
+                    if stream.get("url"):
+                        return self._normalize_url(stream["url"])
+                else:
+                    for line in (stream.get("m3u8Slice") or "").splitlines():
+                        if line.strip().startswith(("http://", "https://")):
+                            return line.strip()
 
     def get_description(self):
-        try:
-            if self.page_type == "GRAPHQL":
-                return self.structured_data.get("photo", {}).get("caption") or None
-            photo_key = f"VisionVideoDetailPhoto:{self.video_id}"
-            if self.page_type == "VIDEO":
-                caption = self.client.get(photo_key, {}).get('caption', '')
-                if caption:
-                    return caption
-            if self.page_type in ("ATLAS", "VIDEO"):
-                payload = self._get_atlas_payload()
-                return payload.get("photo", {}).get("caption") or None
-        except Exception as e:
-            logger.warning(f"Failed to parse Kuaishou description: {e}")
-        return None
+        return self._detail.get("caption") or self._photo.get("caption") or None
 
     def get_cover_photo_url(self):
-        try:
-            if self.page_type == "GRAPHQL":
-                cover = self.structured_data.get("photo", {}).get("coverUrl")
-                if cover:
-                    return self._normalize_url(cover)
-                return ""
-
-            photo_key = f"VisionVideoDetailPhoto:{self.video_id}"
-            if self.page_type == "VIDEO":
-                cover_url = self.client.get(photo_key, {}).get('coverUrl', '')
-                if cover_url:
-                    return cover_url
-
-            if self.page_type in ("ATLAS", "VIDEO"):
-                payload = self._get_atlas_payload()
-                photo = payload.get("photo", {})
-                cover_url = (
-                        self._first_url(photo.get("coverUrls"))
-                        or self._first_url(photo.get("webpCoverUrls"))
-                        or self._first_url(self.get_image_list())
-                )
-                return cover_url or ""
-        except Exception as e:
-            logger.warning(f"Failed to parse cover URL: {e}")
-            pass
-        return ""
+        if self.page_type == "GRAPHQL":
+            return self._normalize_url(self._photo.get("coverUrl")) or ""
+        return (
+            self._detail.get("coverUrl")
+            or self._first_url(self._photo.get("coverUrls"))
+            or self._first_url(self._photo.get("webpCoverUrls"))
+            or self._first_url(self._images)
+            or ""
+        )
 
     def get_author_info(self):
-        """
-        核心修正：通过引用 ID 在扁平化的状态机中进行二次索引
-        """
-        try:
-            if self.page_type == "GRAPHQL":
-                author = self.structured_data.get("author", {})
-                if author:
-                    return {
-                        "nickname": author.get("name"),
-                        "unique_id": author.get("id"),
-                        "avatar": author.get("headerUrl")
-                    }
+        author = None
+        if self.page_type == "GRAPHQL":
+            author = self.structured_data.get("author")
+            if not author:
                 return None
-
-            if self.page_type == "VIDEO":
-                # 1. 定位视频对象中的作者引用
-                photo_key = f"VisionVideoDetailPhoto:{self.video_id}"
-                author_ref = self.client.get(photo_key, {}).get('author')
-
-                # 2. 模糊匹配兜底（防止 Key 中带有复杂参数）
-                if not author_ref:
-                    for k in self.client.keys():
-                        if f'photoId":"{self.video_id}"' in k:
-                            author_ref = self.client[k].get('author')
-                            break
-
-                # 3. 提取详情
-                if author_ref and author_ref.get('id') in self.client:
-                    author_detail = self.client[author_ref['id']]
-                    return {
-                        "nickname": author_detail.get('name'),
-                        "unique_id": author_detail.get('id'),
-                        "avatar": author_detail.get('headerUrl')
-                    }
-            if self.page_type in ("ATLAS", "VIDEO"):
-                payload = self._get_atlas_payload()
-                photo = payload.get("photo", {})
-                if photo:
-                    author_id = photo.get("kwaiId") or photo.get("userEid") or photo.get("userId") or photo.get("eid")
-                    return {
-                        "nickname": photo.get("userName", "") or photo.get("user_name", ""),
-                        "author_id": str(author_id) if author_id else "",
-                        "unique_id": str(author_id) if author_id else "",
-                        "avatar": self._first_url(photo.get("headUrls")) or photo.get("headUrl", "") or photo.get("headurl", "")
-                    }
-
-                # 图文页通常直接在某个 Profile 节点下
-                for val in self.structured_data.values():
-                    if isinstance(val, dict) and "userProfile" in val:
-                        p = val['userProfile']['profile']
-                        return {
-                            "nickname": p.get('user_name'),
-                            "unique_id": p.get('user_id'),
-                            "avatar": p.get('headurl')
-                        }
-        except Exception as e:
-            logger.error(f"Author parse error: {e}")
-        return None
+        elif self.page_type == "VIDEO":
+            # Apollo 数据里作者只保留引用 ID，详情可能位于带参数的缓存键下。
+            ref = self._detail.get("author")
+            if not ref:
+                for key, value in self.client.items():
+                    if f'photoId":"{self.video_id}"' in key:
+                        ref = value.get("author")
+                        break
+            if ref:
+                author = self.client.get(ref.get("id"))
+        if author is not None:
+            return {
+                "nickname": author.get("name"),
+                "unique_id": author.get("id"),
+                "avatar": author.get("headerUrl"),
+            }
+        if photo := self._photo:
+            uid = photo.get("kwaiId") or photo.get("userEid") or photo.get("userId") or photo.get("eid")
+            return {
+                "nickname": photo.get("userName") or photo.get("user_name", ""),
+                "author_id": str(uid or ""),
+                "unique_id": str(uid or ""),
+                "avatar": self._first_url(photo.get("headUrls")) or photo.get("headUrl") or photo.get("headurl", ""),
+            }
+        for value in self.structured_data.values():
+            if isinstance(value, dict) and "userProfile" in value:
+                profile = value["userProfile"]["profile"]
+                return {
+                    "nickname": profile.get("user_name"),
+                    "unique_id": profile.get("user_id"),
+                    "avatar": profile.get("headurl"),
+                }
 
     def get_audio_url(self):
-        """
-        获取独立的音频链接。
-        支持从创作者原声 (soundTrack)、背景音乐 (music) 及图集音乐 (atlas.music) 提取音频直链。
-        """
+        for key in ("soundTrack", "sound_track", "music"):
+            track = self._photo.get(key)
+            if isinstance(track, dict):
+                url = self._first_url(track.get("audioUrls")) or self._normalize_url(track.get("url"))
+                if url:
+                    return url
+        atlas = self._atlas_payload.get("atlas", {})
+        return self._build_resource_url(
+            self._first_cdn({"cdnList": atlas.get("musicCdnList", [])}), atlas.get("music")
+        )
+
+    @cached_property
+    def _images(self):
         try:
-            if self.page_type == "GRAPHQL":
-                photo = self.structured_data.get("photo", {})
-                for key in ("soundTrack", "sound_track", "music"):
-                    music_obj = photo.get(key)
-                    if isinstance(music_obj, dict):
-                        audio_url = (
-                            self._first_url(music_obj.get("audioUrls"))
-                            or self._normalize_url(music_obj.get("url"))
-                        )
-                        if audio_url:
-                            return audio_url
-                return None
-
-            if self.page_type in ("ATLAS", "VIDEO"):
-                payload = self._get_atlas_payload()
-                photo = payload.get("photo", {}) if isinstance(payload, dict) else {}
-                for key in ("soundTrack", "sound_track", "music"):
-                    music_obj = photo.get(key)
-                    if isinstance(music_obj, dict):
-                        audio_url = (
-                            self._first_url(music_obj.get("audioUrls"))
-                            or self._normalize_url(music_obj.get("url"))
-                        )
-                        if audio_url:
-                            return audio_url
-
-                atlas = payload.get("atlas", {}) if isinstance(payload, dict) else {}
-                return self._build_resource_url(
-                    self._first_cdn({"cdnList": atlas.get("musicCdnList", [])}),
-                    atlas.get("music")
-                )
-        except Exception as e:
-            logger.warning(f"Failed to parse atlas audio URL: {e}")
-            return None
-        return None
+            atlas = self._image_atlas()
+            cdn = self._first_cdn(atlas)
+            images = [
+                url for path in atlas.get("list") or []
+                if (url := self._build_resource_url(cdn, path))
+            ]
+            if images or self.page_type == "GRAPHQL":
+                return images
+            return [
+                url for key in ("coverUrls", "webpCoverUrls")
+                if (url := self._first_url(self._photo.get(key)))
+            ]
+        except (KeyError, TypeError, AttributeError):
+            return []
 
     def get_image_list(self):
-        try:
-            if self.page_type == "GRAPHQL":
-                atlas = self.structured_data.get("photo", {}).get("atlas")
-                if isinstance(atlas, dict):
-                    image_urls = []
-                    cdn = self._first_cdn(atlas)
-                    for image_path in atlas.get("list") or []:
-                        image_url = self._build_resource_url(cdn, image_path)
-                        if image_url:
-                            image_urls.append(image_url)
-                    if image_urls:
-                        return image_urls
-                return []
-
-            if self.page_type not in ("ATLAS", "VIDEO"):
-                return []
-
-            payload = self._get_atlas_payload()
-            atlas_variants = self._get_atlas_variants()
-            preferred_atlas = next(
-                (atlas for atlas in atlas_variants if self._atlas_is_webp(atlas)),
-                atlas_variants[0] if atlas_variants else {}
-            )
-
-            image_urls = []
-            for image_path in preferred_atlas.get("list") or []:
-                image_url = self._build_resource_url(self._first_cdn(preferred_atlas), image_path)
-                if image_url:
-                    image_urls.append(image_url)
-
-            if image_urls:
-                return image_urls
-
-            return [
-                url for url in (
-                    self._first_url(payload.get("photo", {}).get("coverUrls")),
-                    self._first_url(payload.get("photo", {}).get("webpCoverUrls"))
-                )
-                if url
-            ]
-        except Exception as e:
-            logger.warning(f"Failed to parse image list: {e}")
-            return []
+        return self._images
