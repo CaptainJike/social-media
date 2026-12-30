@@ -316,8 +316,11 @@ def download(token, ext):
     job = exports.get(token, {})
     if job.get("status") != "done" or ext not in ("mp4", "srt", "csv"):
         abort(404)
+    path = render_folder / job["version"] / ("preview." + ext)
+    if not path.is_file():
+        abort(404)
     return send_file(
-        render_folder / job["version"] / ("preview." + ext),
+        path,
         as_attachment=True,
         download_name=job["name"] + "." + ext,
     )

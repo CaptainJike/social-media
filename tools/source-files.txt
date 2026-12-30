@@ -97,6 +97,7 @@ storage/migrations/012-score-evidence.sql
 storage/migrations/013-knowledge.sql
 storage/migrations/014-distillation.sql
 storage/migrations/015-operations.sql
+storage/retention.mjs
 storage/returns.mjs
 storage/scores.mjs
 storage/storyboards.mjs
@@ -121,6 +122,7 @@ tests/operations.test.mjs
 tests/p0-baseline.test.mjs
 tests/production.test.mjs
 tests/release.test.mjs
+tests/retention.test.mjs
 tests/seed.mjs
 tests/settings.test.mjs
 tests/solo.test.mjs

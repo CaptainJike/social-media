@@ -244,10 +244,10 @@ export function Composer({ v, time, close }) {
       {bad && <p className="warn">请填满两行，文字过长请精简。每张卡至少显示 0.3 秒，且须在片长内。</p>}
       {error && <p className="warn">{error}</p>}
       <footer>
-        <small>{frame.width} × {frame.height} · 本地转码，原文件保留</small>
+        <small>{frame.width} × {frame.height} · 保留原片，成功后替换同规格旧合成</small>
         <Action primary onClick={save} disabled={saving || bad}>
           {saving ? <LoaderCircle size={16} /> : <Film size={16} />}
-          {saving ? '合成中…' : '另存为新版本'}
+          {saving ? '合成中…' : '导出新版'}
         </Action>
       </footer>
     </section>

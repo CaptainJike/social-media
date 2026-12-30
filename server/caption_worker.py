@@ -57,6 +57,7 @@ def publish(doc, temp, state):
     except Exception:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+    print("published " + key, flush=True)
     state.update(version=key, name=meta["name"] + "_HUD", percent=100, status="done")
 
 

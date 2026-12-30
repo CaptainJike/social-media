@@ -1,5 +1,6 @@
 import { check, fail } from '../modules/input.mjs'
 import { mp4Output, movInput } from '../modules/editor/inspection.mjs'
+import { probe } from '../modules/editor/probe.mjs'
 import { cardFrame } from '../modules/editor/frame.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -105,6 +106,10 @@ export async function render(lib, dir, payload, episode) {
       ...mp4Output(join(temp, 'preview.mp4'), '17', 'veryfast'),
     )
     await execute('ffmpeg', args, { timeout: 300000 })
+    const { track, info } = await probe(join(temp, 'preview.mp4'), { count: true, timeout: 120000 })
+    if (info.width !== frame.width || info.height !== frame.height || !(info.duration > 0) ||
+        !(info.frames > 0) || info.frames !== +track.nb_read_packets || (source.audio && !info.audio))
+      throw Error('信息卡成片校验失败')
     if (source.srt) await copyFile(path(source.srt), join(temp, 'preview.srt'))
     if (source.csv) await copyFile(path(source.csv), join(temp, 'preview.csv'))
     if (source.cover)
@@ -113,6 +118,7 @@ export async function render(lib, dir, payload, episode) {
         join(temp, path(source.cover).endsWith('.png') ? 'cover.png' : 'cover.jpg'),
       )
     const meta = {
+      type: 'cards',
       project: external ? project.id : null,
       episode: episode.id,
       burned: source.burned,

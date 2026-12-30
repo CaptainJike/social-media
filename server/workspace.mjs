@@ -18,6 +18,8 @@ import { localServer, servePage, stream } from './http.mjs'
 export { localRequest, serveAsset } from './http.mjs'
 import { loadLibrary } from './library.mjs'
 import { feed } from '../modules/topics/feed.mjs'
+import { retireReturns } from '../storage/returns.mjs'
+import { retainAssembly, retainLatest } from '../storage/retention.mjs'
 import { render } from './render.mjs'
 import { saveBoard } from '../storage/storyboards.mjs'
 import { boardView, buildEdit, localEditors, revealEdit } from './storyboard.mjs'
@@ -87,7 +89,16 @@ export function workspace(
   const current = () => lib ?? refresh()
   const profile = () => sql.get('SELECT platform,audience,style,revision FROM profile')
   const settings = () => preferences(sql, account)
-  const processor = captions(dir, account.preset)
+  function published(key) {
+    lib = undefined
+    try {
+      retainLatest(sql, dir, key, probes)
+      retireReturns(sql, dir, key)
+    } catch {
+      console.warn('新成片已保存，旧版未能全部清理。请检查账号目录。')
+    }
+  }
+  const processor = captions(dir, account.preset, published)
   const publisher = account.id && douyin(sql, dir, refresh, douyinWorker)
   const parser = mediaParser(dir, mediaWorker)
   const references = breakdowns(sql, mediaWorker, recognize, () => settings().options)
@@ -97,6 +108,7 @@ export function workspace(
       (action.type === 'topic' && (action.asset || action.knowledge != null)) ||
       ['bind', 'attach', 'note', 'review', 'publication'].includes(action.type)
     const state = db.run(action, needsMedia ? refresh() : undefined, settings().options)
+    if (action.type === 'review' && action.result === '通过') published(action.version)
     const binding = action.type === 'bind' || action.type === 'unbind'
     if (binding || action.type === 'attach') state.captionVersions = refresh().captionVersions
     if (binding) {
@@ -132,6 +144,13 @@ export function workspace(
         const result = await withSignal(res, (signal) =>
           buildEdit(sql, library, dir, action, settings().options, signal),
         )
+        if (action.kind === 'local' && !result.reused) {
+          try {
+            retainAssembly(sql, dir, action.episode, result.target, probes)
+          } catch {
+            console.warn('剪辑已生成，旧底片未能全部清理。')
+          }
+        }
         refresh()
         return json(result)
       }
@@ -144,7 +163,11 @@ export function workspace(
           return json({ error: '读取画面失败，请检查文件是否完整以及 FFmpeg 是否可用。' }, 422)
         }
       }
-      if (kind === 'render') return json({ id: await render(library, dir, action, db.episode(action)) })
+      if (kind === 'render') {
+        const id = await render(library, dir, action, db.episode(action))
+        published(id)
+        return json({ id })
+      }
       return await assetVideo(library, res, action, false, kind === 'splice')
     } finally {
       rendering = false

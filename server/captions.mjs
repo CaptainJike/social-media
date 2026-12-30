@@ -16,7 +16,7 @@ const routes = {
   POST: /^\/(process|cancel\/[a-f0-9]{8}|drafts\/(?:sprite|[a-f0-9]{24}\/export))$/,
   PUT: /^\/drafts\/[a-f0-9]{24}$/,
 }
-function worker(dir, preset) {
+function worker(dir, preset, published) {
   // Prefer private sockets. Long temporary paths and Windows use authenticated loopback.
   const network =
     windows || process.env.SOCIAL_MEDIA_IPC === 'loopback' || Buffer.byteLength(tmpdir()) > 65
@@ -55,6 +55,9 @@ function worker(dir, preset) {
       }
       ok({ connection: network ? { host: '127.0.0.1', port } : { socketPath }, nonce })
     })
+    lines.on('line', (line) => {
+      if (/^published [a-f0-9-]{36}$/.test(line)) published(line.slice(10))
+    })
     child.once('error', () => {
       clearTimeout(timer)
       fail(Error('请在项目根目录运行 npm run setup 安装处理环境'))
@@ -67,11 +70,11 @@ function worker(dir, preset) {
   })
   return { child, ready }
 }
-export function captions(dir, preset) {
+export function captions(dir, preset, published = () => {}) {
   let engine
   function connect() {
     if (!engine) {
-      const current = worker(dir, preset)
+      const current = worker(dir, preset, published)
       engine = current
       current.child.once('close', () => {
         if (engine === current) engine = undefined

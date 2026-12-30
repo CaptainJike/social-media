@@ -171,7 +171,7 @@ test('browser: independent library MP4 to caption draft, assign without copying,
   await p.getByPlaceholder('例如　视频时长').fill('城市')
   await p.getByPlaceholder('例如　5 秒').fill('夜色')
   const saved = p.waitForResponse((r) => r.url().endsWith('/api/render'))
-  await click('另存为新版本')
+  await click('导出新版')
   const r = await saved
   const body = await r.json()
   equal(r.status(), 200, body.error)
@@ -517,7 +517,7 @@ test('first project: reuse topic video, split manual captions, revise at a note 
   equal(await p.locator('.hero').getAttribute('href'), '#review/' + second.key)
   equal(await p.locator('a[href="#review"] b').count(), 0)
   const after = await read()
-  equal(after.captionVersions.find((x) => x.key === first.key).cues, first.cues)
+  equal(after.captionVersions.some((x) => x.key === first.key), false)
   equal(after.notes[0].version, first.key)
   equal(after.notes[0].resolved, false)
   deepEqual(

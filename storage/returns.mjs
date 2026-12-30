@@ -11,8 +11,9 @@ import {
   statSync,
 } from 'node:fs'
 import { copyFile } from 'node:fs/promises'
-import { join, extname } from 'node:path'
+import { join, extname, dirname } from 'node:path'
 import { check, getEpisode } from './storyboards.mjs'
+import { accountRoot, inUse, manifests } from './retention.mjs'
 import { transaction } from './database.mjs'
 import { listConnections } from '../integrations/manage.mjs'
 
@@ -84,7 +85,7 @@ export async function snapshot(db, root, item, signal, probe, stillCurrent) {
       previous?.info || JSON.stringify(await probe(staged[0].temp, signal, video.endsWith('.webm')))
     signal.throwIfAborted()
     if (!stillCurrent() || realpathSync(root) !== root) return
-    transaction(db, () => {
+    const published = transaction(db, () => {
       for (const f of staged) {
         if (!f || stored(root, f.name)) continue
         renameSync(f.temp, join(root, f.name))
@@ -128,7 +129,13 @@ export async function snapshot(db, root, item, signal, probe, stillCurrent) {
         kind,
         output,
       )
+      return id
     })
+    try {
+      retireReturns(db, dirname(root), published)
+    } catch {
+      console.warn('新回传已保存，旧回传未能全部清理。')
+    }
   } finally {
     for (const file of staged) if (file) rmSync(file.temp, { force: true })
   }
@@ -172,4 +179,40 @@ export function loadReturns(db, dir, add, projects, versions, warnings) {
     }
   }
   for (const p of projects) p.exports.sort((a, b) => b.updated - a.updated)
+}
+
+// Each live external path keeps its own receipt. Only retire displaced private
+// copies, never the editor's project, an independent output or a shared blob.
+export function retireReturns(db, dir, key) {
+  const current = db.get('SELECT * FROM return_versions WHERE id=?', key)
+  if (!current) return
+  dir = accountRoot(db, dir)
+  const root = join(dir, 'returns')
+  if (!names(current).every((name) => !name || stored(root, name))) return
+  const info = JSON.parse(current.info)
+  const sources = new Set(manifests(dir).map((r) => r.meta.source))
+  const unused = transaction(db, () => {
+    const garbage = new Set()
+    const older = db.all(`SELECT * FROM return_versions v WHERE episode=? AND kind=? AND number<?
+      AND NOT EXISTS(SELECT 1 FROM return_receipts WHERE version=v.id)`,
+      current.episode, current.kind, current.number)
+    for (const row of older) {
+      const prior = JSON.parse(row.info)
+      if (sources.has(row.id) || prior.width !== info.width || prior.height !== info.height ||
+          extname(row.video) !== extname(current.video)) continue
+      const video = stored(root, row.video)
+      if (!video) continue
+      const media = prior.legacyId || createHash('sha256')
+        .update(video + statSync(video).mtimeMs).digest('hex').slice(0, 24)
+      if (inUse(db, row.id, media, current.id)) continue
+      db.run('DELETE FROM return_versions WHERE id=?', row.id)
+      for (const name of names(row)) if (name) garbage.add(name)
+    }
+    return [...garbage].filter((name) =>
+      !db.get('SELECT 1 FROM return_versions WHERE video=? OR subtitles=? OR cover=?', name, name, name))
+  })
+  for (const name of unused) {
+    const file = stored(root, name)
+    if (file) rmSync(file)
+  }
 }

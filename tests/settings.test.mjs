@@ -314,7 +314,9 @@ test('Concat routes isolate accounts and versions, ignore partial inputs and cat
   equal(updated.reviews[0].version, v.key)
   deepEqual(Buffer.from(await (await fetch(app.url + v.url)).arrayBuffer()), old)
   writeFileSync(join(folder, '交付.srt'), '1\n00:00:00,000 --> 00:00:00,900\n样片')
-  const third = await until(A, (s) => s.captionVersions.length === 3)
+  const third = await until(A, (s) => s.captionVersions[0]?.number === 3)
+  equal(third.captionVersions.length, 2)
+  assert(!third.captionVersions.some((x) => x.key === updated.captionVersions[0].key))
   match(third.captionVersions[0].cues, /样片/)
   equal(third.captionVersions[0].url, updated.captionVersions[0].url)
   equal(readdirSync(join(dir, 'returns')).filter((n) => n.endsWith('.mp4')).length, 2)
@@ -324,7 +326,7 @@ test('Concat routes isolate accounts and versions, ignore partial inputs and cat
   clip(join(folder, '另存.webm'), 'green', 'libvpx-vp9')
   const secondApp = await start(t, data)
   const again = api(secondApp.url, a.id)
-  const more = await until(again, (s) => s.captionVersions.length === 5)
+  const more = await until(again, (s) => s.captionVersions.length === 4)
   equal(more.captionVersions.at(-1).key, v.key)
   for (const f of ['mov', 'webm']) {
     const id = more.captionVersions

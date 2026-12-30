@@ -196,7 +196,7 @@ function Dashboard() {
             <strong>制作视频</strong>
             从「脚本与分镜」编排多段素材，或直接为 MP4 添加字幕。
           </li>
-          <li><strong>审片定稿</strong>记下要改的时间点，修改后另存新版。定稿不会自动发布。</li>
+          <li><strong>审片定稿</strong>记下要改的时间点，修改后重新导出，同规格只留最新可用版。定稿不会自动发布。</li>
         </ol>
         <Actions>
           <NewTopicButton />

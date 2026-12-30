@@ -175,7 +175,7 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
     const response = page.waitForResponse((r) => r.url().endsWith('/api/render'), {
       timeout: 30000,
     })
-    await click('另存为新版本')
+    await click('导出新版')
     const r = await response
     const data = await r.json()
     equal(r.status(), 200, JSON.stringify(data))
@@ -209,7 +209,6 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   equal(audio(file(first)), audio(prefix + '.mp4'))
   await click('编辑信息卡')
   await click('移除卡片')
-  const second = await submit()
   const frame = (id, time) =>
     execFileSync('ffmpeg', [
       '-v',
@@ -228,14 +227,16 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
       'gray',
       '-',
     ])
+  const before = new Map(['1.0', '0.1'].map((time) => [time, frame(first, time)]))
+  const second = await submit()
   const diff = (time) => {
-    const x = frame(first, time),
+    const x = before.get(time),
       y = frame(second, time)
     return x.reduce((sum, b, i) => sum + Math.abs(b - y[i]), 0)
   }
   assert(diff('1.0') > 1000)
   assert(diff('0.1') < 500)
-  equal((await read()).projects[0].exports.length, 3)
+  equal((await read()).projects[0].exports.length, 2)
   deepEqual(readFileSync(prefix + '.mp4'), raw)
   await page.goto(url + '/#fees')
   await click('对账')
