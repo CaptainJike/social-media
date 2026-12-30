@@ -38,8 +38,8 @@ async function start() {
     console.log('工作台已运行。更新代码后请先关闭原进程再启动。')
     return show()
   }
-  const setup = spawnSync(process.execPath, ['tools/setup.mjs', 'ensure'], { stdio: 'inherit' })
-  if (setup.status !== 0) throw Error('准备环境未完成。请按上方提示修复，再重新启动。')
+  const { ready } = await import('./setup.mjs')
+  await ready('ensure')
   const { server } = await import('../server/main.mjs')
   const app = server()
   app.listen(port, '127.0.0.1')

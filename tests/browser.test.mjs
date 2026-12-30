@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { openDatabase } from '../storage/database.mjs'
 import { fixture } from './fixture.mjs'
 test('browser: topic, review, two local composes, fees, reporting and narrow screen', async (t) => {
-  const { url, read, dir, prefix } = await fixture(t)
+  const { url, read, dir, prefix, root } = await fixture(t)
   const raw = readFileSync(prefix + '.mp4')
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
   t.after(() => browser.close())
@@ -227,6 +227,27 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
       assert.deepEqual(layout, { fits: true, icons: true, selects: true }, hash + ' at ' + width)
     }
   }
+  // A hit beyond the first batch must be searchable before scrolling.
+  const db = openDatabase(dir)
+  const add = db.prepare("INSERT INTO assets VALUES (?,?,'','text',?,?,?)")
+  for (let i = 0; i < 40; i++) {
+    const id = 'doc' + i
+    writeFileSync(join(root, id + '.txt'), id)
+    add.run(id, '示例' + i, id + '.txt', id, i)
+  }
+  db.close()
+  await page.goto(url + '/#assets')
+  await page.reload()
+  const cards = page.locator('.assetgrid button')
+  await cards.first().waitFor()
+  assert.ok((await cards.count()) < 40)
+  const search = page.getByLabel('搜索素材')
+  await search.fill('示例0')
+  await shown('示例0')
+  assert.equal(await cards.count(), 1)
+  await search.clear()
+  await page.getByText('加载更多素材').scrollIntoViewIfNeeded()
+  await cards.nth(15).waitFor({ state: 'attached' })
   assert.deepEqual(errors, [])
 })
 

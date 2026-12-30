@@ -1,6 +1,6 @@
 import { duration } from '../../modules/analytics/duration.mjs'
 import React, { useEffect, useState } from 'react'
-import { scope } from './scope'
+import { api } from './scope'
 import { useApp, Badge, Field, Modal } from './ui'
 import {
   evaluateCandidate,
@@ -262,12 +262,47 @@ function RubricGuide() {
   )
 }
 
+function Dimensions({ field }) {
+  return (
+    <div className="dimensions">
+      {topicDimensions.map((d) => (
+        <label key={d.key} title={d.question}>
+          <span>
+            {d.label}
+            <small className="dim-meta">
+              {d.weight}%{d.min != null ? ' · ≥' + d.min : ''}
+            </small>
+          </span>
+          <input type="number" min="0" max="100" {...field(d.key)} />
+        </label>
+      ))}
+    </div>
+  )
+}
+
+function useScoreSave(topic, payload, research) {
+  const { refresh, notify } = useApp()
+  const [saving, setSaving] = useState(false)
+  async function save() {
+    if (!topic || saving) return
+    setSaving(true)
+    try {
+      const data = await api('topic-scores', { ...payload, research, topic })
+      await refresh(true)
+      notify(`已保存选题评分快照（${data.grade} 级 · ${data.total}）`)
+    } catch (e) {
+      notify(e.message, true)
+    } finally {
+      setSaving(false)
+    }
+  }
+  return [saving, save]
+}
+
 function ScoreCard({ seed, clearSeed, open, onToggle }) {
-  const { s, edit, refresh, notify } = useApp()
+  const { s, edit } = useApp()
   const [values, set] = useState(() => buildInitialValues(seed))
   const [targetTopic, pickTopic] = useState('')
-  const [saving, setSaving] = useState(false)
-
   const candidates = (s.topics || []).filter((t) => t.status === '候选')
   const previous =
     latestScoreFor(s, targetTopic) ??
@@ -283,26 +318,7 @@ function ScoreCard({ seed, clearSeed, open, onToggle }) {
   }
   const { field, row, result, scorePayload } = scoreForm(values, set, requirements)
 
-  async function saveExisting() {
-    if (!targetTopic || result.score == null) return
-    setSaving(true)
-    try {
-      const res = await fetch(scope + '/api/topic-scores', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...scorePayload, research, topic: targetTopic }),
-      })
-      const data = await res.json()
-      if (!res.ok) throw Error(data.error)
-      await refresh(true)
-      notify('已保存 V2 评分快照（' + data.grade + ' 级 · ' + data.total + '）')
-    } catch (e) {
-      notify(e.message, true)
-    } finally {
-      setSaving(false)
-    }
-  }
-
+  const [saving, saveExisting] = useScoreSave(targetTopic, scorePayload, research)
   return (
     <details className="scorecard" open={open} onToggle={(e) => onToggle?.(e.currentTarget.open)}>
       <summary>试评新选题（V2）</summary>
@@ -323,19 +339,7 @@ function ScoreCard({ seed, clearSeed, open, onToggle }) {
           按 0–100 填写 8 项 V2 维度。核心门槛：需求 ≥60、账号匹配 ≥60、内容价值 ≥50、原创差异化
           ≥50；且需来源有效、证据 A/B、素材和额度要求已核实、综合分 ≥60（C 级储备以上）。
         </small>
-        <div className="dimensions">
-          {topicDimensions.map((d) => (
-            <label key={d.key} title={d.question}>
-              <span>
-                {d.label}
-                <small className="dim-meta">
-                  {d.weight}%{d.min != null ? ' · ≥' + d.min : ''}
-                </small>
-              </span>
-              <input type="number" min="0" max="100" {...field(d.key)} />
-            </label>
-          ))}
-        </div>
+        <Dimensions field={field} />
         <label>
           评分依据 / 备注
           <input {...field('note')} maxLength={500} placeholder="可选，记录打分理由以便复盘校准" />
@@ -414,7 +418,7 @@ function ScoreCard({ seed, clearSeed, open, onToggle }) {
 }
 
 export function TopicScorePanel({ topic }) {
-  const { s, refresh, notify } = useApp()
+  const { s } = useApp()
   const latest = latestScoreFor(s, topic.id)
   const initial = latest ?? topicResearch(s, topic)
   const [values, set] = useState(() =>
@@ -423,29 +427,8 @@ export function TopicScorePanel({ topic }) {
       source_url: initial?.source_url ?? topic.source,
     }),
   )
-  const [saving, setSaving] = useState(false)
   const { field, row, result, scorePayload } = scoreForm(values, set, initial)
-
-  async function save() {
-    if (result.score == null) return
-    setSaving(true)
-    try {
-      const res = await fetch(scope + '/api/topic-scores', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...scorePayload, topic: topic.id }),
-      })
-      const data = await res.json()
-      if (!res.ok) throw Error(data.error)
-      await refresh(true)
-      notify('已保存选题评分快照（' + data.grade + ' 级 · ' + data.total + '）')
-    } catch (e) {
-      notify(e.message, true)
-    } finally {
-      setSaving(false)
-    }
-  }
-
+  const [saving, save] = useScoreSave(topic.id, scorePayload)
   return (
     <details className="production-tools">
       <summary>
@@ -454,19 +437,7 @@ export function TopicScorePanel({ topic }) {
       </summary>
       <div className="tool-fields">
         <EvidenceFields field={field} row={row} quotaRequired={Boolean(initial?.needs_quota)} />
-        <div className="dimensions">
-          {topicDimensions.map((d) => (
-            <label key={d.key} title={d.question}>
-              <span>
-                {d.label}
-                <small className="dim-meta">
-                  {d.weight}%{d.min != null ? ' · ≥' + d.min : ''}
-                </small>
-              </span>
-              <input type="number" min="0" max="100" {...field(d.key)} />
-            </label>
-          ))}
-        </div>
+        <Dimensions field={field} />
         <label>
           评分备注
           <input {...field('note')} maxLength={500} placeholder="可选，记录打分依据" />
@@ -723,16 +694,14 @@ export function WorkClock({ episode }) {
     setBusy(true)
     try {
       for (;;) {
-        const res = await fetch(scope + '/api/session', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(request),
-        })
-        const data = await res.json()
-        if (res.ok) break
-        if (res.status !== 409 || !data.code || request.replace) throw Error(data.error)
-        if (!window.confirm(data.error)) return
-        request.replace = data.code
+        try {
+          await api('session', request)
+          break
+        } catch (e) {
+          if (e.status !== 409 || !e.code || request.replace) throw e
+          if (!window.confirm(e.message)) return
+          request.replace = e.code
+        }
       }
       notify(fix || active ? '已记录本次用时' : '已开始计时')
       editTime(null)
@@ -836,8 +805,7 @@ export function Markers({ asset }) {
   const video = React.useRef()
   useEffect(() => {
     const ctrl = new AbortController()
-    fetch(scope + '/api/assets/' + asset.id + '/markers', { signal: ctrl.signal })
-      .then((r) => r.json())
+    api('assets/' + asset.id + '/markers', null, ctrl.signal)
       .then((v) => {
         if (!Array.isArray(v)) throw Error(v.error)
         load(v)

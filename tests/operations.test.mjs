@@ -240,6 +240,20 @@ test('browser: from approved version to a single timely observation, scoped pins
   await page.getByRole('link', { name: '工作台测试甲' }).click()
   await page.waitForURL(a.url + '#report')
   await summary('固定工具')
+  assert.ok(
+    await page
+      .locator('nav summary, nav label')
+      .evaluateAll((rows) =>
+        rows.every(
+          (row) =>
+            row.offsetHeight >= 40 &&
+            row.offsetLeft === rows[0].offsetLeft &&
+            row.scrollWidth <= row.clientWidth &&
+            (row.querySelector('input')?.offsetWidth ?? 16) === 16,
+        ),
+      ),
+  )
+
   await page.locator('nav label').filter({ hasText: '素材库' }).locator('input').check()
   await page.reload()
   await page.locator('nav > a[href="#assets"]').waitFor()

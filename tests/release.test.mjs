@@ -143,6 +143,8 @@ test('browser assets negotiate gzip, with plain fallback, range support and no c
   const gzip = await fetch(js, { headers: { 'Accept-Encoding': 'gzip' } })
   const raw = await fetch(js, { headers: { 'Accept-Encoding': 'gzip;q=0, identity' } })
   assert.equal(gzip.headers.get('content-encoding'), 'gzip')
+  assert.equal(page.headers.get('cache-control'), 'no-store')
+  for (const r of [gzip, raw]) assert.match(r.headers.get('cache-control'), /immutable/)
   assert.equal(gzip.headers.get('vary'), 'Accept-Encoding')
   assert.equal(raw.headers.get('content-encoding'), null)
   assert.equal(await gzip.text(), await raw.text())

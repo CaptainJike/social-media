@@ -1,3 +1,4 @@
+import { mp4Output, movInput } from '../modules/editor/inspection.mjs'
 import { cardFrame } from '../modules/editor/frame.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -76,17 +77,7 @@ export async function render(lib, dir, payload, episodes = []) {
   await mkdir(temp, { recursive: true, mode: 0o700 })
   const path = (url) => lib.files.get(url.split('/').pop())
   try {
-    const args = [
-      '-nostdin',
-      '-v',
-      'error',
-      '-protocol_whitelist',
-      'file',
-      '-f',
-      'mov',
-      '-i',
-      path(source.url),
-    ]
+    const args = ['-nostdin', '-v', 'error', ...movInput, path(source.url)]
     const filters = [
       `[0:v]scale=${frame.width}:${frame.height}:force_original_aspect_ratio=increase,crop=${frame.width}:${frame.height},setsar=1,format=yuv420p[base0]`,
     ]
@@ -95,37 +86,14 @@ export async function render(lib, dir, payload, episodes = []) {
       await writeFile(file, image)
       args.push('-loop', '1', '-framerate', '24', '-t', String(c.end - c.start), '-i', file)
       const fade = Math.min(0.18, (c.end - c.start) / 3)
+      const scale = (n) => Math.round(n * frame.scale)
+      const width = Math.max(1, scale(c.width))
+      const height = Math.max(1, scale(180))
       filters.push(
-        '[' +
-          (i + 1) +
-          `:v]scale=${Math.max(1, Math.round(c.width * frame.scale))}:${Math.max(1, Math.round(180 * frame.scale))},format=rgba,fade=t=in:st=0:d=` +
-          fade +
-          ':alpha=1,fade=t=out:st=' +
-          (c.end - c.start - fade) +
-          ':d=' +
-          fade +
-          ':alpha=1,setpts=PTS-STARTPTS+' +
-          c.start +
-          '/TB[card' +
-          i +
-          ']',
-      )
-      filters.push(
-        '[base' +
-          i +
-          '][card' +
-          i +
-          ']overlay=x=' +
-          Math.round(c.x * frame.scale) +
-          ':y=' +
-          Math.round(c.y * frame.scale) +
-          ':eof_action=pass:repeatlast=0:enable=between(t\\,' +
-          c.start +
-          '\\,' +
-          c.end +
-          ')[base' +
-          (i + 1) +
-          ']',
+        `[${i + 1}:v]scale=${width}:${height},format=rgba,fade=t=in:st=0:d=${fade}:alpha=1,` +
+          `fade=t=out:st=${c.end - c.start - fade}:d=${fade}:alpha=1,setpts=PTS-STARTPTS+${c.start}/TB[card${i}]`,
+        `[base${i}][card${i}]overlay=x=${scale(c.x)}:y=${scale(c.y)}:eof_action=pass:` +
+          `repeatlast=0:enable=between(t\\,${c.start}\\,${c.end})[base${i + 1}]`,
       )
     }
     args.push(
@@ -137,19 +105,9 @@ export async function render(lib, dir, payload, episodes = []) {
       '0:a:0?',
       '-map_metadata',
       '-1',
-      '-c:v',
-      'libx264',
-      '-preset',
-      'veryfast',
-      '-crf',
-      '17',
-      '-threads',
-      '4',
       '-c:a',
       'copy',
-      '-movflags',
-      '+faststart',
-      join(temp, 'preview.mp4'),
+      ...mp4Output(join(temp, 'preview.mp4'), '17', 'veryfast'),
     )
     await execute('ffmpeg', args, { timeout: 300000 })
     if (source.srt) await copyFile(path(source.srt), join(temp, 'preview.srt'))

@@ -6,38 +6,72 @@ import './catalog.css'
 export const previewUrl = (a) =>
   a.format === 'mov' ? scope + '/api/assets/' + a.id + '/preview' : a.url
 
+const sort = new Intl.Collator('zh').compare
+const choices = (items, select) => [...new Set(items.flatMap(select))].sort(sort)
+const groups = (a) =>
+  a.categories?.length
+    ? a.categories
+    : [a.preset ? '修复成片' : a.id?.startsWith('node-') ? 'OpenTV' : '其他素材']
+
 export function CatalogTools({ items, children }) {
+  const [limit, extend] = useState(15)
+  const more = useRef(),
+    grid = useRef()
+  const index = React.useMemo(() => new Map(), [items])
   const [query, search] = useState(''),
     [collection, group] = useState(''),
     [category, pick] = useState('')
-  const collections = [...new Set(items.flatMap((a) => a.collections || []))].sort((a, b) =>
-    a.localeCompare(b, 'zh'),
+  const collections = React.useMemo(() => choices(items, (a) => a.collections || []), [items])
+  const subset = React.useMemo(
+    () => (collection ? items.filter((a) => a.collections?.includes(collection)) : items),
+    [items, collection],
   )
-  const groups = (a) =>
-    a.categories?.length
-      ? a.categories
-      : [a.preset ? '修复成片' : a.id?.startsWith('node-') ? 'OpenTV' : '其他素材']
-  const subset = items.filter((a) => !collection || a.collections?.includes(collection))
-  const options = [...new Set(subset.flatMap(groups))].sort((a, b) => a.localeCompare(b, 'zh'))
-  const filtered = subset.filter(
-    (a) =>
-      (!category || groups(a).includes(category)) &&
-      [
-        a.title,
-        a.desc,
-        ...groups(a),
-        ...(a.collections || []),
-        ...(a.aliases || []),
-        ...(a.parts || []).flatMap((p) => [p.code, p.label, p.use_case]),
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
-  )
+  const options = React.useMemo(() => choices(subset, groups), [subset])
+  const term = query.trim().toLowerCase()
+  function matches(a) {
+    if (category && !groups(a).includes(category)) return false
+    if (!term) return true
+    if (!index.has(a))
+      index.set(
+        a,
+        [
+          a.title,
+          a.desc,
+          ...groups(a),
+          ...(a.collections || []),
+          ...(a.aliases || []),
+          ...(a.parts || []).flatMap((p) => [p.code, p.label, p.use_case]),
+        ]
+          .join(' ')
+          .toLowerCase(),
+      )
+    return index.get(a).includes(term)
+  }
+  const filtered = term || category ? subset.filter(matches) : subset
+  // Filter the whole library but mount media only as it approaches the viewport.
+  const next = () => extend(limit + 15)
+  useEffect(() => {
+    if (!grid.current || !window.IntersectionObserver) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const { target, isIntersecting } of entries) {
+          if (!isIntersecting) continue
+          observer.unobserve(target)
+          if (target === more.current) next()
+          else target.preload = 'metadata'
+        }
+      },
+      { rootMargin: '120px' },
+    )
+    if (more.current) observer.observe(more.current)
+    for (const video of grid.current.querySelectorAll('video[data-thumbnail][preload="none"]'))
+      observer.observe(video)
+    return () => observer.disconnect()
+  }, [limit, items, term, collection, category])
   if (!items.length) return null
   return (
     <>
-      <div className="catalog-bar catalog-filter">
+      <div className="catalog-bar catalog-filter" onChange={() => extend(15)}>
         <input
           aria-label="搜索素材"
           type="search"
@@ -77,6 +111,7 @@ export function CatalogTools({ items, children }) {
               pick('')
               group('')
               search('')
+              extend(15)
             }}
           >
             重置
@@ -84,9 +119,16 @@ export function CatalogTools({ items, children }) {
         )}
       </div>
       {filtered.length ? (
-        children(filtered)
+        <div className="assetgrid" ref={grid}>
+          {filtered.slice(0, limit).map(children)}
+        </div>
       ) : (
         <p className="info">没有符合条件的素材，请调整筛选条件。</p>
+      )}
+      {limit < filtered.length && (
+        <button ref={more} onClick={next}>
+          加载更多素材
+        </button>
       )}
     </>
   )

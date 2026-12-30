@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { realpathSync } from 'node:fs'
-import { videoSource } from './inspection.mjs'
+import { audioInput, videoSource, streamsOf, mp4Output } from './inspection.mjs'
 import { sources, check } from '../../storage/storyboards.mjs'
 
 const exec = promisify(execFile)
@@ -20,12 +20,7 @@ async function still(file, signal) {
     '-i',
     file,
   ]
-  const { stdout } = await exec(
-    'ffprobe',
-    ['-v', 'error', '-show_entries', 'stream=width,height,codec_name', '-of', 'json', ...args],
-    { signal, timeout: 12000 },
-  )
-  const info = JSON.parse(stdout).streams[0]
+  const [info] = await streamsOf(args, 'width,height,codec_name', signal)
   check(
     info &&
       ['mjpeg', 'png', 'webp'].includes(info.codec_name) &&
@@ -42,7 +37,7 @@ export async function timeline(lib, episode, board, kind, signal) {
   let frames = 0
   const shots = [],
     cache = new Map()
-  for (const [i, row] of board.shots.entries()) {
+  async function prepare(row, i) {
     const label = '第 ' + (i + 1) + ' 镜'
     const s = {
       ...row,
@@ -53,29 +48,35 @@ export async function timeline(lib, episode, board, kind, signal) {
     frames += row.frames
     s.end = frames / rate
     shots.push(s)
-    if (!row.asset && kind === 'opentv') continue
+    if (!row.asset && kind === 'opentv') return
     const source = catalog.get(row.asset)
     const file = lib.files.get(row.asset)
     check(source && file && realpathSync(file) === file, label + '缺少素材，请重新选择')
-    if (!cache.has(file)) {
-      try {
-        cache.set(
-          file,
-          source.video
-            ? await videoSource(lib, row.asset, signal, [source])
-            : await still(file, signal),
-        )
-      } catch (e) {
-        check(false, label + ' · ' + (e.status ? e.message : '请检查素材是否完整或已移走'))
-      }
-    }
-    const { args, info } = cache.get(file)
+    if (!cache.has(file))
+      cache.set(
+        file,
+        source.video ? videoSource(lib, row.asset, signal, source) : still(file, signal),
+      )
+    const { args, info } = await cache
+      .get(file)
+      .catch((e) =>
+        check(false, label + ' · ' + (e.status ? e.message : '请检查素材是否完整或已移走')),
+      )
     Object.assign(s, { file, args, info, video: source.video })
     if (s.video)
       check(
         s.offsetFrames + s.frames <= Math.round(info.duration * rate),
         label + '超出视频长度（' + info.duration.toFixed(2) + ' 秒），请缩短时长或提前入点',
       )
+  }
+  // Bound concurrent probes and report the earliest failed shot in timeline order.
+  for (let i = 0; i < board.shots.length; i += 4) {
+    signal?.throwIfAborted()
+    const results = await Promise.allSettled(
+      board.shots.slice(i, i + 4).map((row, j) => prepare(row, i + j)),
+    )
+    const failure = results.find((r) => r.status === 'rejected')
+    if (failure) throw failure.reason
   }
   const first = shots.find((s) => s.info)?.info
   const even = (n) => Math.floor(n / 2) * 2
@@ -100,87 +101,33 @@ export async function timeline(lib, episode, board, kind, signal) {
 export async function assemble(plan, target, signal) {
   const { shots, width, height, frames, rate, sound } = plan
   const args = ['-v', 'error', '-nostdin', '-n', '-filter_complex_threads', '2']
+  const size = `${width}:${height}`
   const filters = []
   let chain = ''
   for (const [i, s] of shots.entries()) {
     args.push('-threads', '1')
     if (s.video) args.push('-ss', String(s.offset), '-t', String(s.duration + 0.1))
     args.push(...s.args)
-    const box =
-      'scale=' +
-      width +
-      ':' +
-      height +
-      ':force_original_aspect_ratio=decrease:force_divisible_by=2,pad=' +
-      width +
-      ':' +
-      height +
-      ':(ow-iw)/2:(oh-ih)/2,setsar=1'
+    const timing = s.video ? `fps=${rate}` : 'loop=loop=-1:size=1:start=0'
     filters.push(
-      '[' +
-        i +
-        ':v:0]setpts=PTS-STARTPTS,' +
-        box +
-        ',format=yuv420p,' +
-        (s.video ? 'fps=' + rate + ',' : 'loop=loop=-1:size=1:start=0,') +
-        'tpad=stop_mode=clone:stop=2,trim=end_frame=' +
-        s.frames +
-        ',settb=1/' +
-        rate +
-        ',setpts=N[v' +
-        i +
-        ']',
+      `[${i}:v:0]setpts=PTS-STARTPTS,scale=${size}:force_original_aspect_ratio=decrease:force_divisible_by=2,` +
+        `pad=${size}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,${timing},` +
+        `tpad=stop_mode=clone:stop=2,trim=end_frame=${s.frames},settb=1/${rate},setpts=N[v${i}]`,
     )
-    chain += '[v' + i + ']'
+    chain += `[v${i}]`
     if (sound) {
       filters.push(
-        (s.info.audio
-          ? '[' + i + ':a:0]aresample=48000,aformat=channel_layouts=stereo,apad'
-          : 'anullsrc=r=48000:cl=stereo') +
-          ',atrim=end_sample=' +
-          s.frames * 1600 +
-          ',asetpts=N/SR/TB[a' +
-          i +
-          ']',
+        `${audioInput(i, s.info)},atrim=end_sample=${s.frames * 1600},asetpts=N/SR/TB[a${i}]`,
       )
-      chain += '[a' + i + ']'
+      chain += `[a${i}]`
     }
   }
   filters.push(chain + 'concat=n=' + shots.length + ':v=1:a=' + (sound ? '1[v][a]' : '0[v]'))
   args.push('-filter_complex', filters.join(';'), '-map', '[v]')
   if (sound) args.push('-map', '[a]', '-c:a', 'aac', '-b:a', '192k')
-  args.push(
-    '-r',
-    String(rate),
-    '-c:v',
-    'libx264',
-    '-preset',
-    'fast',
-    '-threads',
-    '4',
-    '-crf',
-    '15',
-    '-pix_fmt',
-    'yuv420p',
-    '-movflags',
-    '+faststart',
-    target,
-  )
+  args.push('-r', String(rate), ...mp4Output(target))
   await exec('ffmpeg', args, { signal, timeout: 900000 })
-  const { stdout } = await exec(
-    'ffprobe',
-    [
-      '-v',
-      'error',
-      '-show_entries',
-      'stream=codec_type,width,height,nb_frames,duration',
-      '-of',
-      'json',
-      target,
-    ],
-    { signal, timeout: 12000 },
-  )
-  const { streams } = JSON.parse(stdout)
+  const streams = await streamsOf([target], 'codec_type,width,height,nb_frames,duration', signal)
   const video = streams.find((x) => x.codec_type === 'video'),
     audio = streams.find((x) => x.codec_type === 'audio')
   check(

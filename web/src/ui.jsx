@@ -83,21 +83,23 @@ export function isFirstProject(s) {
 }
 // Keep the shell and any open form mounted while an optional tool loads.
 export function deferred(load, name) {
-  const Component = React.lazy(async () => {
-    try {
-      return { default: (await load())[name] }
-    } catch {
-      return {
-        default: () => <p role="alert">组件未能加载。请保留未保存的内容，检查工作台后刷新页面。</p>,
-      }
-    }
-  })
+  let loaded
   return function Deferred(props) {
-    return (
-      <React.Suspense fallback={<p role="status">正在载入…</p>}>
-        <Component {...props} />
-      </React.Suspense>
-    )
+    const [View, setView] = React.useState(() => loaded)
+    useEffect(() => {
+      if (View) return
+      load().then(
+        (module) => {
+          loaded = module[name]
+          setView(() => loaded)
+        },
+        () =>
+          setView(() => () => (
+            <p role="alert">组件未能加载。请保留未保存的内容，检查工作台后刷新页面。</p>
+          )),
+      )
+    }, [View])
+    return View ? <View {...props} /> : <p role="status">正在载入…</p>
   }
 }
 export function IconTile({ kind }) {

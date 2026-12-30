@@ -64,9 +64,20 @@ export function Galaxy({ cloud = false }) {
         }
       }
     }
-    const watcher = new ResizeObserver(paint)
+    // Keep the first interactive frame free of decorative drawing.
+    let pending
+    const watcher = new ResizeObserver(() => {
+      if (!pending)
+        pending = requestAnimationFrame(() => {
+          pending = 0
+          paint()
+        })
+    })
     watcher.observe(canvas)
-    return () => watcher.disconnect()
+    return () => {
+      watcher.disconnect()
+      cancelAnimationFrame(pending)
+    }
   }, [cloud])
   return <canvas className="galaxy" ref={ref} aria-hidden="true" />
 }

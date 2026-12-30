@@ -69,6 +69,8 @@ export function serveAsset(req, res, path) {
     res.writeHead(404, { 'Content-Type': 'text/plain;charset=utf-8' }).end('请重新构建工作台')
     return true
   }
+  if (/-[\w-]{8}\.(js|css)$/.test(path))
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
   res.setHeader('Vary', 'Accept-Encoding')
   const gzip = req.headers['accept-encoding']
     ?.split(',')
@@ -118,6 +120,16 @@ async function canvasOnline(port) {
     return false
   }
 }
+export function localRequest(req) {
+  const { host, origin } = req.headers
+  const port = req.socket.localPort
+  return (
+    (host === '127.0.0.1:' + port || host === 'localhost:' + port) &&
+    (req.url === '/' || req.headers['sec-fetch-site'] !== 'cross-site') &&
+    (!origin || origin === 'http://' + host)
+  )
+}
+
 export function server(
   root,
   dir,
@@ -165,14 +177,7 @@ export function server(
           ),
         )
     try {
-      const host = req.headers.host,
-        port = req.socket.localPort
-      if (
-        !['127.0.0.1:' + port, 'localhost:' + port].includes(host) ||
-        (req.url !== '/' && req.headers['sec-fetch-site'] === 'cross-site') ||
-        (req.headers.origin && req.headers.origin !== 'http://' + host)
-      )
-        return json({ error: '仅允许本机同源访问' }, 403)
+      if (!localRequest(req)) return json({ error: '仅允许本机同源访问' }, 403)
       const path = req.url.split('?')[0]
       if (path === '/api/knowledge/templates' && req.method === 'GET') return json(templates(db.db))
       if (path === '/api/knowledge' && req.method === 'GET') {

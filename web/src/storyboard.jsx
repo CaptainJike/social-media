@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { ratios } from '../../modules/topics/preferences.mjs'
 import { preflight } from '../../modules/topics/preflight.mjs'
-import { scope } from './scope'
+import { api } from './scope'
 import { uploadAsset } from './asset-upload'
 import { IconButton, useApp, versions, versionLabel } from './ui'
 import { RuntimeTools } from './runtime'
@@ -40,21 +40,6 @@ function splitScript(script) {
     if (line) lines.push(line)
   }
   return lines
-}
-async function api(path, body, signal) {
-  const res = await fetch(scope + '/api/' + path, {
-    signal,
-    ...(body
-      ? {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        }
-      : {}),
-  })
-  const data = await res.json()
-  if (!res.ok) throw Error(data.error)
-  return data
 }
 export function Storyboard({ id }) {
   const { s } = useApp()
@@ -125,9 +110,10 @@ function Board({ episode: e, initial }) {
     controller = useRef()
   const { script, shots, ratio, revision } = board
   const shot = shots[selected]
-  const media = sources.find((a) => a.id === shot?.asset)
+  const byId = React.useMemo(() => new Map(sources.map((a) => [a.id, a])), [sources])
+  const media = byId.get(shot?.asset)
   const frames = shots.reduce((n, x) => n + x.frames, 0)
-  const missing = shots.filter((x) => !sources.some((a) => a.id === x.asset)).length
+  const missing = shots.filter((x) => !byId.has(x.asset)).length
   const changed = script !== scriptOf(shots)
   const check = preflight({ title: e.title, text: script, tags: '', options: s.options })
   const locked = !!busy
@@ -136,7 +122,7 @@ function Board({ episode: e, initial }) {
   const canCut = shots.length && !changed && !missing
   const own = e.id
   const returned = versions(s).filter((v) => v.returned && v.episode.id === own)
-  const bound = sources.filter((a) => a.group !== '素材库')
+  const bound = sources.some((a) => a.group !== '素材库')
   useEffect(() => {
     if (!dirty && !locked) return
     const warn = (ev) => {
@@ -192,10 +178,7 @@ function Board({ episode: e, initial }) {
         used.add(found)
         return shots[found]
       }
-      return blank(
-        line,
-        !i && !shots.length && sources.some((a) => a.id === topic?.asset) ? topic.asset : '',
-      )
+      return blank(line, !i && !shots.length && byId.has(topic?.asset) ? topic.asset : '')
     })
     if (
       shots.some((x, j) => !used.has(j) && (x.asset || x.visual)) &&
@@ -283,10 +266,20 @@ function Board({ episode: e, initial }) {
     v.currentTime = seconds(shot.offsetFrames)
     v.play().catch(() => fail('预览失败，请检查视频格式'))
   }
-  const candidates = sources.filter(
-    (a) =>
-      a.id === shot?.asset ||
-      (a.title + ' ' + a.group).toLowerCase().includes(search.trim().toLowerCase()),
+  const term = search.trim().toLowerCase()
+  const options = React.useMemo(
+    () =>
+      sources
+        .filter(
+          (a) =>
+            !term || a.id === shot?.asset || (a.title + ' ' + a.group).toLowerCase().includes(term),
+        )
+        .map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.group} · {a.title}
+          </option>
+        )),
+    [sources, term, shot?.asset],
   )
   let at = 0
   return (
@@ -388,7 +381,7 @@ function Board({ episode: e, initial }) {
               </div>
               <div className="shot-list">
                 {shots.map((x, i) => {
-                  const src = sources.find((a) => a.id === x.asset)
+                  const src = byId.get(x.asset)
                   const start = seconds(at)
                   at += x.frames
                   return (
@@ -550,15 +543,11 @@ function Board({ episode: e, initial }) {
               >
                 <option value="">选择素材</option>
                 {shot.asset && !media && <option value={shot.asset}>素材已失效，请重新选择</option>}
-                {candidates.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.group} · {a.title}
-                  </option>
-                ))}
+                {options}
               </select>
               <small>
                 从本镜起依次填入空位，已有素材保留。
-                {bound.length > 0 && '可直接选择已关联的 OpenTV 素材。'}
+                {bound && '可直接选择已关联的 OpenTV 素材。'}
               </small>
             </section>
           </fieldset>

@@ -1,7 +1,7 @@
 import { RuntimeTools } from './runtime'
 import React, { useState } from 'react'
 import { Layers, Workflow, Terminal, Unplug, CheckCircle2 } from 'lucide-react'
-import { scope } from './scope'
+import { api } from './scope'
 import { useApp, Field } from './ui'
 import { ratios, languages, currencies } from '../../modules/topics/preferences.mjs'
 
@@ -14,13 +14,7 @@ function useSave() {
     lock(true)
     set(null)
     try {
-      const r = await fetch(scope + '/api/' + endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...body, revision: s.settingsRevision }),
-      })
-      const data = await r.json()
-      if (!r.ok) throw Error(data.error)
+      await api(endpoint, { ...body, revision: s.settingsRevision })
       if (body.op === 'check') {
         set('工程文件检查通过，可以关联。')
         return
@@ -276,7 +270,7 @@ export function Preferences() {
   return (
     <form onSubmit={submit} className="account-rules">
       <h3>选题与复盘</h3>
-      <Field label="栏目（逗号分隔）" name="kinds" value={o.kinds.join('，')} required />
+      <Field label="栏目（逗号分隔）" name="kinds" multi value={o.kinds.join('，')} required />
       <Field label="热点 RSS（公开 HTTPS 地址，留空关闭）" name="feed" value={o.feed} type="url" />
       <div className="pair">
         <Field

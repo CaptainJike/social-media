@@ -1,4 +1,4 @@
-import { scope } from './scope'
+import { scope, api } from './scope'
 import { AccountPicker } from './accounts'
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -10,6 +10,9 @@ import {
   MonitorPlay,
   Captions,
   Wallet,
+  BriefcaseBusiness,
+  Layers3,
+  Pin,
   ChartNoAxesCombined,
   LibraryBig,
   RefreshCw,
@@ -126,23 +129,29 @@ function Navigation({ current, count, close, mini }) {
       {primary.map((key) => link(pages.find((x) => x[0] === key)))}
       {secondary.filter(([key]) => pins.includes(key)).map(link)}
       {[
-        ['选题工具', ['breakdowns', 'knowledge', 'atlas']],
-        ['制作工具', ['assets', 'captions', 'review']],
-        ['经营工具', ['fees']],
-      ].map(([label, keys]) => {
+        ['选题工具', Lightbulb, ['breakdowns', 'knowledge', 'atlas']],
+        ['制作工具', Layers3, ['assets', 'captions', 'review']],
+        ['经营工具', BriefcaseBusiness, ['fees']],
+      ].map(([label, Icon, keys]) => {
         const items = secondary.filter(([key]) => keys.includes(key) && !pins.includes(key))
         if (mini) return items.map(link)
         return (
           items.length > 0 && (
             <details key={label} open={items.some(([key]) => key === current)}>
-              <summary>{label}</summary>
+              <summary>
+                <Icon />
+                {label}
+              </summary>
               {items.map(link)}
             </details>
           )
         )
       })}
       <details className="nav-tools">
-        <summary>固定工具</summary>
+        <summary>
+          <Pin />
+          固定工具
+        </summary>
         {secondary.map(([key, , label]) => (
           <label key={key}>
             <input
@@ -180,9 +189,7 @@ function App() {
       pending.current = true
       lock(true)
       try {
-        const r = await fetch(scope + '/api/state')
-        const next = await r.json()
-        if (!r.ok) throw Error(next.error)
+        const next = await api('state')
         update(next)
         document.title = next.account.name + ' · Social Media'
         if (!silent) notify('已同步本地项目和导出文件')
@@ -205,11 +212,9 @@ function App() {
       if (reading || pending.current || document.hidden) return
       reading = true
       try {
-        const response = await fetch(scope + '/api/returns', { signal: controller.signal })
-        if (!response.ok || (await response.json()).token === token || pending.current) return
-        const fresh = await fetch(scope + '/api/state', { signal: controller.signal })
-        if (!fresh.ok) return
-        const data = await fresh.json()
+        const current = await api('returns', null, controller.signal)
+        if (current.token === token || pending.current) return
+        const data = await api('state', null, controller.signal)
         // Do not interrupt a form submit or replace a newer local change.
         if (!pending.current && !controller.signal.aborted)
           update((old) =>
@@ -234,13 +239,7 @@ function App() {
     pending.current = true
     lock(true)
     try {
-      const r = await fetch(scope + '/api/action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...action, revision: s.revision }),
-      })
-      const data = await r.json()
-      if (!r.ok) throw Error(data.error)
+      const data = await api('action', { ...action, revision: s.revision })
       update((old) => ({ ...old, ...data }))
       notify(message)
       return data
@@ -333,7 +332,7 @@ function App() {
             </a>
             {scope && <AccountPicker page={current[0]} />}
             <Navigation
-              mini={mini}
+              mini={mini && !menu}
               current={current[0]}
               count={count}
               close={() => toggle(false)}

@@ -1,5 +1,5 @@
 import { cardFrame } from '../../modules/editor/frame.mjs'
-import { scope } from './scope'
+import { api } from './scope'
 import React, { useMemo, useRef, useState } from 'react'
 import { Trash2, Plus, Film, Clock, LoaderCircle } from 'lucide-react'
 import { useApp, projectFor, Modal, stamp } from './ui'
@@ -113,18 +113,12 @@ export function Composer({ v, time, close }) {
     busy(true)
     fail('')
     try {
-      const r = await fetch(scope + '/api/render', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          episode: v.episode.id,
-          project: p?.id,
-          source: original.key,
-          cards: layers,
-        }),
+      const data = await api('render', {
+        episode: v.episode.id,
+        project: p?.id,
+        source: original.key,
+        cards: layers,
       })
-      const data = await r.json()
-      if (!r.ok) throw Error(data.error)
       await refresh()
       close()
       location.hash = 'review/' + data.id

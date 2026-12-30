@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { scope } from './scope'
+import { scope, api } from './scope'
 import { useApp, Modal } from './ui'
 
 export function useChoice(name) {
@@ -32,20 +32,18 @@ export function Agenda() {
     async function load() {
       const request = ++n
       try {
-        const reply = await fetch('/api/accounts')
-        if (!reply.ok) throw Error()
-        const { accounts } = await reply.json()
-        const ids = [
-          s.account.id,
-          ...picked.filter((id) => id !== s.account.id && accounts.some((x) => x.id === id)),
-        ]
-        const r = await fetch(scope + '/api/agenda', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ids }),
+        const list = fetch('/api/accounts').then((r) => {
+          if (!r.ok) throw Error()
+          return r.json()
         })
-        if (!r.ok) throw Error()
-        const results = await r.json()
+        const ids = [s.account.id]
+        if (picked.length) {
+          const { accounts } = await list
+          ids.push(
+            ...picked.filter((id) => id !== s.account.id && accounts.some((x) => x.id === id)),
+          )
+        }
+        const [{ accounts }, results] = await Promise.all([list, api('agenda', { ids })])
         if (request === n) set({ ...results, choices: accounts })
       } catch {
         if (request === n) set({ error: true })

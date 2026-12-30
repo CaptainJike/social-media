@@ -2,7 +2,7 @@ import { WorkClock, Markers, ScriptCheck } from './production'
 import { Footage } from './footage'
 import { AssetActions, CatalogTools, previewUrl } from './catalog'
 import { uploadAsset } from './asset-upload'
-import { scope } from './scope'
+import { scope, api } from './scope'
 import React, { useState } from 'react'
 import {
   ExternalLink,
@@ -54,12 +54,7 @@ function Destinations({ episode }) {
     if (saving) return
     save(true)
     try {
-      const r = await fetch(scope + '/api/concat-route', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ episode: episode.id, path, remove }),
-      })
-      if (!r.ok) throw Error((await r.json()).error)
+      await api('concat-route', { episode: episode.id, path, remove })
       await refresh()
       notify(remove ? '已停止回传，历史版本保留' : '已关联，开始检查工程中的成片')
     } catch (err) {
@@ -465,20 +460,23 @@ export function Assets({ id }) {
     show(null)
     if (id) location.hash = 'assets'
   }
-  const items = [
-    ...s.assets,
-    ...s.projects.flatMap((p) =>
-      p.nodes
-        .filter((n) => n.type === 'audio' && n.media)
-        .map((n) => ({
-          title: n.label || p.name,
-          desc: p.name + ' · OpenTV 音频',
-          type: 'audio',
-          url: n.media,
-          id: 'node-' + p.id + '-' + n.id,
-        })),
-    ),
-  ]
+  const items = React.useMemo(
+    () => [
+      ...s.assets,
+      ...s.projects.flatMap((p) =>
+        p.nodes
+          .filter((n) => n.type === 'audio' && n.media)
+          .map((n) => ({
+            title: n.label || p.name,
+            desc: p.name + ' · OpenTV 音频',
+            type: 'audio',
+            url: n.media,
+            id: 'node-' + p.id + '-' + n.id,
+          })),
+      ),
+    ],
+    [s.assets, s.projects],
+  )
   return (
     <>
       <div className="section">
@@ -498,37 +496,34 @@ export function Assets({ id }) {
         <Empty text="这个账号还没有素材。可导入图片、音频或 MP4，单个文件不超过 512 MiB。" />
       )}
       <CatalogTools items={items}>
-        {(filtered) => (
-          <div className="assetgrid">
-            {filtered.map((a) => (
-              <button className="panel asset" key={a.id} onClick={() => show(a)}>
-                <span className={'thumb ' + a.id}>
-                  {a.type === 'image' ? (
-                    <img loading="lazy" src={a.url} alt="" />
-                  ) : a.type === 'video' ? (
-                    <video
-                      muted
-                      preload={a.format === 'mov' ? 'none' : 'metadata'}
-                      playsInline
-                      src={previewUrl(a) + '#t=0.2'}
-                    />
-                  ) : a.type === 'audio' ? (
-                    <Headphones size={38} />
-                  ) : (
-                    <FileText size={36} />
-                  )}
-                  {a.usage === 'overlay' && <b>透明 · MOV</b>}
-                </span>
-                <strong>{a.title}</strong>
-                {a.collections?.length > 0 && <small>{a.collections.join(' · ')}</small>}
-                <small>
-                  {[a.categories?.join(' · ') || a.desc, a.format?.toUpperCase()]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </small>
-              </button>
-            ))}
-          </div>
+        {(a) => (
+          <button className="panel asset" key={a.id} onClick={() => show(a)}>
+            <span className={'thumb ' + a.id}>
+              {a.type === 'image' ? (
+                <img loading="lazy" src={a.url} alt="" />
+              ) : a.type === 'video' ? (
+                <video
+                  muted
+                  data-thumbnail={a.format === 'mov' ? undefined : ''}
+                  preload={a.format === 'mov' || window.IntersectionObserver ? 'none' : 'metadata'}
+                  playsInline
+                  src={previewUrl(a) + '#t=0.2'}
+                />
+              ) : a.type === 'audio' ? (
+                <Headphones size={38} />
+              ) : (
+                <FileText size={36} />
+              )}
+              {a.usage === 'overlay' && <b>透明 · MOV</b>}
+            </span>
+            <strong>{a.title}</strong>
+            {a.collections?.length > 0 && <small>{a.collections.join(' · ')}</small>}
+            <small>
+              {[a.categories?.join(' · ') || a.desc, a.format?.toUpperCase()]
+                .filter(Boolean)
+                .join(' · ')}
+            </small>
+          </button>
         )}
       </CatalogTools>
       {s.concat?.length > 0 && (

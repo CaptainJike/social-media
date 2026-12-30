@@ -49,6 +49,7 @@ def font(size):
     return ImageFont.truetype(path, size, index=index)
 
 
+@lru_cache(16)
 def plate(width):
     # Tapered translucent glass with open corner strokes. No badge above the text.
     w = width
@@ -63,7 +64,7 @@ def plate(width):
         (45, 142),
         (9, 106),
     ]
-    y, x = np.mgrid[:h, :w]
+    y, x = np.ogrid[:h, :w]
     v = np.clip(x / w, 0, 1)
     bg = np.zeros((h, w, 4), np.uint8)
     bg[:, :, 0] = 10 + 16 * v
@@ -101,7 +102,6 @@ class HUD:
         self.cues = cues
         self.starts = [c["start"] for c in cues]
         self.idx = -1
-        self.cache = {}
 
     @classmethod
     def load(cls, path):
@@ -109,14 +109,23 @@ class HUD:
 
     def layout(self, i):
         self.idx = i
-        self.cache.clear()
+        self.blend_count = None
         text = self.cues[i]["text"]
         size = 68
         while size > 30 and font(size).getlength(text) > 752:
             size -= 1
         self.face = font(size)
         self.width = min(840, max(492, 2 * round((self.face.getlength(text) + 86) / 2)))
-        self.panel = plate(self.width)
+        # The text and background are identical for all word highlights of this cue.
+        self.panel = plate(self.width).copy()
+        self.left_text = (self.width - self.face.getlength(text)) / 2
+        draw = ImageDraw.Draw(self.panel)
+        draw.text((self.left_text, 85), text, font=self.face, fill="#071630",
+                  stroke_width=3, stroke_fill="#071630", anchor="lm")
+        draw.text((self.left_text, 82), text, font=self.face, fill="#FAFCFF",
+                  stroke_width=1, anchor="lm")
+        self.lit = None
+        self.highlighted = 0
         width, height = self.frame
         unit = min(width, height) / 1080
         self.scale = min(self.style.get("size", 100) / 100, 1056 / self.width) * unit
@@ -128,58 +137,32 @@ class HUD:
         )
 
     def slide(self, cue, count):
-        if count not in self.cache:
-            txt = cue["text"]
-            panel = self.panel.copy()
-            left = (self.width - self.face.getlength(txt)) / 2
-            baseline = 82
-            # Draw complete runs to keep the font's Latin spacing intact.
-            keys = cue["keys"][:count]
-            d = ImageDraw.Draw(panel)
-            d.text(
-                (left, baseline + 3),
-                txt,
-                font=self.face,
-                fill="#071630",
-                stroke_width=3,
-                stroke_fill="#071630",
-                anchor="lm",
-            )
-            d.text(
-                (left, baseline),
-                txt,
-                font=self.face,
-                fill="#FAFCFF",
-                stroke_width=1,
-                anchor="lm",
-            )
-            lit = Image.new("RGBA", panel.size)
-            marks = ImageDraw.Draw(lit)
-            for k in keys:
-                x = left + self.face.getlength(txt[: k["lo"]])
-                marks.text(
-                    (x, baseline),
-                    k["word"],
-                    font=self.face,
-                    anchor="lm",
-                    fill=self.color,
-                    stroke_width=1,
-                )
-            if keys:
-                glow = lit.filter(ImageFilter.GaussianBlur(6))
-                glow.putalpha(glow.getchannel("A").point(lambda a: a * 0.37))
-                panel = Image.alpha_composite(Image.alpha_composite(panel, glow), lit)
-            if self.scale != 1:
-                panel = panel.resize((self.w, self.h), Image.Resampling.LANCZOS)
-            self.cache[count] = panel
-        return self.cache[count]
+        panel = self.panel
+        if count:
+            if self.lit is None or count < self.highlighted:
+                self.lit = Image.new("RGBA", panel.size)
+                self.highlighted = 0
+            marks = ImageDraw.Draw(self.lit)
+            for key in cue["keys"][self.highlighted:count]:
+                x = self.left_text + self.face.getlength(cue["text"][: key["lo"]])
+                marks.text((x, 82), key["word"], font=self.face, anchor="lm",
+                           fill=self.color, stroke_width=1)
+            self.highlighted = count
+            glow = self.lit.filter(ImageFilter.GaussianBlur(6))
+            glow.putalpha(glow.getchannel("A").point(lambda a: a * 0.37))
+            panel = Image.alpha_composite(Image.alpha_composite(panel, glow), self.lit)
+        if self.scale != 1:
+            panel = panel.resize((self.w, self.h), Image.Resampling.LANCZOS)
+        return panel
 
     def layer(self, cue, count):
-        if ("blend", count) not in self.cache:
+        if count != self.blend_count:
             rgba = np.asarray(self.slide(cue, count))
             opacity = rgba[:, :, 3:4].astype(np.float32) / 255
-            self.cache["blend", count] = (rgba[:, :, 2::-1] * opacity, 1 - opacity)
-        return self.cache["blend", count]
+            self.blend = rgba[:, :, 2::-1] * opacity, np.repeat(1 - opacity, 3, axis=2)
+            self.scratch = np.empty_like(self.blend[0])
+            self.blend_count = count
+        return self.blend
 
     def paint(self, frame, t):
         i = bisect.bisect_right(self.starts, t) - 1
@@ -193,7 +176,8 @@ class HUD:
         count = sum(k["start"] <= t + 0.001 for k in cue["keys"])
         rgb, remain = self.layer(cue, count)
         roi = frame[self.top : self.top + self.h, self.left : self.left + self.w]
-        roi[:] = rgb + roi * remain
+        np.multiply(roi, remain, out=self.scratch)
+        np.add(rgb, self.scratch, out=roi, casting="unsafe")
         # A time rail follows the line. Each diamond corresponds to a spoken keyword.
         span = max(0.01, cue["end"] - cue["start"])
 

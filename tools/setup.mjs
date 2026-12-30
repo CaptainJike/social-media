@@ -1,11 +1,11 @@
 import { existsSync, readFileSync, writeFileSync, statfsSync, accessSync, constants } from 'node:fs'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { promisify } from 'node:util'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { python, manifest, capabilities, enhancementPath, speechDir, windows } from './runtime.mjs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 process.chdir(fileURLToPath(new URL('../', import.meta.url)))
-const mode = process.argv[2] || 'setup'
 const packages = {
   captions: ['flask', 'numpy', 'opencv-python-headless', 'pillow'],
   recognition: ['jieba', 'opencc-python-reimplemented', 'faster-whisper', 'numpy'],
@@ -32,9 +32,6 @@ function run(name, args) {
   const result = spawnSync(name, args, { stdio: 'inherit', shell: windows && name === 'npm' })
   if (result.status !== 0) throw Error(name + ' 执行失败，请检查依赖或网络')
 }
-function available(command) {
-  return spawnSync(command, ['-version'], { stdio: 'ignore' }).status === 0
-}
 function fingerprint(names) {
   const hash = createHash('sha256')
   for (const name of names) hash.update(name).update('\0').update(readFileSync(name)).update('\0')
@@ -44,7 +41,7 @@ function stamp(path) {
   return existsSync(path) ? readFileSync(path, 'utf8') : ''
 }
 
-function prepare() {
+function prepare(mode) {
   const installKey = [
     process.platform,
     process.arch,
@@ -117,12 +114,16 @@ function prepare() {
   return install ? () => writeFileSync(installStamp, installKey) : false
 }
 
-function ready() {
+export async function ready(mode) {
   const [v, minor] = process.versions.node.split('.').map(Number)
   if (v < 22 || (v === 22 && minor < 19)) throw Error('请先安装 Node.js 22.19 或以上版本')
-  if (!available('ffmpeg') || !available('ffprobe'))
+  try {
+    const run = promisify(execFile)
+    await Promise.all(['ffmpeg', 'ffprobe'].map((name) => run(name, ['-version'])))
+  } catch {
     throw Error('请先安装 FFmpeg（含 FFprobe）并加入 PATH')
-  const finish = ['setup', 'ensure'].includes(mode) && prepare()
+  }
+  const finish = ['setup', 'ensure'].includes(mode) && prepare(mode)
   if (mode === 'ensure' && !finish) return
   if (!existsSync(python) || !existsSync('dist/index.html'))
     throw Error('请在项目根目录运行 npm run setup')
@@ -205,9 +206,8 @@ print("字体渲染正常 ·",font_source()[0])`,
   console.log('品牌增强 · ' + (verified ? '权重校验通过' : '可选，未提供已校验的专用权重'))
   if (finish) finish()
 }
-try {
-  ready()
-} catch (e) {
-  console.error(e.message)
-  process.exitCode = 1
-}
+if (import.meta.main)
+  ready(process.argv[2] || 'setup').catch((e) => {
+    console.error(e.message)
+    process.exitCode = 1
+  })

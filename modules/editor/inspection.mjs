@@ -8,37 +8,54 @@ const size = 180 * 320
 const fps = 2
 const round = (value) => Math.round(value * 1000) / 1000
 
+export const movInput = ['-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0', '-i']
+
+export async function streamsOf(args, fields, signal, timeout = 12000) {
+  const { stdout } = await exec(
+    'ffprobe',
+    ['-v', 'error', '-show_entries', 'stream=' + fields, '-of', 'json', ...args],
+    { signal, timeout },
+  )
+  return JSON.parse(stdout).streams
+}
+
+export function mp4Output(target, quality = '15', preset = 'fast') {
+  return [
+    '-c:v',
+    'libx264',
+    '-threads',
+    '4',
+    '-preset',
+    preset,
+    '-crf',
+    quality,
+    '-pix_fmt',
+    'yuv420p',
+    '-movflags',
+    '+faststart',
+    target,
+  ]
+}
+
 function requireInput(ok, message) {
   if (!ok) throw Object.assign(Error(message), { status: 400 })
 }
-export async function videoSource(lib, id, signal, selected = []) {
+export async function videoSource(lib, id, signal, selected) {
   requireInput(typeof id === 'string' && id.length < 128, '请从当前账号选择视频')
   const file = lib.files.get(id)
-  const refs = [
-    ...selected,
-    ...lib.assets.filter((a) => a.type === 'video' && a.usage !== 'overlay'),
-    ...lib.projects.flatMap((p) => p.exports),
-    ...lib.captionVersions,
-  ]
+  const matches = (v) => v?.url === '/media/' + id
   requireInput(
-    file && refs.some((v) => v.url === '/media/' + id) && extname(file).toLowerCase() === '.mp4',
+    file &&
+      extname(file).toLowerCase() === '.mp4' &&
+      (selected
+        ? matches(selected)
+        : lib.assets.some((a) => a.type === 'video' && a.usage !== 'overlay' && matches(a)) ||
+          lib.projects.some((p) => p.exports.some(matches)) ||
+          lib.captionVersions.some(matches)),
     '请选择本账号已有的 MP4',
   )
-  const args = ['-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0', '-i', file]
-  const { stdout } = await exec(
-    'ffprobe',
-    [
-      '-v',
-      'error',
-      '-show_entries',
-      'stream=codec_type,width,height,duration,avg_frame_rate',
-      '-of',
-      'json',
-      ...args,
-    ],
-    { signal, timeout: 12000 },
-  )
-  const { streams } = JSON.parse(stdout)
+  const args = [...movInput, file]
+  const streams = await streamsOf(args, 'codec_type,width,height,duration,avg_frame_rate', signal)
   const v = streams.find((x) => x.codec_type === 'video')
   requireInput(
     v && v.duration > 0 && v.duration <= 300 && v.width * v.height <= 4096 * 2160,
@@ -186,11 +203,20 @@ async function edge(video, last, signal) {
   if (stdout.length !== size * 3) throw Error('frame unavailable')
   return stdout
 }
+export function audioInput(i, info) {
+  return info.audio
+    ? `[${i}:a:0]aresample=48000,aformat=channel_layouts=stereo,apad`
+    : 'anullsrc=r=48000:cl=stereo'
+}
+
+function pair(lib, { asset, next }, signal) {
+  requireInput(asset !== next, '请选择另一条视频')
+  return Promise.all([asset, next].map((id) => videoSource(lib, id, signal)))
+}
+
 export async function analyze(lib, action, signal) {
-  const current = await videoSource(lib, action.asset, signal)
-  if (!action.next) return inspect(current, signal)
-  requireInput(action.asset !== action.next, '请选择另一条视频')
-  const next = await videoSource(lib, action.next, signal)
+  if (!action.next) return inspect(await videoSource(lib, action.asset, signal), signal)
+  const [current, next] = await pair(lib, action, signal)
   const [last, first] = await Promise.all([edge(current, true, signal), edge(next, false, signal)])
   return {
     difference: round(diff(last, first)),
@@ -201,9 +227,7 @@ export async function analyze(lib, action, signal) {
 }
 
 export async function spliceArgs(lib, action, signal) {
-  requireInput(action.asset !== action.next, '请选择另一条视频')
-  const first = await videoSource(lib, action.asset, signal)
-  const second = await videoSource(lib, action.next, signal)
+  const [first, second] = await pair(lib, action, signal)
   const a = first.info,
     b = second.info
   requireInput(
@@ -216,29 +240,10 @@ export async function spliceArgs(lib, action, signal) {
   const filter = []
   for (const [i, v] of [a, b].entries()) {
     filter.push(
-      '[' +
-        i +
-        ':v:0]setpts=PTS-STARTPTS,scale=' +
-        a.width +
-        ':' +
-        a.height +
-        ',setsar=1,fps=' +
-        rate +
-        ',format=yuv420p[v' +
-        i +
-        ']',
+      `[${i}:v:0]setpts=PTS-STARTPTS,scale=${a.width}:${a.height},setsar=1,fps=${rate},format=yuv420p[v${i}]`,
     )
     if (sound)
-      filter.push(
-        (v.audio
-          ? '[' + i + ':a:0]aresample=48000,aformat=channel_layouts=stereo,apad'
-          : 'anullsrc=r=48000:cl=stereo') +
-          ',atrim=duration=' +
-          v.duration +
-          ',asetpts=PTS-STARTPTS[a' +
-          i +
-          ']',
-      )
+      filter.push(`${audioInput(i, v)},atrim=duration=${v.duration},asetpts=PTS-STARTPTS[a${i}]`)
   }
   filter.push(sound ? '[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]' : '[v0][v1]concat=n=2:v=1:a=0[v]')
   return [

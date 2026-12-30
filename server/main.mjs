@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { join, resolve } from 'node:path'
 import { registry } from '../storage/accounts.mjs'
-import { server as workspace, serveAsset } from './workspace.mjs'
+import { server as workspace, serveAsset, localRequest } from './workspace.mjs'
 
 export const base = fileURLToPath(new URL('../', import.meta.url))
 export const defaultData = resolve(process.env.SOCIAL_MEDIA_DATA || join(base, 'data'))
@@ -13,6 +13,16 @@ export function instanceId(directory = defaultData) {
     .update(JSON.stringify([base, resolve(directory)]))
     .digest('hex')
 }
+async function accountBody(req) {
+  let raw = ''
+  req.setEncoding('utf8')
+  for await (const chunk of req) {
+    raw += chunk
+    if (raw.length > 512) throw Object.assign(Error('名称过长'), { status: 413 })
+  }
+  return JSON.parse(raw)
+}
+
 export function server(directory = defaultData, overrides = {}) {
   const accounts = registry(directory)
   const apps = new Map()
@@ -25,14 +35,7 @@ export function server(directory = defaultData, overrides = {}) {
         .writeHead(status, { 'Content-Type': 'application/json;charset=utf-8' })
         .end(JSON.stringify(value))
     try {
-      const host = req.headers.host,
-        port = req.socket.localPort
-      if (
-        !['127.0.0.1:' + port, 'localhost:' + port].includes(host) ||
-        (req.headers.origin && req.headers.origin !== 'http://' + host) ||
-        (req.url !== '/' && req.headers['sec-fetch-site'] === 'cross-site')
-      )
-        return json({ error: '仅允许本机同源访问' }, 403)
+      if (!localRequest(req)) return json({ error: '仅允许本机同源访问' }, 403)
       const path = req.url.split('?')[0]
       if (path === '/api/health' && req.method === 'GET')
         return json({ app: 'social-media', instance: instanceId(directory) })
@@ -40,13 +43,7 @@ export function server(directory = defaultData, overrides = {}) {
         if (req.method === 'GET') return json({ accounts: accounts.list() })
         if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json')
           return json({ error: '需要 JSON' }, 415)
-        let raw = ''
-        req.setEncoding('utf8')
-        for await (const chunk of req) {
-          raw += chunk
-          if (raw.length > 512) return json({ error: '名称过长' }, 413)
-        }
-        const body = JSON.parse(raw)
+        const body = await accountBody(req)
         if (!body || Object.keys(body).length !== 1 || typeof body.name !== 'string')
           return json({ error: '只允许输入账号名称' }, 400)
         return json(accounts.create(body.name), 201)
@@ -63,13 +60,7 @@ export function server(directory = defaultData, overrides = {}) {
       if (match[2] === '/api/rename' && req.method === 'POST') {
         if (req.headers['content-type'] !== 'application/json')
           return json({ error: '需要 JSON' }, 415)
-        let raw = ''
-        req.setEncoding('utf8')
-        for await (const chunk of req) {
-          raw += chunk
-          if (raw.length > 512) return json({ error: '名称过长' }, 413)
-        }
-        const updated = accounts.rename(profile.id, JSON.parse(raw)?.name)
+        const updated = accounts.rename(profile.id, (await accountBody(req))?.name)
         if (apps.has(profile.id)) apps.get(profile.id).account.name = updated.name
         return json(updated)
       }

@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { Download, CheckCircle2 } from 'lucide-react'
-import { scope } from './scope'
+import { api } from './scope'
 import { useApp } from './ui'
 
 const labels = {
@@ -19,13 +19,7 @@ export function RuntimeTools({ parts = Object.keys(labels), compact = false }) {
     set(part)
     fail('')
     try {
-      const r = await fetch(scope + '/api/install', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ part }),
-      })
-      const body = await r.json()
-      if (!r.ok) throw Error(body.error)
+      await api('install', { part })
       await refresh()
       notify('已准备好' + labels[part][0])
     } catch (e) {

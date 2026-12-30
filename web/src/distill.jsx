@@ -1,25 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Sparkles, Settings2 } from 'lucide-react'
-import { scope } from './scope'
+import { api } from './scope'
 import { Field, Modal, useApp, Empty } from './ui'
 import { RuntimeTools } from './runtime'
 
-export async function request(body, signal, suffix = '') {
-  const r = await fetch(scope + '/api/knowledge' + suffix, {
-    signal,
-    ...(body
-      ? {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        }
-      : {}),
-  })
-  const value = await r.json()
-  if (!r.ok) throw Error(value.error || '知识库读取失败')
-  return value
-}
+export const request = (body, signal, suffix = '') =>
+  api('knowledge' + suffix, body, signal, '知识库读取失败')
 
 export function ModelSettings({ ai, change, disabled }) {
   const [open, show] = useState(false)

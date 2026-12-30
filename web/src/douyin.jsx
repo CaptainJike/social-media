@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Upload, ScanSearch, ExternalLink } from 'lucide-react'
-import { scope } from './scope'
+import { api } from './scope'
 import { Modal, Field, useApp, versionLabel } from './ui'
 import { RuntimeTools } from './runtime'
 import './douyin.css'
@@ -46,20 +46,14 @@ export function Douyin({ v, close }) {
       fail('')
     }
     try {
-      const r = await fetch(scope + '/api/douyin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...fields,
-          episode: v.episode.id,
-          version: v.key,
-          mode,
-          job: job?.id,
-          revision,
-        }),
+      const reply = await api('douyin', {
+        ...fields,
+        episode: v.episode.id,
+        version: v.key,
+        mode,
+        job: job?.id,
+        revision,
       })
-      const reply = await r.json()
-      if (!r.ok) throw Error(reply.error)
       if (n !== seq.current) return
       update(reply)
       if (mode !== 'status') markEdited(false)
