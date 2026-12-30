@@ -25,9 +25,7 @@ class QSMusicParser(BaseParser):
 
     def _parse_page(self):
         try:
-            response = self.session.get(
-                self.real_url, headers=self.headers, allow_redirects=True, timeout=15
-            )
+            response = self.fetch(self.real_url, allow_redirects=True, timeout=15)
             self.track_id = self.track_id or self._extract_track_id(response.url)
             self._parse_router_data(response.text)
         except Exception:
@@ -93,19 +91,12 @@ class QSMusicParser(BaseParser):
 
         payload = None
         for path in ("/luna/h5/track_v2", "/luna/h5/seo_track"):
-            try:
-                response = self.session.get(
-                    "https://beta-luna.douyin.com" + path,
-                    params={"track_id": self.track_id, "device_platform": "web"},
-                    headers=headers,
-                    timeout=15,
-                )
-                response.raise_for_status()
-                candidate = response.json()
-            except Exception:
-                continue
-            if isinstance(candidate, dict):
-                payload = candidate
+            payload = self.get_object(
+                "https://beta-luna.douyin.com" + path,
+                {"track_id": self.track_id, "device_platform": "web"},
+                optional=True, headers=headers, timeout=15,
+            )
+            if payload is not None:
                 break
         if not payload:
             return

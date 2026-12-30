@@ -54,7 +54,7 @@ class MeipaiParser(TextTitleParser):
                 raw_url = "https://" + raw_url[7:]
 
             cdn_url = self.CDN_REDIRECT_API.format(raw_url=raw_url)
-            resp = self.session.get(cdn_url, headers=self.headers, allow_redirects=True, timeout=5)
+            resp = self.fetch(cdn_url, allow_redirects=True, timeout=5)
             if resp.status_code == 200:
                 return resp.url
             return raw_url

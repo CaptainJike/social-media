@@ -1,11 +1,10 @@
 import { useTask, useClock, useLoad } from './task'
 import { forEpisode, exportsFor } from './versions.mjs'
-import { DateField, Select, Action, useApp, Badge, Modal, Fold, Field, Hint } from './ui'
+import { DateField, Select, Action, useApp, Modal, Fold, Field, Hint } from './ui'
 import { duration } from '../../modules/analytics/duration.mjs'
 import React, { useState } from 'react'
 import { api } from './scope'
 import { evaluateDelivery, evaluateScript } from '../../modules/topics/preflight.mjs'
-import { buildCalibration } from '../../modules/analytics/calibration.mjs'
 import './production.css?lazy'
 
 function ScoreDims({ dims }) {
@@ -124,73 +123,6 @@ export function DeliveryCheck({ version, openCount = 0 }) {
   )
 }
 
-export function CalibrationPanel() {
-  const { s } = useApp()
-  const report = React.useMemo(() => buildCalibration(s), [s.topics, s.episodes, s.topicScores, s.metrics])
-  return (
-    <Fold
-      tool
-      title={
-        <>
-          评分校准回测 · 已评 {report.scoredTopics} 个选题 · 匹配 {report.matchedWorks} 条作品 ·{' '}
-          {report.observationCount} 条可回测观察记录
-        </>
-      }
-    >
-      <Hint>
-        仅用创建项目时锁定的 V2 评分。每个项目在同一窗口取最近更新的一条记录。各指标至少需要 5
-        个有效样本才能计算相关性。
-      </Hint>
-      {!report.windows.length ? (
-        <small>
-          暂无可回测数据。先为候选选题保存 V2 评分，并在作品发布后按相同观察窗口记录播放与新增关注。
-        </small>
-      ) : (
-        <div className="calibration-list">
-          {report.windows.map((w) => (
-            <div className="calibration-window" key={w.window}>
-              <div className="screening-head">
-                <strong>窗口 {w.window}</strong>
-                <Badge tone={w.sufficient ? 'green' : 'amber'}>
-                  {w.sampleCount} 条作品 · {w.sufficient ? '有指标达标' : '样本不足'}
-                </Badge>
-              </div>
-              <small>
-                有效样本 · 播放 {w.validCounts.plays} · 完播 {w.validCounts.finish} · 千播涨粉{' '}
-                {w.validCounts.per1k}
-              </small>
-              <div className="score-dims">
-                {[
-                  ['S/A 高分', w.highTier],
-                  ['B/C/D', w.restTier],
-                ].map(([label, t]) => (
-                  <span key={label}>
-                    {label}（{t.count} 条）均播 <b>{t.avgPlays ?? '—'}</b> · 完播{' '}
-                    <b>{t.avgFinish != null ? t.avgFinish + '%' : '—'}</b> · 千播涨粉{' '}
-                    <b>{t.avgPer1k ?? '—'}</b>
-                  </span>
-                ))}
-              </div>
-              {w.highPlayLowFollow.length > 0 && (
-                <small>高播放低涨粉：{w.highPlayLowFollow.map((x) => x.title).join('、')}</small>
-              )}
-              {w.sufficient && w.correlations.length > 0 && (
-                <div className="corr-grid">
-                  {w.correlations.map((c) => (
-                    <span key={c.key}>
-                      {c.label}：播放 {c.plays ?? '—'} / 完播 {c.finish ?? '—'} / 涨粉 {c.per1k ?? '—'}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-    </Fold>
-  )
-}
-
 function time(ms) {
   const n = Math.floor(ms / 1000)
   return [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60]
@@ -284,34 +216,6 @@ export function WorkClock({ episode }) {
           <Action link disabled={busy} onClick={() => editTime(x)}>
             核对结束时间
           </Action>
-        </p>
-      ))}
-    </Fold>
-  )
-}
-
-export function ImportedTiming() {
-  const { s } = useApp()
-  const { events = [], samples = [] } = s.production || {}
-  if (!events.length && !samples.length) return null
-  return (
-    <Fold
-      tool
-      title={
-        <>
-          工具计时与导出实测 · {events.length} 条事件 · {samples.length} 次导出
-        </>
-      }
-    >
-      <Hint>保留原记录的时间。缺少配对事件时不推算工时。</Hint>
-      {events.map((x) => (
-        <p key={x.asset + x.position}>
-          {x.recorded.replace('T', ' ')} · {x.production} · {x.stage} · {x.event}
-        </p>
-      ))}
-      {samples.map((x) => (
-        <p key={x.asset + x.run}>
-          第 {x.run} 次 · {x.seconds} 秒 · {x.frames} 帧 · {(x.bytes / 1048576).toFixed(2)} MiB · {x.result}
         </p>
       ))}
     </Fold>

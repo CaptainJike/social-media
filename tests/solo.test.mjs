@@ -1,7 +1,7 @@
 import { tempDir } from './helpers.mjs'
 import { loadLibrary } from '../server/library.mjs'
 import test from 'node:test'
-import assert from 'node:assert/strict'
+import assert, { deepEqual, equal, throws } from 'node:assert/strict'
 import { existsSync, linkSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -18,7 +18,7 @@ test('new installations only need an account index and existing local metadata s
   first.close()
   const db = new DatabaseSync(join(dir, 'accounts.sqlite'))
   t.after(() => db.close())
-  assert.deepEqual(
+  deepEqual(
     db
       .prepare("SELECT name FROM sqlite_schema WHERE type='table'")
       .all()
@@ -31,10 +31,10 @@ test('new installations only need an account index and existing local metadata s
   db.prepare("INSERT INTO local_spaces VALUES(?,'original')").run(a.id)
   const reopened = registry(dir)
   t.after(() => reopened.close())
-  assert.equal(reopened.find(a.id).name, a.name)
+  equal(reopened.find(a.id).name, a.name)
   reopened.create('副业频道')
-  assert.equal(reopened.list().length, 2)
-  assert.deepEqual(
+  equal(reopened.list().length, 2)
+  deepEqual(
     db
       .prepare('SELECT * FROM local_spaces')
       .all()
@@ -49,9 +49,9 @@ test('incompatible roots are refused before creating an index or account directo
       const dir = temp(t)
       if (broken) symlinkSync('missing', join(dir, marker))
       else writeFileSync(join(dir, marker), '')
-      assert.throws(() => registry(dir), /不兼容/)
-      assert.ok(!existsSync(join(dir, 'accounts.sqlite')))
-      assert.ok(!existsSync(join(dir, 'accounts')))
+      throws(() => registry(dir), /不兼容/)
+      assert(!existsSync(join(dir, 'accounts.sqlite')))
+      assert(!existsSync(join(dir, 'accounts')))
     }
   }
 })
@@ -62,8 +62,8 @@ test('the index must be a standalone file, including when a symlink has no targe
     const target = join(dir, 'target')
     if (link === linkSync) writeFileSync(target, '')
     link(target, join(dir, 'accounts.sqlite'))
-    assert.throws(() => registry(dir), /独立文件/)
-    assert.equal(existsSync(target), link === linkSync)
+    throws(() => registry(dir), /独立文件/)
+    equal(existsSync(target), link === linkSync)
   }
 })
 
@@ -74,13 +74,13 @@ test('newer databases cannot be opened or silently converted by backup', (t) => 
   const { id } = accounts.create('新格式', (_, db) => db.exec('PRAGMA user_version=18'))
   const root = accounts.root(id)
   accounts.close()
-  assert.throws(() => openDatabase(root), /数据库版本/)
+  throws(() => openDatabase(root), /数据库版本/)
   const dest = join(dir, 'backup')
-  assert.throws(() => backup(data, id, dest), /数据库版本/)
-  assert.ok(!existsSync(dest))
+  throws(() => backup(data, id, dest), /数据库版本/)
+  assert(!existsSync(dest))
   const db = new DatabaseSync(join(root, 'studio.sqlite'), { readOnly: true })
   t.after(() => db.close())
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 18)
+  equal(db.prepare('PRAGMA user_version').get().user_version, 18)
 })
 
 test('asset scans refresh file metadata and exclude redirected files or folders', (t) => {
@@ -99,10 +99,10 @@ test('asset scans refresh file metadata and exclude redirected files or folders'
   insert.run('c', 'sample', '../foreign.png', 'c')
   symlinkSync(base, join(root, 'link'), 'dir')
   const assets = () => loadLibrary(root, root, db).assets.map((x) => [x.id, x.bytes])
-  assert.deepEqual(assets(), [['a', 4]])
+  deepEqual(assets(), [['a', 4]])
   writeFileSync(file, 'again')
-  assert.deepEqual(assets(), [['a', 5]])
+  deepEqual(assets(), [['a', 5]])
   rmSync(file)
   symlinkSync(foreign, file, 'file')
-  assert.deepEqual(assets(), [])
+  deepEqual(assets(), [])
 })

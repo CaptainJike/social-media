@@ -8,14 +8,9 @@ const defaults = { provider: 'openai', model: 'gpt-6.3-astra', effort: 'high', r
 const efforts = ['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 export function analyses(db) {
-  const versions = new Map(
-    db
-      .prepare('SELECT id,version FROM breakdowns')
-      .all()
-      .map((r) => ['ref:' + r.id, r.version]),
-  )
+  const versions = new Map(db.all('SELECT id,version FROM breakdowns').map((r) => ['ref:' + r.id, r.version]))
   const items = new Map()
-  for (const { card, result } of db.prepare('SELECT card,result FROM knowledge_analysis').all()) {
+  for (const { card, result } of db.all('SELECT card,result FROM knowledge_analysis')) {
     const value = JSON.parse(result)
     value.stale = value.samples.some((s) => versions.get(s.source) !== s.version)
     items.set(card, value)
@@ -25,17 +20,9 @@ export function analyses(db) {
 
 export function templates(db) {
   const items = analyses(db)
-  const links = new Map(
-    db
-      .prepare('SELECT topic,source FROM topic_origins')
-      .all()
-      .map((r) => [r.topic, r.source]),
-  )
+  const links = new Map(db.all('SELECT topic,source FROM topic_origins').map((r) => [r.topic, r.source]))
   const cards = db
-    .prepare(
-      'SELECT id,title,kind FROM knowledge_cards JOIN knowledge_analysis ON card=id ORDER BY updated DESC',
-    )
-    .all()
+    .all('SELECT id,title,kind FROM knowledge_cards JOIN knowledge_analysis ON card=id ORDER BY updated DESC')
     .map(({ id, ...row }) => ({ ...row, key: 'card:' + id, analysis: items.get(id) }))
   return { cards, origins: Object.fromEntries(links) }
 }
@@ -66,9 +53,7 @@ export function distillation(db, dir, transport) {
   let key = '',
     running = false
   function config() {
-    const saved = db
-      .prepare('SELECT provider,model,effort,revision FROM analysis_preferences')
-      .get()
+    const saved = db.get('SELECT provider,model,effort,revision FROM analysis_preferences')
     return { ...(saved || defaults), hasKey: !!key, efforts, localModel: manifest.distill.name }
   }
   function configure({ provider, model, effort, revision, credential, forget }) {
@@ -86,7 +71,8 @@ export function distillation(db, dir, transport) {
     )
     transaction(db, () => {
       check(config().revision === revision, '模型配置已变化，请刷新后重试', 409)
-      db.prepare('INSERT OR REPLACE INTO analysis_preferences VALUES(1,?,?,?,?)').run(
+      db.run(
+        'INSERT OR REPLACE INTO analysis_preferences VALUES(1,?,?,?,?)',
         provider,
         model,
         effort,
@@ -111,9 +97,7 @@ export function distillation(db, dir, transport) {
     const fingerprint = createHash('sha256')
       .update(JSON.stringify([1, engine, kind, sources, versions]))
       .digest('hex')
-    const cached = db
-      .prepare('SELECT card FROM knowledge_analysis WHERE fingerprint=?')
-      .get(fingerprint)
+    const cached = db.get('SELECT card FROM knowledge_analysis WHERE fingerprint=?', fingerprint)
     if (cached) return { key: 'card:' + cached.card, cached: true }
     check(!running, '当前账号正在分析，请稍后重试', 409)
     running = true
@@ -135,16 +119,18 @@ export function distillation(db, dir, transport) {
           created,
           samples: sources.map((source, i) => ({ source, version: versions[i] })),
         }
-        db.prepare(
+        db.run(
           'INSERT INTO knowledge_cards(id,kind,title,tags,body,updated) VALUES(?,?,?,?,?,?)',
-        ).run(id, kind, title, 'AI 深度分析 脚本模板', '选题方向 · ' + report.topic, created)
+          id,
+          kind,
+          title,
+          'AI 深度分析 脚本模板',
+          '选题方向 · ' + report.topic,
+          created,
+        )
         const insert = db.prepare('INSERT INTO knowledge_sources VALUES(?,?)')
         for (const source of sources) insert.run(id, source)
-        db.prepare('INSERT INTO knowledge_analysis VALUES(?,?,?)').run(
-          id,
-          fingerprint,
-          JSON.stringify(result),
-        )
+        db.run('INSERT INTO knowledge_analysis VALUES(?,?,?)', id, fingerprint, JSON.stringify(result))
         return { key: 'card:' + id, cached: false }
       })
     } finally {

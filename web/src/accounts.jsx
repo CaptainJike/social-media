@@ -2,7 +2,7 @@ import { useTask } from './task'
 
 import { useState } from 'react'
 import { Check, Plus, UserRound } from 'lucide-react'
-import { formValues, Action, Alert, deferred, useApp, Field, Modal, Hint, Tabs } from './ui'
+import { Pair, formValues, Action, Alert, deferred, useApp, Field, Modal, Hint, Tabs } from './ui'
 import { api, accountIndex } from './scope'
 
 const Integrations = deferred(() => import('./settings'), 'Integrations')
@@ -110,7 +110,7 @@ export function AccountPicker({ page, items, close }) {
           <Hint>可以给不同品牌或副业各建一个账号。素材、草稿、成片和费用分开保存。</Hint>
         ) : (
           <>
-            <div className="pair">
+            <Pair>
               <Field
                 label="运营平台"
                 name="platform"
@@ -125,7 +125,7 @@ export function AccountPicker({ page, items, close }) {
                 value={s.profile.audience}
                 placeholder="想触达的人群"
               />
-            </div>
+            </Pair>
             <Field
               label="账号风格与创作要求"
               name="style"

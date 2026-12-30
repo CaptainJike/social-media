@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Sparkles, Settings2 } from 'lucide-react'
 import { api } from './scope'
-import { formValues, Action, Alert, Field, Modal, useApp, Empty, Fold, Hint } from './ui'
+import { Actions, formValues, Action, Alert, Field, Modal, useApp, Empty, Fold, Hint } from './ui'
 import { RuntimeTools } from './runtime'
 
 export const request = (body, signal, suffix = '') =>
@@ -83,7 +83,7 @@ export function ModelSettings({ ai, change, disabled }) {
                 </Hint>
               </>
             ) : (
-              <RuntimeTools parts={['distill']} />
+              <RuntimeTools part="distill" compact={false} />
             )}
             <Alert>{error}</Alert>
             <footer>
@@ -169,7 +169,7 @@ export function Analyze({ ai, change, selected, kind, valid, busy, lock, done })
           {cloud ? '请在模型设置中填写当前账号的 API 密钥。' : '请在模型设置中下载本地模型。'}
         </small>
       )}
-      <div className="actions">
+      <Actions>
         {busy ? (
           <Action onClick={() => current.current?.abort()}>取消分析</Action>
         ) : (
@@ -178,7 +178,7 @@ export function Analyze({ ai, change, selected, kind, valid, busy, lock, done })
           </Action>
         )}
         <ModelSettings {...{ ai, change, disabled: busy }} />
-      </div>
+      </Actions>
       {busy && <small role="status">正在分析 {selected.length} 条口播，提炼人设、爆款假设与脚本模板…</small>}
       {error && (
         <small role="alert" className="warn">
@@ -283,7 +283,7 @@ function ScriptTemplate({ analysis, script, apply }) {
         追加到正文末尾。拆镜前请替换剩余【变量】并核实内容。
         {next.length > 6000 ? '完整模板合并后超过 6000 字。' : ''}
       </small>
-      <div className="actions">
+      <Actions>
         <Action disabled={script.includes(template) || next.length > 6000} onClick={() => apply(next)}>
           追加脚本模板
         </Action>
@@ -295,7 +295,7 @@ function ScriptTemplate({ analysis, script, apply }) {
             只追加后三段
           </Action>
         )}
-      </div>
+      </Actions>
     </>
   )
 }

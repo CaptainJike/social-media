@@ -20,8 +20,17 @@ class KlingParser(BaseParser):
             "Accept-Language": "zh",
             "Referer": "https://klingai-share.kuaishou.com/",
         }
-        self.creative_id, self.creative_type = self._extract_creative()
-        self.detail = self._fetch_detail()
+        creative, kind = self._extract_creative()
+        params = {"creativeId": creative, "creativeType": kind}
+        result = self.get_object(self.DETAIL_API, params, timeout=15) if creative else {}
+        data = result.get("data")
+        if not (result.get("status") == 200 and result.get("result") == 1 and isinstance(data, dict)):
+            data = {}
+        self.title = data.get("introduction") or "可灵AI 作品"
+        self.video_url = self._resource_url(data.get("resource"))
+        self.cover_url = self._resource_url(data.get("cover")) or self._resource_url(data.get("firstFrame"))
+        profile = data.get("userProfile")
+        self.author = (profile.get("userName") or "") if isinstance(profile, dict) else ""
 
     def _extract_creative(self):
         text = (self.real_url or "").strip()
@@ -39,45 +48,8 @@ class KlingParser(BaseParser):
             return match.group(), "WORK"
         return "", "WORK"
 
-    def _fetch_detail(self):
-        if not self.creative_id:
-            return {}
-        try:
-            response = self.session.get(
-                self.DETAIL_API,
-                params={
-                    "creativeId": self.creative_id,
-                    "creativeType": self.creative_type,
-                },
-                headers=self.headers,
-                timeout=15,
-            )
-            response.raise_for_status()
-            result = response.json()
-            data = result.get("data")
-            if result.get("status") == 200 and result.get("result") == 1 and isinstance(data, dict):
-                return data
-        except Exception:
-            pass
-        return {}
-
     @staticmethod
     def _resource_url(value):
         if isinstance(value, dict) and value.get("resource"):
             return str(value["resource"]).replace("\\/", "/")
         return None
-
-    def get_real_video_url(self):
-        return self._resource_url(self.detail.get("resource"))
-
-    def get_title_content(self):
-        return self.detail.get("introduction") or "可灵AI 作品"
-
-    def get_cover_photo_url(self):
-        return self._resource_url(self.detail.get("cover")) or self._resource_url(
-            self.detail.get("firstFrame")
-        )
-
-    def get_author_info(self):
-        profile = self.detail.get("userProfile") or {}
-        return profile.get("userName") or ""

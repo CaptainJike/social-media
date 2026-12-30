@@ -1,6 +1,6 @@
-import { tempDir, listen, chromePage, postJson } from './helpers.mjs'
+import { tempDir, listen, chromePage, accountClient, controls, checkLayout } from './helpers.mjs'
 import test from 'node:test'
-import assert from 'node:assert/strict'
+import assert, { deepEqual, doesNotMatch, equal, throws } from 'node:assert/strict'
 import { renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -28,18 +28,7 @@ async function serve(t, root) {
     },
   })
   const { origin, stop } = await listen(t, app)
-  function client(id) {
-    const url = origin + '/w/' + id + '/'
-    const state = async () => (await fetch(url + 'api/state')).json()
-    const send = async (body, status = 200, path = 'action') => {
-      const res = await postJson(url + 'api/' + path, { revision: (await state()).revision, ...body })
-      const data = await res.json()
-      assert.equal(res.status, status, data.error)
-      return data
-    }
-    return { state, send, url }
-  }
-  return { client, stop }
+  return { client: (id) => accountClient(origin, id), stop }
 }
 const approve = { type: 'review', episode, version, result: '通过' }
 const plan = {
@@ -63,22 +52,22 @@ test('publication approvals, explicit receipt, clock arithmetic, defer, capture 
   const { ids, root } = fixture(t)
   const { client, stop } = await serve(t, root)
   const [a, b, c] = ids.map(client)
-  await a.send(plan, 400)
-  await a.send(approve)
-  await b.send(approve)
-  await a.send({ ...posted, confirmed: false }, 400)
-  await a.send({ ...posted, version: 'b'.repeat(36) }, 400)
-  await a.send({ ...posted, cover: 'other-account' }, 400)
-  const first = (await a.send(plan)).publications[0]
-  await b.send({ ...plan, id: first.id }, 400)
-  await a.send({ ...plan, id: first.id, planned: '2026-02-01T12:00Z' })
-  await a.send({ ...plan, phase: '待核对', platform: '第二平台' })
-  await a.send({ ...plan, phase: '仅归档' })
-  assert.equal((await a.state()).watches.length, 0)
-  const next = await a.send({ ...posted, id: first.id })
+  await a.cmd(plan, 400)
+  await a.cmd(approve)
+  await b.cmd(approve)
+  await a.cmd({ ...posted, confirmed: false }, 400)
+  await a.cmd({ ...posted, version: 'b'.repeat(36) }, 400)
+  await a.cmd({ ...posted, cover: 'other-account' }, 400)
+  const first = (await a.cmd(plan)).publications[0]
+  await b.cmd({ ...plan, id: first.id }, 400)
+  await a.cmd({ ...plan, id: first.id, planned: '2026-02-01T12:00Z' })
+  await a.cmd({ ...plan, phase: '待核对', platform: '第二平台' })
+  await a.cmd({ ...plan, phase: '仅归档' })
+  equal((await a.read()).watches.length, 0)
+  const next = await a.cmd({ ...posted, id: first.id })
   const task = next.watches.find((x) => x.window === '24h')
-  assert.equal(task.due, Date.parse('2026-01-03T04:30:00Z'))
-  await a.send(posted, 409)
+  equal(task.due, Date.parse('2026-01-03T04:30:00Z'))
+  await a.cmd(posted, 409)
   const index = registry(root)
   try {
     for (const [delta, expected] of [
@@ -87,14 +76,14 @@ test('publication approvals, explicit receipt, clock arithmetic, defer, capture 
       [86400000, 2],
       [172800000, 3],
     ])
-      assert.equal(agenda(index, [ids[0]], task.due + delta).accounts[0].due, expected)
+      equal(agenda(index, [ids[0]], task.due + delta).accounts[0].due, expected)
   } finally {
     index.close()
   }
   const watch = { type: 'watch', id: task.id }
-  await a.send({ ...watch, mode: 'skip' })
-  await a.send({ ...watch, mode: 'resume' })
-  await a.send({ ...watch, mode: 'defer', until: new Date(Date.now() + 3600000).toISOString() })
+  await a.cmd({ ...watch, mode: 'skip' })
+  await a.cmd({ ...watch, mode: 'resume' })
+  await a.cmd({ ...watch, mode: 'defer', until: new Date(Date.now() + 3600000).toISOString() })
   const metrics = {
     type: 'metrics',
     watch: task.id,
@@ -105,102 +94,85 @@ test('publication approvals, explicit receipt, clock arithmetic, defer, capture 
     plays: 800,
     captured: '2026-01-03T06:00:00Z',
   }
-  await b.send(metrics, 400)
-  await a.send({ ...metrics, url: 'https://example.org/wrong' }, 400)
-  const observation = (await a.send(metrics)).metrics[0]
-  await a.send(metrics, 409)
-  await a.send({ ...metrics, id: observation.id, window: '48h' }, 400)
-  await a.send({ ...posted, id: first.id, published: '2026-01-02T04:00Z' })
-  const saved = await a.state()
-  assert.equal(saved.watches.length, 3)
+  await b.cmd(metrics, 400)
+  await a.cmd({ ...metrics, url: 'https://example.org/wrong' }, 400)
+  const observation = (await a.cmd(metrics)).metrics[0]
+  await a.cmd(metrics, 409)
+  await a.cmd({ ...metrics, id: observation.id, window: '48h' }, 400)
+  await a.cmd({ ...posted, id: first.id, published: '2026-01-02T04:00Z' })
+  const saved = await a.read()
+  equal(saved.watches.length, 3)
   const done = saved.watches.find((w) => w.id === task.id)
-  assert.equal(done.metric, observation.id)
-  assert.equal(done.captured, Date.parse(metrics.captured))
-  assert.equal(done.due, Date.parse('2026-01-03T04:00Z'))
-  assert.equal(saved.metrics[0].plays, 800)
-  await a.send({ ...plan, id: first.id }, 400)
-  await a.send({ ...approve, result: '待审核' })
-  await a.send({ ...plan, platform: '第三平台' }, 400)
-  await a.send(approve)
+  equal(done.metric, observation.id)
+  equal(done.captured, Date.parse(metrics.captured))
+  equal(done.due, Date.parse('2026-01-03T04:00Z'))
+  equal(saved.metrics[0].plays, 800)
+  await a.cmd({ ...plan, id: first.id }, 400)
+  await a.cmd({ ...approve, result: '待审核' })
+  await a.cmd({ ...plan, platform: '第三平台' }, 400)
+  await a.cmd(approve)
   const other = next.publications.find((p) => p.phase === '待核对')
-  await a.send({ ...plan, id: other.id }, 409)
-  await a.send({ ...plan, id: other.id, reconfirmed: true })
-  await a.send({ ...plan, id: other.id, phase: '取消' })
-  assert.equal((await a.state()).watches.length, 3)
-  assert.deepEqual((await b.state()).publications, [])
-  assert.deepEqual((await c.state()).publications, [])
+  await a.cmd({ ...plan, id: other.id }, 409)
+  await a.cmd({ ...plan, id: other.id, reconfirmed: true })
+  await a.cmd({ ...plan, id: other.id, phase: '取消' })
+  equal((await a.read()).watches.length, 3)
+  deepEqual((await b.read()).publications, [])
+  deepEqual((await c.read()).publications, [])
   await stop()
   const copy = join(root, '..', 'saved'),
     out = join(root, '..', 'fresh')
   backup(root, ids[0], copy)
   const restored = restore(out, copy)
   const again = await serve(t, out)
-  assert.deepEqual((await again.client(restored.id).state()).watches, saved.watches)
+  deepEqual((await again.client(restored.id).read()).watches, saved.watches)
 })
 test('three accounts, six manual receipts, eighteen tasks and minimal opt-in summaries', async (t) => {
   const { ids, root } = fixture(t)
   const { client, stop } = await serve(t, root)
   const [a, b, c] = ids.map(client)
-  const summary = (ids, status) => a.send({ ids }, status, 'agenda')
+  const summary = (ids, status) => a.cmd({ ids }, status, 'agenda')
   await summary(['../missing'], 400)
-  await a.send(approve)
-  await b.send(approve)
-  await a.send({ type: 'brief', episode, body: '补拍镜头' })
-  await b.send({ type: 'brief', episode, body: '不同简报' })
-  await b.send({ episode, stage: '剪辑' }, 200, 'session')
+  await a.cmd(approve)
+  await b.cmd(approve)
+  await a.cmd({ type: 'brief', episode, body: '补拍镜头' })
+  await b.cmd({ type: 'brief', episode, body: '不同简报' })
+  await b.cmd({ episode, stage: '剪辑' }, 200, 'session')
   for (let i = 0; i < 6; i++)
-    await (i % 2 ? b : a).send({ ...posted, platform: '平台' + i, url: posted.url + i })
+    await (i % 2 ? b : a).cmd({ ...posted, platform: '平台' + i, url: posted.url + i })
   const views = await summary(ids)
-  assert.equal(
+  equal(
     views.accounts.reduce((n, x) => n + x.due, 0),
     18,
   )
-  assert.equal(views.accounts[1].running, 1)
-  assert.equal(views.accounts[2].due, 0)
-  assert.equal((await summary([ids[0]])).accounts.length, 1)
-  assert.doesNotMatch(JSON.stringify(views), /example|同名测试|合成文案|补拍镜头/)
-  assert.deepEqual((await c.state()).briefs, [])
+  equal(views.accounts[1].running, 1)
+  equal(views.accounts[2].due, 0)
+  equal((await summary([ids[0]])).accounts.length, 1)
+  doesNotMatch(JSON.stringify(views), /example|同名测试|合成文案|补拍镜头/)
+  deepEqual((await c.read()).briefs, [])
   await stop()
   const restart = await serve(t, root)
-  assert.equal((await restart.client(ids[0]).state()).briefs[0].body, '补拍镜头')
-  assert.equal((await restart.client(ids[1]).state()).watches.length, 9)
+  equal((await restart.client(ids[0]).read()).briefs[0].body, '补拍镜头')
+  equal((await restart.client(ids[1]).read()).watches.length, 9)
   renameSync(join(root, 'accounts', ids[2]), join(root, 'missing'))
-  const result = await restart.client(ids[0]).send({ ids }, 200, 'agenda')
-  assert.equal(result.accounts[2].unavailable, true)
-  assert.equal(result.accounts[0].due, 9)
+  const result = await restart.client(ids[0]).cmd({ ids }, 200, 'agenda')
+  equal(result.accounts[2].unavailable, true)
+  equal(result.accounts[0].due, 9)
 })
 
 test('browser: from approved version to a single timely observation, scoped pins and module switch', async (t) => {
   const { root, ids } = fixture(t)
   const { client } = await serve(t, root)
   const [a, b] = ids.map(client)
-  await a.send(approve)
-  await b.send(approve)
-  await b.send(posted)
+  await a.cmd(approve)
+  await b.cmd(approve)
+  await b.cmd(posted)
   const page = await chromePage(t)
   page.setDefaultTimeout(5500)
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
-  const button = (name) => page.getByRole('button', { name, exact: true })
-  const field = (name) => page.locator('dialog [name="' + name + '"]')
+  const { button, field, exact } = controls(page, 'dialog ')
   const summary = (name) => page.locator('summary').filter({ hasText: name }).click()
-  async function fits() {
-    for (const width of [1280, 390, 320]) {
-      await page.setViewportSize({ width, height: 840 })
-      const ok = await page.evaluate(() => {
-        const d = document.querySelector('dialog')
-        const tag = document.querySelector('.account-tag')
-        const table = document.querySelector('.metrics-list')
-        return (
-          document.documentElement.scrollWidth <= innerWidth &&
-          tag.clientWidth > 0 &&
-          (!d || d.scrollWidth <= d.clientWidth + 1) &&
-          (!table || table.scrollWidth <= table.clientWidth + 1)
-        )
-      })
-      assert(ok, page.url().split('#')[1] + ' at ' + width)
-    }
-  }
+  const fits = checkLayout(page, 840, { extra: ',.metrics-list', tag: true })
   await page.goto(a.url + '#home')
   await button('汇总账号 · 1').click()
   await page.getByRole('checkbox', { name: '工作台测试乙' }).check()
@@ -209,23 +181,23 @@ test('browser: from approved version to a single timely observation, scoped pins
   await peer.waitFor()
   await fits()
   await page.getByLabel('可用时间').selectOption('5')
-  assert.equal(await page.locator('.agenda a').count(), 1)
+  equal(await page.locator('.agenda a').count(), 1)
   await peer.click()
   await field('plays').waitFor()
-  assert.equal(page.url(), b.url + '#report/due')
+  equal(page.url(), b.url + '#report/due')
   await field('plays').fill('900')
   await fits()
   await button('保存').click()
   await page.locator('.metrics-list').getByText('900', { exact: true }).waitFor()
   await fits()
-  assert.equal((await b.state()).metrics.length, 1)
-  assert.equal((await a.state()).metrics.length, 0)
+  equal((await b.read()).metrics.length, 1)
+  equal((await a.read()).metrics.length, 0)
   await page.setViewportSize({ width: 1280, height: 800 })
   await button('切换或管理账号').click()
   await page.getByRole('link', { name: '工作台测试甲' }).click()
   await page.waitForURL(a.url + '#report')
   await summary('固定工具')
-  assert.ok(
+  assert(
     await page
       .locator('nav summary, nav label')
       .evaluateAll((rows) =>
@@ -254,14 +226,14 @@ test('browser: from approved version to a single timely observation, scoped pins
   await field('confirmed').check()
   await fits()
   await button('保存登记').click()
-  await page.getByText('复盘窗口', { exact: true }).click()
+  await exact('复盘窗口').click()
   await button('延后').first().click()
   await button('确认延后').click()
   await button('恢复提醒').click()
   await button('跳过').first().click()
   await button('恢复提醒').waitFor()
-  assert.equal((await a.state()).watches.filter((x) => x.skipped).length, 1)
-  await b.send({ episode, stage: '剪辑' }, 200, 'session')
+  equal((await a.read()).watches.filter((x) => x.skipped).length, 1)
+  await b.cmd({ episode, stage: '剪辑' }, 200, 'session')
   await page.goto(a.url + '#home')
   await page.locator('.agenda a').filter({ hasText: '核对计时' }).click()
   await button('结束计时').click()
@@ -269,16 +241,16 @@ test('browser: from approved version to a single timely observation, scoped pins
   await page.reload()
   await summary('环节计时')
   await button('开始计时').waitFor()
-  assert.equal((await b.state()).production.sessions.filter((x) => x.ended == null).length, 0)
+  equal((await b.read()).production.sessions.filter((x) => x.ended == null).length, 0)
   await page.goto(a.url + '#projects')
   await summary('制作简报')
   await page.locator('textarea[name=body]').fill('补充开场')
   await button('保存简报').click()
-  await page.getByText('制作简报已保存', { exact: true }).waitFor()
+  await exact('制作简报已保存').waitFor()
   await page.reload()
   await summary('制作简报')
-  assert.equal(await page.locator('textarea[name=body]').inputValue(), '补充开场')
-  assert.deepEqual(errors, [])
+  equal(await page.locator('textarea[name=body]').inputValue(), '补充开场')
+  deepEqual(errors, [])
 })
 
 test('v14 upgrade and restored backup keep approval, unknown receipt, distinct observations and overlap', async (t) => {
@@ -307,25 +279,25 @@ test('v14 upgrade and restored backup keep approval, unknown receipt, distinct o
   backup(root, ids[0], copy)
   const { client, stop } = await serve(t, root)
   const a = client(ids[0])
-  const after = await a.state()
-  assert.equal(after.reviews[0].result, '通过')
-  assert.deepEqual(after.publications, [])
-  assert.deepEqual(after.watches, [])
-  assert.deepEqual(
+  const after = await a.read()
+  equal(after.reviews[0].result, '通过')
+  deepEqual(after.publications, [])
+  deepEqual(after.watches, [])
+  deepEqual(
     after.metrics.map((x) => x.id),
     ['a', 'b'],
   )
-  const summary = await a.send({ ids }, 200, 'agenda')
-  assert.equal(summary.total, 700)
-  assert.equal(summary.overlap, true)
-  assert.equal(summary.accounts[0].undecided, 1)
+  const summary = await a.cmd({ ids }, 200, 'agenda')
+  equal(summary.total, 700)
+  equal(summary.overlap, true)
+  equal(summary.accounts[0].undecided, 1)
   await stop()
   const restored = restore(out, copy)
   const db = new DatabaseSync(join(out, 'accounts', restored.id, 'studio.sqlite'), {
     readOnly: true,
   })
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 14)
-  assert.equal(db.prepare('SELECT count(*) AS n FROM metrics').get().n, 2)
+  equal(db.prepare('PRAGMA user_version').get().user_version, 14)
+  equal(db.prepare('SELECT count(*) AS n FROM metrics').get().n, 2)
   db.close()
 })
 
@@ -338,7 +310,7 @@ test('incremental saves preserve ordering, revision and unmodified rows after re
   const save = (action) => {
     const patch = run({ ...action, revision: state.revision, delta: true })
     state = applyChanges(state, patch)
-    assert.deepEqual(state, read())
+    deepEqual(state, read())
   }
   const topic = { type: 'topic', kind: '经验分享', budget: 12.34, title: '合成选题' }
   save(topic)
@@ -346,18 +318,18 @@ test('incremental saves preserve ordering, revision and unmodified rows after re
   const writes = () => db.prepare('SELECT total_changes() AS n').get().n
   const before = writes()
   save({ ...topic, title: '新选题' })
-  assert.equal(writes() - before, 2)
+  equal(writes() - before, 2)
   save({ ...topic, id, title: '修改旧条目', asset: '', createProject: true })
-  assert.equal(state.topics[1].id, id)
+  equal(state.topics[1].id, id)
   const episode = state.episodes[0].id
   save({ type: 'fee', episode, status: '预估', estimate: 1.2, title: '样例' })
   save({ type: 'settle', id: state.fees[0].id, actual: 1.21 })
   const metric = { type: 'metrics', episode, url: 'https://example.test/post', window: '24h' }
   save({ ...metric, plays: '0', followers: '0', retention: '' })
   save({ ...metric, id: state.metrics[0].id, finish: '12.34' })
-  assert.throws(() => run({ ...topic, delta: true, revision: 0 }), /刷新/)
+  throws(() => run({ ...topic, delta: true, revision: 0 }), /刷新/)
   db.close()
   const reopened = store(dir)
-  assert.deepEqual(reopened.read(), state)
+  deepEqual(reopened.read(), state)
   reopened.db.close()
 })

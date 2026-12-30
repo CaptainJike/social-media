@@ -1,13 +1,12 @@
 import { check } from '../modules/input.mjs'
-import { DatabaseSync } from 'node:sqlite'
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path'
 import { realpathSync, statSync, readdirSync, existsSync, readFileSync } from 'node:fs'
-import { transaction } from '../storage/database.mjs'
+import { Connection, transaction } from '../storage/database.mjs'
 import { readConcat } from './concat/index.mjs'
 import { defaults, validateSettings } from '../modules/topics/preferences.mjs'
 
 export function preferences(db, account) {
-  const { settings, revision } = db.prepare('SELECT * FROM preferences').get()
+  const { settings, revision } = db.get('SELECT * FROM preferences')
   return { options: { ...defaults(account.preset), ...JSON.parse(settings) }, revision }
 }
 export function savePreferences(db, account, action) {
@@ -21,21 +20,15 @@ export function savePreferences(db, account, action) {
     const next = validateSettings({ ...prev.options, ...action.options })
     if (next.plateAsset)
       check(
-        db
-          .prepare("SELECT 1 FROM assets WHERE id=? AND type='image' AND lower(path) LIKE '%.png'")
-          .get(next.plateAsset),
+        db.get("SELECT 1 FROM assets WHERE id=? AND type='image' AND lower(path) LIKE '%.png'", next.plateAsset),
         '请从本账号素材库选择 PNG 母图',
       )
     if (next.currency !== prev.options.currency)
       check(
-        !db
-          .prepare(
-            'SELECT 1 FROM fees UNION ALL SELECT 1 FROM topics UNION ALL SELECT 1 FROM episodes LIMIT 1',
-          )
-          .get(),
+        !db.get('SELECT 1 FROM fees UNION ALL SELECT 1 FROM topics UNION ALL SELECT 1 FROM episodes LIMIT 1'),
         '已有历史预算或账单，不能直接更改币种',
       )
-    db.prepare('UPDATE preferences SET settings=?,revision=revision+1').run(JSON.stringify(next))
+    db.run('UPDATE preferences SET settings=?,revision=revision+1', JSON.stringify(next))
     return preferences(db, account)
   })
 }
@@ -77,9 +70,7 @@ function checkFormat(kind, path) {
   })
 }
 export function listConnections(db) {
-  return db
-    .prepare('SELECT kind,path FROM connections ORDER BY kind,path')
-    .all()
+  return db.all('SELECT kind,path FROM connections ORDER BY kind,path')
     .map(({ kind, path }) => {
       let available = false
       try {
@@ -106,7 +97,7 @@ export function updateConnection(
     transaction(db, () => {
       const version = preferences(db, account).revision
       check(cli || revision === version, '设置已变动，请刷新后重试', 409)
-      const links = db.prepare('SELECT path FROM connections WHERE kind=?').all(kind)
+      const links = db.all('SELECT path FROM connections WHERE kind=?', kind)
       const modifying = op === 'remove' || op === 'replace'
       if (modifying)
         check(
@@ -137,9 +128,9 @@ export function updateConnection(
         )
         for (const a of reg.list()) {
           if (a.id === account.id) continue
-          const other = new DatabaseSync(join(reg.root(a.id), 'studio.sqlite'), { readOnly: true })
+          const other = new Connection(join(reg.root(a.id), 'studio.sqlite'), { readOnly: true })
           try {
-            const rows = other.prepare('SELECT kind,path FROM connections').all()
+            const rows = other.all('SELECT kind,path FROM connections')
             check(
               !rows.some((x) => overlaps(scope(x.kind, x.path), folder)),
               '该位置已归属其他账号，请先分开存放外部工程',
@@ -166,9 +157,9 @@ export function updateConnection(
           check(!links.some((x) => x.path !== path), '此账号已有 OpenTV 关联，请使用更换')
       }
       if (modifying)
-        db.prepare('DELETE FROM connections WHERE kind=? AND path=?').run(kind, previous)
+        db.run('DELETE FROM connections WHERE kind=? AND path=?', kind, previous)
       if (op !== 'remove')
-        db.prepare('INSERT OR IGNORE INTO connections VALUES(?,?)').run(kind, path)
+        db.run('INSERT OR IGNORE INTO connections VALUES(?,?)', kind, path)
       db.exec('UPDATE preferences SET revision=revision+1')
       return { account: account.name, kind, connected: op !== 'remove' }
     }),

@@ -1,5 +1,5 @@
 import { useTask } from './task'
-import { formValues, Action, External, deferred, useApp, Modal, Field, Fold, Hint } from './ui'
+import { Pair, formValues, Action, External, deferred, useApp, Modal, Field, Fold, Hint } from './ui'
 import { request } from './scope'
 import { useState } from 'react'
 import { Rss, ExternalLink } from 'lucide-react'
@@ -8,6 +8,7 @@ export function Editor({ topic: t = {}, close }) {
   const { run, s, busy } = useApp()
   const [draft, setDraft] = useState({ ...t, audience: t.audience ?? s.profile.audience })
   const bind = (name) => ({
+    name,
     value: draft[name] ?? '',
     onValue: (value) => setDraft({ ...draft, [name]: value }),
   })
@@ -50,14 +51,13 @@ export function Editor({ topic: t = {}, close }) {
       )}
       {t.reference && <input type="hidden" name="reference" value={t.reference} />}
       <Field
-        name="title"
         label="选题标题 *"
         required
         maxLength={90}
         placeholder="这期帮观众做什么决定？"
         {...bind('title')}
       />
-      <div className="pair">
+      <Pair>
         <Field
           name="kind"
           label="栏目"
@@ -78,24 +78,22 @@ export function Editor({ topic: t = {}, close }) {
           step="0.01"
           value={t.budget ?? s.options.budget}
         />
-      </div>
+      </Pair>
       <Fold
         title="补充开场、受众与来源"
         open={!!(t.id || t.source || t.evidence || t.hook || draft.knowledge)}
       >
         <Field
-          name="hook"
           label="开场一句话"
           {...bind('hook')}
           placeholder="先说结果、反差或实际影响"
           maxLength={240}
         />
-        <div className="pair">
-          <Field name="audience" label="受影响的人" {...bind('audience')} />
+        <Pair>
+          <Field label="受影响的人" {...bind('audience')} />
           <Field name="timing" label="时效与截止日期" value={t.timing} maxLength={80} />
-        </div>
+        </Pair>
         <Field
-          name="source"
           label="原始出处"
           readOnly={Boolean(t.pendingScore)}
           placeholder="官方链接、第三方实测或本地资料名称"
@@ -103,7 +101,6 @@ export function Editor({ topic: t = {}, close }) {
           maxLength={900}
         />
         <Field
-          name="evidence"
           label="可以展示的证据"
           multi
           {...bind('evidence')}

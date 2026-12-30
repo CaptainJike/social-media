@@ -1,5 +1,5 @@
 import test from 'node:test'
-import assert from 'node:assert/strict'
+import { deepEqual, equal, notEqual } from 'node:assert/strict'
 import {
   findId,
   forEpisode,
@@ -39,10 +39,10 @@ test('version lists reuse one unchanged snapshot and preserve review order, scop
   const a = state('甲'),
     b = state('乙')
   const list = versions(a)
-  assert.equal(versions({ ...a, fees: [] }), list)
+  equal(versions({ ...a, fees: [] }), list)
   for (const key of ['reviews', 'projects', 'captionVersions', 'episodes'])
-    assert.notEqual(versions({ ...a, [key]: [] }), list)
-  assert.deepEqual(
+    notEqual(versions({ ...a, [key]: [] }), list)
+  deepEqual(
     list.map((v) => [v.key, v.result]),
     [
       ['d', '待审核'],
@@ -50,20 +50,20 @@ test('version lists reuse one unchanged snapshot and preserve review order, scop
       ['c', '通过'],
     ],
   )
-  assert.equal(versions(a), list)
-  assert.equal(latestExports(list).get('a').key, 'e')
-  assert.equal(latestScoreFor(a, 't').total, 80)
-  assert.equal(latestScoreFor(a, 'x'), null)
-  assert.deepEqual(
+  equal(versions(a), list)
+  equal(latestExports(list).get('a').key, 'e')
+  equal(latestScoreFor(a, 't').total, 80)
+  equal(latestScoreFor(a, 'x'), null)
+  deepEqual(
     ready(a).map((v) => v.key),
     ['e'],
   )
-  assert.equal(versions(b)[0].episode.title, '乙')
-  assert.notEqual(versions(b), list)
+  equal(versions(b)[0].episode.title, '乙')
+  notEqual(versions(b), list)
   const edited = { ...a, reviews: [{ version: 'e', result: '需修改' }, ...a.reviews] }
-  assert.equal(ready(edited).length, 0)
-  assert.equal(ready(a).length, 1)
-  assert.equal(ready({ ...a, publications: [] }).length, 2)
+  equal(ready(edited).length, 0)
+  equal(ready(a).length, 1)
+  equal(ready({ ...a, publications: [] }).length, 2)
 })
 
 test('素材和项目记录以各账号的列表为界，同名同 ID 互不覆盖', () => {
@@ -71,15 +71,15 @@ test('素材和项目记录以各账号的列表为界，同名同 ID 互不覆�
   const clip = { ...photo, type: 'video', format: 'MP4', url: '/media/example' }
   const a = [photo, { ...photo, id: 'b', episode: 'y' }]
   const b = [clip]
-  assert.equal(findId(a, 'a'), photo)
-  assert.equal(findId(b, 'a'), clip)
-  assert.deepEqual(coversFor(b), [])
-  assert.deepEqual(sourceVideos(a), [])
-  assert.deepEqual(sourceVideos(b), [clip])
-  assert.deepEqual(forEpisode(a, 'x'), [photo])
-  assert.deepEqual(forEpisode(b, 'x'), [clip])
-  assert.equal(forEpisode(b, 'x'), forEpisode(b, 'x'))
-  assert.deepEqual(forEpisode(b, 'y'), [])
-  assert.equal(findId([...b, photo], 'a'), clip)
-  assert.equal(findId(a, 'a'), photo)
+  equal(findId(a, 'a'), photo)
+  equal(findId(b, 'a'), clip)
+  deepEqual(coversFor(b), [])
+  deepEqual(sourceVideos(a), [])
+  deepEqual(sourceVideos(b), [clip])
+  deepEqual(forEpisode(a, 'x'), [photo])
+  deepEqual(forEpisode(b, 'x'), [clip])
+  equal(forEpisode(b, 'x'), forEpisode(b, 'x'))
+  deepEqual(forEpisode(b, 'y'), [])
+  equal(findId([...b, photo], 'a'), clip)
+  equal(findId(a, 'a'), photo)
 })

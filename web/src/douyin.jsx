@@ -1,4 +1,4 @@
-import { useCover, formValues, Action, Modal, Field, useApp, versionLabel, Hint } from './ui'
+import { Actions, Pair, useCover, formValues, Action, Modal, Field, useApp, versionLabel, Hint } from './ui'
 import { useEffect, useRef, useState } from 'react'
 import { Upload, ScanSearch, ExternalLink } from 'lucide-react'
 import { api } from './scope'
@@ -145,7 +145,7 @@ export function Douyin({ v, close }) {
                     <p className="warn">
                       仅在确认没有需要保留的续编、在审、定时或已发布作品后解除。所有相同视频将可再次选片。
                     </p>
-                    <div className="actions">
+                    <Actions>
                       <button disabled={locked} onClick={() => askReset(false)}>
                         保留记录
                       </button>
@@ -155,7 +155,7 @@ export function Douyin({ v, close }) {
                       >
                         已核对，解除本条防重
                       </button>
-                    </div>
+                    </Actions>
                   </>
                 ) : (
                   <Action soft disabled={locked} onClick={() => askReset(true)}>
@@ -164,7 +164,7 @@ export function Douyin({ v, close }) {
                 )}
               </div>
             )}
-            {!installed && <RuntimeTools parts={['douyin']} compact />}
+            {!installed && <RuntimeTools part="douyin" />}
             {installed && !active && (
               <Action soft disabled={locked} onClick={() => send('manage')} icon={ExternalLink}>
                 {' '}
@@ -227,7 +227,7 @@ function CopyForm({ v, draft, disabled, send, edit }) {
           maxLength={400}
           placeholder="空格或逗号分隔，例如 #摄影 #教程"
         />
-        <div className="pair">
+        <Pair>
           {picker}
           <Field
             label="自主声明"
@@ -238,7 +238,7 @@ function CopyForm({ v, draft, disabled, send, edit }) {
               ['yes', '内容由 AI 生成'],
             ]}
           />
-        </div>
+        </Pair>
         {preview || <small>可从素材库选择 JPG 或 PNG 封面，也可在抖音编辑页设置。</small>}
         <Hint>预检只在本机保存。查重会把标题发给抖音，确认后才上传文件。最后由你在抖音点击发布。</Hint>
         <footer>

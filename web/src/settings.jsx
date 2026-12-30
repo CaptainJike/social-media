@@ -3,9 +3,14 @@ import { RuntimeTools } from './runtime'
 import { useState } from 'react'
 import { Layers, Workflow, Terminal, Unplug, CheckCircle2 } from 'lucide-react'
 import { api } from './scope'
-import { Action, useApp, Field, Fold, Hint } from './ui'
-import { ratios, languages, currencies } from '../../modules/topics/preferences.mjs'
+import { Actions, Pair, Action, useApp, Field, Fold, Hint } from './ui'
+import { ratios, languages, currencies, settingRanges } from '../../modules/topics/preferences.mjs'
 
+function SettingNumber({ name, label }) {
+  const { s } = useApp()
+  const [min, max] = settingRanges[name]
+  return <Field type="number" min={min} max={max} value={s.options[name]} label={label} name={name} required />
+}
 function useSave() {
   const { s, refresh, notify } = useApp()
   const { busy, error, fail, run } = useTask()
@@ -130,7 +135,7 @@ function Integration({ kind, name, Icon, description }) {
               />
             </label>
           )}
-          <div className="actions">
+          <Actions>
             <Action
               disabled={busy}
               onClick={() => {
@@ -148,7 +153,7 @@ function Integration({ kind, name, Icon, description }) {
             <button className="primary" disabled={busy}>
               {draft.remove ? '确认解除' : draft.previous ? '确认更换' : '确认关联'}
             </button>
-          </div>
+          </Actions>
         </form>
       )}
       <SaveStatus message={message} />
@@ -198,15 +203,7 @@ export function Integrations() {
             save('settings', { options: { port: Number(e.currentTarget.elements.port.value) } })
           }}
         >
-          <Field
-            label="OpenTV 画布端口"
-            name="port"
-            type="number"
-            value={s.options.port}
-            min={1024}
-            max={65535}
-            required
-          />
+          <SettingNumber name="port" label="OpenTV 画布端口" />
           <button disabled={busy}>保存端口</button>
         </form>
       </Fold>
@@ -228,9 +225,6 @@ export function Preferences() {
       <input type="checkbox" name={key} defaultChecked={o[key]} />
       {label}
     </label>
-  )
-  const number = (key, label, max, min = 0) => (
-    <Field type="number" min={min} max={max} value={o[key]} label={label} name={key} required />
   )
   async function submit(e) {
     e.preventDefault()
@@ -256,7 +250,7 @@ export function Preferences() {
       <h3>选题与复盘</h3>
       <Field label="栏目（逗号分隔）" name="kinds" multi value={o.kinds.join('，')} required />
       <Field label="热点 RSS（公开 HTTPS 地址，留空关闭）" name="feed" value={o.feed} type="url" />
-      <div className="pair">
+      <Pair>
         <Field
           label="单期默认预算"
           type="number"
@@ -267,7 +261,7 @@ export function Preferences() {
           value={o.budget}
         />
         <Field label="记账币种" name="currency" options={Object.keys(currencies)} value={o.currency} />
-      </div>
+      </Pair>
       <Field
         label="观察窗口（小时，逗号分隔）"
         name="windows"
@@ -275,24 +269,24 @@ export function Preferences() {
         required
       />
       <h3>视频与字幕</h3>
-      <div className="pair">
+      <Pair>
         <Field label="默认画幅" name="ratio" options={ratios} value={o.ratio} />
         <Field label="识别语言" name="language" options={languages} value={o.language} />
-      </div>
-      <div className="pair">
-        {number('size', '字幕字号比例（%）', 135, 60)}
+      </Pair>
+      <Pair>
+        <SettingNumber name="size" label="字幕字号比例（%）" />
         <Field label="字幕高亮色" name="color" type="color" value={o.color} />
-      </div>
+      </Pair>
       <Field label="识别提示词（逗号分隔）" name="vocabulary" value={o.vocabulary.join('，')} />
       <Fold title="口播与画面检查">
         <Hint>设为 0 可关闭对应提醒。</Hint>
-        <div className="pair">
-          {number('titleLimit', '标题字数上限', 200)}
-          {number('lineLimit', '单行字幕字数上限', 100)}
-          {number('tagCount', '建议话题数', 50)}
-          {number('stillWarn', '静止占比提醒（%）', 100)}
-          {number('stillHigh', '重点复查（%）', 100)}
-        </div>
+        <Pair>
+          <SettingNumber name="titleLimit" label="标题字数上限" />
+          <SettingNumber name="lineLimit" label="单行字幕字数上限" />
+          <SettingNumber name="tagCount" label="建议话题数" />
+          <SettingNumber name="stillWarn" label="静止占比提醒（%）" />
+          <SettingNumber name="stillHigh" label="重点复查（%）" />
+        </Pair>
         <Field label="提醒用语（逗号分隔）" name="watchWords" value={o.watchWords.join('，')} />
       </Fold>
       <Fold title="专用处理工具">

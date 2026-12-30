@@ -16,9 +16,9 @@ export function store(dir) {
     run(action, library, options) {
       return transaction(db, () => {
         const { type, id, watch, knowledge, pendingScore, research, reference } = action
-        const revision = db.prepare('SELECT revision FROM workspace').get().revision
+        const revision = db.get('SELECT revision FROM workspace').revision
         if (action.revision !== revision) fail('其他页面刚更新了记录，请刷新后重试', 409)
-        if (reference && !db.prepare('SELECT id FROM breakdowns WHERE id=?').get(reference))
+        if (reference && !db.get('SELECT id FROM breakdowns WHERE id=?', reference))
           fail('关联的口播记录不存在')
 
         const changes = {}
@@ -34,10 +34,10 @@ export function store(dir) {
             (v) => v.key === action.version && v.draft && !v.episodeId,
           )
           if (!source || !find('episodes', 'id=?', action.episode)) fail('请选择当前账号的项目和未归属成片')
-          db.prepare('INSERT INTO version_owners VALUES (?,?)').run(source.key, action.episode)
+          db.run('INSERT INTO version_owners VALUES (?,?)', source.key, action.episode)
         } else {
           if (type === 'metrics' && watch) {
-            const task = db.prepare('SELECT window FROM watches WHERE id=?').get(String(watch))
+            const task = db.get('SELECT window FROM watches WHERE id=?', String(watch))
             if (task) options = { ...options, windows: [...options.windows, task.window] }
           }
           change({ changes, edit, find }, action, library, options)
@@ -54,8 +54,7 @@ export function store(dir) {
         const state = { version: 1, revision: revision + 1 }
         persistState(db, state, changes)
         if (changes.metrics) linkObservation(db, action, changes.metrics)
-        if (topic && knowledge != null)
-          db.prepare('INSERT INTO topic_origins VALUES (?,?)').run(topic.id, knowledge)
+        if (topic && knowledge != null) db.run('INSERT INTO topic_origins VALUES (?,?)', topic.id, knowledge)
 
         // The trial score, its selected project and the revision commit together.
         const extra = operation || changes.metrics ? operations(db) : {}
@@ -79,7 +78,7 @@ export function store(dir) {
           const score = latestTopicScore(db, episode.topic)
           if (score && Date.parse(score.created) <= Date.parse(episode.created)) {
             episode.scoreId = score.id
-            db.prepare('UPDATE episodes SET scoreId=? WHERE id=?').run(score.id, episode.id)
+            db.run('UPDATE episodes SET scoreId=? WHERE id=?', score.id, episode.id)
           }
         }
         // Corrected receipts may also update multiple linked observations.

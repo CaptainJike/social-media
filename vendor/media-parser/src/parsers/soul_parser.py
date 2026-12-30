@@ -23,9 +23,43 @@ class SoulParser(BaseParser):
             "Referer": "https://w13.soulsmile.cn/",
             "Origin": "https://w13.soulsmile.cn",
         }
-        self.page_params = self._parse_page_params()
-        self.post = self._fetch_post_detail()
-        self.user = self._fetch_user_info(self.post.get("authorIdEcpt"))
+        post = self._data(self.POST_DETAIL_API, self._parse_page_params()).get("post")
+        if not isinstance(post, dict):
+            self.author = ""
+            return
+        self.title = post.get("title") or None
+        self.description = post.get("content") or None
+        author = post.get("authorIdEcpt")
+        user = self._data(self.USER_INFO_API, {"userIdEcpt": author}) if author else {}
+        self.author = user.get("nickName") or ""
+        attachments = post.get("attachments")
+        if not isinstance(attachments, list):
+            return
+        video = None
+        for item in attachments:
+            if not isinstance(item, dict):
+                continue
+            if item.get("type") == "VIDEO":
+                video = video or item
+                continue
+            for key in ("fileUrl", "imageUrl", "imageOriginUrl", "pictureUrl"):
+                if item.get(key):
+                    self.image_list.append(self._normalize_url(item[key]))
+                    break
+        if video:
+            self.video_url = self._normalize_url(video.get("fileUrl"))
+            cover = video.get("videoCoverUrl")
+            if not cover:
+                try:
+                    cover = json.loads(video.get("ext") or "{}").get("videoCoverUrl")
+                except (TypeError, AttributeError, ValueError):
+                    pass
+            self.cover_url = self._normalize_url(cover)
+
+    def _data(self, url, params):
+        result = self.get_object(url, params, timeout=15)
+        data = result.get("data")
+        return data if result.get("success") and isinstance(data, dict) else {}
 
     def _parse_page_params(self):
         parsed = urlparse(self.real_url)
@@ -43,79 +77,6 @@ class SoulParser(BaseParser):
             raise ValueError(f"Soul URL 缺少必要参数: {', '.join(missing)}")
         return params
 
-    def _fetch_json(self, api_url, params):
-        try:
-            response = self.session.get(api_url, params=params, headers=self.headers, timeout=15)
-            response.raise_for_status()
-            return response.json()
-        except Exception:
-            return {}
-
-    def _fetch_post_detail(self):
-        result = self._fetch_json(self.POST_DETAIL_API, self.page_params)
-        post = (result.get("data") or {}).get("post") or {}
-        if result.get("success") and isinstance(post, dict):
-            return post
-        return {}
-
-    def _fetch_user_info(self, author_id_ecpt):
-        if not author_id_ecpt:
-            return {}
-        result = self._fetch_json(self.USER_INFO_API, {"userIdEcpt": author_id_ecpt})
-        data = result.get("data") or {}
-        if result.get("success") and isinstance(data, dict):
-            return data
-        return {}
-
     @staticmethod
     def _normalize_url(url):
         return str(url).replace("\\/", "/") if url else None
-
-    def _get_attachments(self):
-        attachments = self.post.get("attachments")
-        return attachments if isinstance(attachments, list) else []
-
-    def _get_primary_video(self):
-        attachments = self._get_attachments()
-        return next(
-            (item for item in attachments if isinstance(item, dict) and item.get("type") == "VIDEO"),
-            {},
-        )
-
-    def get_real_video_url(self):
-        return self._normalize_url(self._get_primary_video().get("fileUrl"))
-
-    def get_title_content(self):
-        return self.post.get("title") or None
-
-    def get_description(self):
-        return self.post.get("content") or None
-
-    def get_cover_photo_url(self):
-        attachment = self._get_primary_video()
-        ext = attachment.get("ext")
-        try:
-            ext = json.loads(ext) if ext else {}
-        except (TypeError, json.JSONDecodeError):
-            ext = {}
-        return self._normalize_url(attachment.get("videoCoverUrl") or ext.get("videoCoverUrl"))
-
-    def get_author_info(self):
-        return self.user.get("nickName") or ""
-
-    def get_image_list(self):
-        images = []
-        for attachment in self._get_attachments():
-            if not isinstance(attachment, dict) or attachment.get("type") == "VIDEO":
-                continue
-            url = next(
-                (
-                    attachment.get(key)
-                    for key in ("fileUrl", "imageUrl", "imageOriginUrl", "pictureUrl")
-                    if attachment.get(key)
-                ),
-                None,
-            )
-            if normalized := self._normalize_url(url):
-                images.append(normalized)
-        return images

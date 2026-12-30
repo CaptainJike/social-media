@@ -16,7 +16,7 @@ class XiaohongshuParser(BaseParser):
         for ua in (USER_AGENT_PC[0], USER_AGENT_M[0]):
             headers = self.html_headers(ua, "https://www.xiaohongshu.com/")
             try:
-                resp = self.session.get(self.real_url, headers=headers, timeout=6)
+                resp = self.fetch(self.real_url, headers=headers, timeout=6)
                 if resp.status_code != 200 or any(marker in resp.url for marker in blocked):
                     continue
                 self.html_content = resp.text

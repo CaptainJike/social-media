@@ -11,7 +11,7 @@ class AcfunParser(BaseParser):
         super().__init__(real_url)
         self.headers = {"User-Agent": random.choice(USER_AGENT_PC)}
         try:
-            resp = self.session.get(real_url, headers=self.headers, timeout=10)
+            resp = self.fetch(real_url)
             if resp.status_code != 200:
                 return
             match = re.search(r'window\.pageInfo\s*=\s*(?:window\.videoInfo\s*=\s*)?({.*?});', resp.text)

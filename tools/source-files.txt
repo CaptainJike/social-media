@@ -64,6 +64,7 @@ server/caption_worker.py
 server/captions.mjs
 server/douyin.mjs
 server/hailuo_jobs.py
+server/http.mjs
 server/library.mjs
 server/main.mjs
 server/render.mjs
@@ -203,6 +204,7 @@ web/src/captions.css
 web/src/captions.jsx
 web/src/catalog.css
 web/src/catalog.jsx
+web/src/collections.jsx
 web/src/composer.jsx
 web/src/controls.css
 web/src/distill.jsx

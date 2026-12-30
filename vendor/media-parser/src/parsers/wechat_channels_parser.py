@@ -34,7 +34,7 @@ class WeChatChannelsParser(BaseParser):
         if short_uri:
             return short_uri
 
-        response = self.session.get(self.real_url, headers=self.headers, allow_redirects=True, timeout=15)
+        response = self.fetch(self.real_url, allow_redirects=True, timeout=15)
         response.raise_for_status()
         short_uri = parse_qs(urlparse(response.url).query).get("id", [""])[0]
         if not short_uri:

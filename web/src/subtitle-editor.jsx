@@ -1,5 +1,5 @@
 import { scope } from './scope'
-import React, { useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { useApp } from './ui'
 import { mountEditor } from '../../modules/editor/editor.js'
 import markup from '../../modules/editor/editor.html?raw'

@@ -1,7 +1,7 @@
 import { useLoad } from './task'
 import { findId, sourceVideos } from './versions.mjs'
 import { RuntimeTools } from './runtime'
-import { ratios, languages } from '../../modules/topics/preferences.mjs'
+import { ratios, languages, aspectRatios } from '../../modules/topics/preferences.mjs'
 import { scope, request } from './scope'
 import { memo, useEffect, useRef, useState, useMemo } from 'react'
 import {
@@ -18,7 +18,7 @@ import {
   ArrowRight,
   Film,
 } from 'lucide-react'
-import { Action, IconButton, Tabs, clock, useApp, Modal, topicVideo, Fold, Field, Heading, Hint } from './ui'
+import { Link, Action, IconButton, Tabs, clock, useApp, Modal, topicVideo, Fold, Field, Heading, Hint } from './ui'
 import './captions.css?lazy'
 
 const base = scope + '/api/captions'
@@ -39,9 +39,7 @@ function AssignVersion({ v }) {
   const [open, toggle] = useState(false)
   if (!s.episodes.length)
     return (
-      <a className="btn soft" href="#topics">
-        先创建项目
-      </a>
+      <Link soft href="#topics">先创建项目</Link>
     )
   return (
     <>
@@ -101,7 +99,7 @@ function SourceFormat({ file, ratio, change }) {
     }
   }, [file])
   if (!meta || meta.file !== file) return null
-  const target = { vertical: 9 / 16, horizontal: 16 / 9, square: 1 }[ratio]
+  const target = aspectRatios[ratio]
   const aspect = meta.width / meta.height
   const padded = target && Math.abs(aspect - target) > 0.01
   return (
@@ -200,7 +198,7 @@ const Output = memo(function Output({ v, repair, preview, episode }) {
         {files.map(
           ([url, ext]) =>
             url && (
-              <a key={ext} className="textlink" href={url} download={v.title + '.' + ext.toLowerCase()}>
+              <Link key={ext} text href={url} download={v.title + '.' + ext.toLowerCase()}>
                 {repair && (
                   <>
                     <Download size={15} />
@@ -208,7 +206,7 @@ const Output = memo(function Output({ v, repair, preview, episode }) {
                   </>
                 )}
                 {ext}
-              </a>
+              </Link>
             ),
         )}
         {repair ? (
@@ -216,15 +214,11 @@ const Output = memo(function Output({ v, repair, preview, episode }) {
             预览修复版
           </Action>
         ) : v.episodeId ? (
-          <a className="btn soft" href={'#review/' + v.key}>
-            去审片
-          </a>
+          <Link soft href={'#review/' + v.key}>去审片</Link>
         ) : (
           <>
             <AssignVersion v={v} />
-            <a className="btn soft" href={editUrl(v.draft)}>
-              编辑字幕
-            </a>
+            <Link soft href={editUrl(v.draft)}>编辑字幕</Link>
           </>
         )}
       </div>
@@ -381,7 +375,7 @@ export function CaptionStudio({ episodeId }) {
       <section className="panel caption-import">
         <h2>准备本地视频工具</h2>
         <p>首次制作时安装一次即可。添加字幕可以手动完成，语音模型按需下载。</p>
-        <RuntimeTools parts={['captions']} compact />
+        <RuntimeTools part="captions" />
       </section>
     )
   return (
@@ -456,14 +450,14 @@ export function CaptionStudio({ episodeId }) {
             />
           )}
         </div>
-        {branded && !s.runtime.enhancement && <RuntimeTools parts={['enhancement']} compact />}
+        {branded && !s.runtime.enhancement && <RuntimeTools part="enhancement" />}
         {(branded || hailuo) && !s.runtime.plate && !s.options.plateAsset && (
           <p className="warn">请在创作规则中选择固定机位母图，或切换通用处理。</p>
         )}
         {branded && !s.runtime.weights && <p className="warn">请按模型清单准备固定机位增强权重。</p>}
         {!hailuo && (!s.runtime.model || !s.runtime.recognition) && (
           <Fold className="recognition-info" title="可使用手动字幕 · 准备自动识别">
-            <RuntimeTools compact parts={s.runtime.model ? ['recognition'] : ['speech']} />
+            <RuntimeTools part="speech" />
           </Fold>
         )}
         <div className="caption-grid">
@@ -545,13 +539,12 @@ export function CaptionStudio({ episodeId }) {
         {job?.status === 'done' && !job.draft && !job.asset && (
           <p className="info">
             {job.caption_note}　
-            <a
-              className="textlink"
+            <Link text
               download={job.filename.replace(/\.mp4$/i, '_无字幕底片.mp4')}
               href={base + '/video/' + job.id}
             >
               下载无字幕版
-            </a>
+            </Link>
           </p>
         )}
         {error && (
@@ -578,9 +571,9 @@ export function CaptionStudio({ episodeId }) {
               </>
             }
           >
-            <a className="textlink" href="#assets">
+            <Link text href="#assets">
               打开素材库 <ChevronRight size={15} />
-            </a>
+            </Link>
           </Heading>
           {!repairs.length && <Hint>修复完成后可在这里预览和下载无字幕底片。</Hint>}
           {repairs.map((v) => (
@@ -621,9 +614,9 @@ export function CaptionStudio({ episodeId }) {
                 >
                   <Download size={15} /> 无字幕底片
                 </a>
-                <a className="btn soft" href={editUrl(d.id, owner)}>
+                <Link soft href={editUrl(d.id, owner)}>
                   编辑字幕 <ChevronRight size={15} />
-                </a>
+                </Link>
               </div>
             ))}
           </section>
@@ -636,10 +629,10 @@ export function CaptionStudio({ episodeId }) {
               }
             >
               {episode && (
-                <a href={'#projects/' + owner} className="textlink">
+                <Link href={'#projects/' + owner} text>
                   <FolderOpen size={16} />
                   {episode.title}
-                </a>
+                </Link>
               )}
             </Heading>
             {!cards.length && (

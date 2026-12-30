@@ -23,6 +23,34 @@ def flight(asset):
 
 
 class MediaWorkerTest(unittest.TestCase):
+    def test_share_metadata(self):
+        from src.parsers.base_parser import BaseParser
+        from src.parsers.soul_parser import SoulParser
+        from src.parsers.kling_parser import KlingParser
+
+        video = {"type": "VIDEO", "fileUrl": CDN, "ext": '{"videoCoverUrl":"cover"}'}
+        post = {"title": "sample", "attachments": [video, {"imageUrl": "image"}]}
+        with patch.object(BaseParser, "get") as get:
+            get.return_value.json.return_value = {"success": True, "data": {"post": post}}
+            item = SoulParser("https://example.test/?postIdEcpt=a&sign=b&signVersion=1")
+            self.assertEqual((item.get_real_video_url(), item.get_cover_photo_url()), (CDN, "cover"))
+            self.assertEqual(item.get_image_list(), ["image"])
+            get.return_value.json.return_value = {"status": 200, "result": 1,
+                                                  "data": {"resource": {"resource": CDN}}}
+            self.assertEqual(KlingParser("3").get_real_video_url(), CDN)
+            get.side_effect = TimeoutError()
+            self.assertIsNone(KlingParser("3").get_real_video_url())
+
+    def test_mixed_photos(self):
+        from src.parsers.zuiyou_parser import ZuiyouParser
+
+        images = [{"id": i, "url": str(i)} for i in range(3)]
+        videos = {"0": {"dur": 3, "url": "clip"}, "1": {"dur": 15, "url": CDN}}
+        with patch.object(ZuiyouParser, "post_json", return_value={"data": {"post": {"imgs": images, "videos": videos}}}):
+            item = ZuiyouParser("https://example.test/?pid=1")
+        self.assertEqual(item.get_real_video_url(), CDN)
+        self.assertEqual(item.get_image_list(), [{"url": "0", "live_photo_url": "clip"}, "2"])
+
     def test_nested_media(self):
         from src.parsers.netease_music_parser import NeteaseMusicParser
         from src.parsers.qianwen_parser import QianwenParser

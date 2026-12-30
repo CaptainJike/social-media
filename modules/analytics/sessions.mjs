@@ -1,8 +1,7 @@
 import { check, fail } from '../input.mjs'
 import { randomUUID, createHash } from 'node:crypto'
-import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
-import { transaction, schemaVersion } from '../../storage/database.mjs'
+import { Connection, transaction, schemaVersion } from '../../storage/database.mjs'
 export const stages = ['选题', '脚本', '素材与分镜', '剪辑', '验收', '发布与复盘']
 // The registry transaction serializes handoffs even across two local servers.
 // No active-account state or project data is stored in the registry.
@@ -10,7 +9,7 @@ function running(db, registry, account) {
   const rows = []
   for (const { id } of registry?.list() ?? [account]) {
     const path = id === account.id ? null : join(registry.root(id), 'studio.sqlite')
-    const other = path ? new DatabaseSync(path, { readOnly: true }) : db
+    const other = path ? new Connection(path, { readOnly: true }) : db
     try {
       check(
         other.prepare('PRAGMA user_version').get().user_version <= schemaVersion,
@@ -18,14 +17,10 @@ function running(db, registry, account) {
         409,
       )
       if (
-        !other
-          .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='work_sessions'")
-          .get()
+        !other.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='work_sessions'")
       )
         continue
-      for (const row of other
-        .prepare('SELECT id, started FROM work_sessions WHERE ended IS NULL')
-        .all())
+      for (const row of other.all('SELECT id, started FROM work_sessions WHERE ended IS NULL'))
         rows.push({ ...row, path, account: id })
     } finally {
       if (path) other.close()
@@ -40,7 +35,7 @@ export function recordSession(
   account = {},
 ) {
   check(
-    typeof episode === 'string' && db.prepare('SELECT 1 FROM episodes WHERE id=?').get(episode),
+    typeof episode === 'string' && db.get('SELECT 1 FROM episodes WHERE id=?', episode),
     '请选择当前账号的制作项目',
   )
   const run = () => {
@@ -49,9 +44,7 @@ export function recordSession(
       return transaction(db, () => {
         const key = correct ?? stop
         check(typeof key === 'string', '请选择计时记录')
-        const row = db
-          .prepare('SELECT * FROM work_sessions WHERE id=? AND episode=?')
-          .get(key, episode)
+        const row = db.get('SELECT * FROM work_sessions WHERE id=? AND episode=?', key, episode)
         check(
           row &&
             (correct !== undefined
@@ -65,12 +58,12 @@ export function recordSession(
           Number.isSafeInteger(end) && end >= row.started && end <= now,
           '结束时间应在开始时间和当前时间之间',
         )
-        db.prepare('UPDATE work_sessions SET ended=? WHERE id=?').run(end, key)
+        db.run('UPDATE work_sessions SET ended=? WHERE id=?', end, key)
         return { stopped: true }
       })
     check(stages.includes(stage), '无效的工作环节')
     check(
-      !db.prepare('SELECT 1 FROM work_sessions WHERE episode=? AND ended IS NULL').get(episode),
+      !db.get('SELECT 1 FROM work_sessions WHERE episode=? AND ended IS NULL', episode),
       '该项目已有进行中的计时',
       409,
     )
@@ -103,7 +96,7 @@ export function recordSession(
           )
         }
         const id = randomUUID()
-        db.prepare('INSERT INTO work_sessions VALUES(?,?,?,?,NULL)').run(id, episode, stage, now)
+        db.run('INSERT INTO work_sessions VALUES(?,?,?,?,NULL)', id, episode, stage, now)
         return { id, started: now }
       })
     } finally {
@@ -115,9 +108,6 @@ export function recordSession(
 export function production(db) {
   return {
     stages,
-    sessions: db.prepare('SELECT * FROM work_sessions ORDER BY started DESC').all(),
-    events: db.prepare('SELECT * FROM production_events ORDER BY recorded DESC').all(),
-    samples: db.prepare('SELECT * FROM export_samples ORDER BY asset,run').all(),
-    examples: db.prepare('SELECT * FROM screening_examples ORDER BY asset,position').all(),
+    sessions: db.all('SELECT * FROM work_sessions ORDER BY started DESC'),
   }
 }

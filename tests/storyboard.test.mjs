@@ -1,9 +1,9 @@
 import { videoSource } from '../modules/editor/inspection.mjs'
-import { sampleMedia, tempDir, listen, postJson } from './helpers.mjs'
+import { request, sampleMedia, tempDir, listen, postJson } from './helpers.mjs'
 import test from 'node:test'
 import { withEditor } from '../integrations/editor-mcp.mjs'
 import { setTimeout as pause } from 'node:timers/promises'
-import assert from 'node:assert/strict'
+import assert, { deepEqual, equal, match, notEqual } from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -19,13 +19,13 @@ test('video probes stay local and invalidate on file replacement', async (t) => 
     return { read: async () => (await videoSource(lib, 'same')).info.width, write, cache: () => lib.probes.get(path) }
   }
   const a = library(160), b = library(240)
-  assert.deepEqual(await Promise.all([a.read(), b.read()]), [160, 240])
+  deepEqual(await Promise.all([a.read(), b.read()]), [160, 240])
   const cached = a.cache()
-  assert.ok(cached)
+  assert(cached)
   await a.read()
-  assert.equal(a.cache(), cached)
+  equal(a.cache(), cached)
   a.write(320)
-  assert.deepEqual(await Promise.all([a.read(), b.read()]), [320, 240])
+  deepEqual(await Promise.all([a.read(), b.read()]), [320, 240])
 })
 
 // Optional integration test with real local editors. Only touch generated, temporary projects.
@@ -76,21 +76,6 @@ async function start(t, root) {
   const url = origin + '/'
   return { url, base: (await fetch(url)).url, stop }
 }
-async function request(url, body, status = 200) {
-  const res = await fetch(
-    url,
-    body
-      ? {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        }
-      : {},
-  )
-  const result = await res.json()
-  assert.equal(res.status, status, result.error)
-  return result
-}
 async function upload(base, filename) {
   const r = await fetch(base + 'api/assets', {
     method: 'POST',
@@ -100,7 +85,7 @@ async function upload(base, filename) {
     },
     body: readFileSync(filename),
   })
-  assert.equal(r.status, 201)
+  equal(r.status, 201)
   return (await r.json()).id
 }
 async function episode(base) {
@@ -129,8 +114,8 @@ test('shot order, cuts, silence, subtitle drafts and account isolation survive r
   const [id, other] = await Promise.all([episode(a), episode(b)])
   const [clip, again] = await Promise.all([upload(a, file), upload(b, file)])
   const still = await upload(a, image)
-  assert.notEqual(clip, again)
-  assert.equal(await upload(a, file), clip)
+  notEqual(clip, again)
+  equal(await upload(a, file), clip)
   const shots = [
     { line: '开场', visual: '街景', offsetFrames: 15, frames: 30, asset: clip },
     { line: '结尾', visual: '静物', offsetFrames: 0, frames: 15, asset: still },
@@ -156,24 +141,24 @@ test('shot order, cuts, silence, subtitle drafts and account isolation survive r
       postJson(save, { ...board, revision: 1 }),
     ),
   )
-  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409])
-  assert.equal((await request(save, { ...board, revision: 2 })).revision, 2)
+  deepEqual(results.map((r) => r.status).sort(), [200, 409])
+  equal((await request(save, { ...board, revision: 2 })).revision, 2)
   const edit = { kind: 'local', episode: id, revision: 2 }
   await request(build, { ...edit, revision: 1 }, 409)
   const output = await request(build, edit)
-  assert.equal((await request(build, edit)).reused, true)
+  equal((await request(build, edit)).reused, true)
   const draft = 'api/captions/drafts/' + output.target
   const doc = await request(a + draft)
-  assert.equal(doc.manual, true)
-  assert.deepEqual(
+  equal(doc.manual, true)
+  deepEqual(
     doc.cues.map((c) => [c.text, c.start, c.end]),
     [
       ['开场', 0, 1],
       ['结尾', 1, 1.5],
     ],
   )
-  assert.equal((await fetch(b + draft)).status, 404)
-  assert.equal((await request(b + 'api/board/' + other)).shots.length, 0)
+  equal((await fetch(b + draft)).status, 404)
+  equal((await request(b + 'api/board/' + other)).shots.length, 0)
   const key = (await request(a + 'api/state')).account.id
   const master = join(root, 'accounts', key, 'drafts', output.target, 'clean.mp4')
   const probe = JSON.parse(
@@ -187,8 +172,8 @@ test('shot order, cuts, silence, subtitle drafts and account isolation survive r
       master,
     ]),
   )
-  assert.equal(probe.streams[0].nb_frames, '45')
-  assert.equal(probe.streams[1].codec_type, 'audio')
+  equal(probe.streams[0].nb_frames, '45')
+  equal(probe.streams[1].codec_type, 'audio')
   assert(Math.abs(+probe.streams[1].duration - 1.5) < 0.03)
   const rgb = execFileSync('ffmpeg', [
     '-v',
@@ -213,7 +198,7 @@ test('shot order, cuts, silence, subtitle drafts and account isolation survive r
       const native = await request(build, { ...edit, kind })
       assert(native.available && native.version)
       assert(existsSync(join(native.folder, kind === 'opentv' ? 'project.json' : 'project.concat')))
-      assert.equal((await request(build, { ...edit, kind })).id, native.id)
+      equal((await request(build, { ...edit, kind })).id, native.id)
       await exportNative(native, root)
     }
     let returned = []
@@ -222,7 +207,7 @@ test('shot order, cuts, silence, subtitle drafts and account isolation survive r
       await pause(350)
       returned = (await request(a + 'api/state')).captionVersions.filter((v) => v.returned)
     }
-    assert.equal(returned.length, 2)
+    equal(returned.length, 2)
     assert(
       returned.every(
         (v) =>
@@ -233,9 +218,9 @@ test('shot order, cuts, silence, subtitle drafts and account isolation survive r
           v.audio,
       ),
     )
-    assert.match(returned.find((v) => v.kind === 'opentv').cues, /开场/)
-    assert.equal(returned.find((v) => v.kind === 'concat').frames, 45)
-    assert.equal((await request(b + 'api/state')).captionVersions.length, 0)
+    match(returned.find((v) => v.kind === 'opentv').cues, /开场/)
+    equal(returned.find((v) => v.kind === 'concat').frames, 45)
+    equal((await request(b + 'api/state')).captionVersions.length, 0)
     assert((await request(read)).sources.some((x) => x.group.startsWith('OpenTV')))
   }
   await request(b + 'api/reveal-edit', { episode: other, id: output.id }, 404)
@@ -251,21 +236,21 @@ test('shot order, cuts, silence, subtitle drafts and account isolation survive r
   await request(b + 'api/board', extra)
   const second = { kind: 'local', episode: other, revision: 1 }
   const repeated = await request(b + 'api/assemble', second)
-  assert.equal((await request(b + 'api/captions/drafts/' + repeated.target)).duration, 0.7)
+  equal((await request(b + 'api/captions/drafts/' + repeated.target)).duration, 0.7)
   if (process.env.STORYBOARD_TEST_EDITORS === '1') {
     for (const kind of ['opentv', 'concat'])
       assert((await request(b + 'api/assemble', { ...second, kind })).available)
   }
   await stop()
   const againApp = await start(t, root)
-  assert.deepEqual((await request(againApp.base + 'api/board/' + id)).shots, shots)
+  deepEqual((await request(againApp.base + 'api/board/' + id)).shots, shots)
   await againApp.stop()
   backup(root, key, join(tmp, 'snapshot'))
   const copy = join(tmp, 'copy')
   restore(copy, join(tmp, 'snapshot'))
   const restored = await start(t, copy)
   const saved = await request(restored.base + 'api/board/' + id)
-  assert.deepEqual(saved.shots, shots)
-  assert.equal(saved.outputs.filter((o) => o.available).length, 1)
-  assert.equal((await request(restored.base + draft)).duration, 1.5)
+  deepEqual(saved.shots, shots)
+  equal(saved.outputs.filter((o) => o.available).length, 1)
+  equal((await request(restored.base + draft)).duration, 1.5)
 })

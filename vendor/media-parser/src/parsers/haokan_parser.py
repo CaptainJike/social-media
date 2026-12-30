@@ -33,7 +33,7 @@ class HaokanParser(BaseParser):
 
     def fetch_html_data(self):
         try:
-            resp = self.session.get(self.real_url, headers=self.headers, timeout=10)
+            resp = self.fetch(self.real_url)
             if resp.status_code == 200:
                 self.html_content = resp.content.decode('utf-8', errors='replace')
             else:

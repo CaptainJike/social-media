@@ -184,7 +184,7 @@ function App() {
   const refresh = useCallback(
     (silent = true) =>
       submit(async (signal) => {
-        const next = await api('state', null, signal).catch((e) => {
+        const next = await api('state?view=desk', null, signal).catch((e) => {
           throw Error('连接工作台失败 · ' + e.message)
         })
         update(next)
@@ -205,7 +205,7 @@ function App() {
       try {
         const current = await api('returns', null, controller.signal)
         if (current.token === token || pending.current) return
-        const data = await api('state', null, controller.signal)
+        const data = await api('state?view=desk', null, controller.signal)
         // Do not interrupt a form submit or replace a newer local change.
         if (!pending.current && !controller.signal.aborted)
           update((old) => (old.returns?.token === token && old.revision <= data.revision ? data : old))

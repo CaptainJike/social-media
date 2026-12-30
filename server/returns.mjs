@@ -23,14 +23,10 @@ export function monitor(db, dir) {
     timer
   let status = { pending: [], issues: [] }
   function state() {
-    const routes = db.prepare('SELECT path,episode FROM concat_routes ORDER BY path').all()
-    const outputs = db
-      .prepare(
-        "SELECT id,episode,kind FROM edit_outputs WHERE kind IN ('opentv','concat') ORDER BY created",
-      )
-      .all()
-    const linked = db.prepare('SELECT id,project FROM episodes WHERE project IS NOT NULL').all()
-    const count = db.prepare('SELECT COUNT(*) AS n FROM return_versions').get().n
+    const routes = db.all('SELECT path,episode FROM concat_routes ORDER BY path')
+    const outputs = db.all("SELECT id,episode,kind FROM edit_outputs WHERE kind IN ('opentv','concat') ORDER BY created")
+    const linked = db.all('SELECT id,project FROM episodes WHERE project IS NOT NULL')
+    const count = db.get('SELECT COUNT(*) AS n FROM return_versions').n
     const token = createHash('sha256')
       .update(JSON.stringify([routes, outputs, linked, count, status]))
       .digest('hex')

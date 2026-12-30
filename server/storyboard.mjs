@@ -93,8 +93,7 @@ export async function buildEdit(db, lib, dir, action, settings, signal) {
     return transaction(db, () => {
       verify()
       if (local) importDraft(db, makeDraft(plan, key, settings))
-      db.prepare('INSERT INTO edit_outputs VALUES(?,?,?,?,?,?,?)').run(
-        id,
+      db.run('INSERT INTO edit_outputs VALUES(?,?,?,?,?,?,?)', id,
         episode,
         revision,
         kind,

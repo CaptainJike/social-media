@@ -52,29 +52,24 @@ export function douyin(db, dir, library, spawnWorker = launch) {
     return {
       draft: row && { ...row, digest: undefined, ai: !!row.ai },
       selection: row && receipt.get(row.digest),
-      job: current
-        ? { id: job.id, phase: job.phase, message: job.message, active: !!job.child }
-        : null,
+      job: current ? { id: job.id, phase: job.phase, message: job.message, active: !!job.child } : null,
       occupied: !!job?.child && !current,
     }
   }
 
   function approved({ version, episode }) {
-    const review = db
-      .prepare(
-        'SELECT id,result FROM reviews WHERE version=? AND episode=? ORDER BY position LIMIT 1',
-      )
-      .get(version, episode)
-    if (
-      review?.result !== '通过' ||
-      db.prepare('SELECT 1 FROM notes WHERE version=? AND resolved=0').get(version)
+    const review = db.get(
+      'SELECT id,result FROM reviews WHERE version=? AND episode=? ORDER BY position LIMIT 1',
+      version,
+      episode,
     )
+    if (review?.result !== '通过' || db.get('SELECT 1 FROM notes WHERE version=? AND resolved=0', version))
       fail('请先处理本版的修改笔记并确认定稿，再上传', 409)
     return review.id
   }
 
   function files({ version, episode }, cover) {
-    const e = db.prepare('SELECT id,project FROM episodes WHERE id=?').get(episode)
+    const e = db.get('SELECT id,project FROM episodes WHERE id=?', episode)
     const lib = library()
     const v = e && episodeVersion(lib, e, version)
     const file = (url) => url && lib.files.get(url.split('/').pop())
@@ -82,12 +77,9 @@ export function douyin(db, dir, library, spawnWorker = launch) {
     if (!video || extname(video).toLowerCase() !== '.mp4' || !v.duration || v.warning)
       fail('找不到本账号可用的 MP4 成片，请刷新审片室', 422)
     const image =
-      cover === 'version'
-        ? v.cover
-        : lib.assets.find((x) => x.type === 'image' && x.id === cover)?.url
+      cover === 'version' ? v.cover : lib.assets.find((x) => x.type === 'image' && x.id === cover)?.url
     const path = file(image)
-    if (cover && (!path || !/^\.(png|jpe?g)$/i.test(extname(path))))
-      fail('请选择本账号的 PNG 或 JPG 封面')
+    if (cover && (!path || !/^\.(png|jpe?g)$/i.test(extname(path)))) fail('请选择本账号的 PNG 或 JPG 封面')
     return { video, cover: cover ? path : null }
   }
 
@@ -102,26 +94,22 @@ export function douyin(db, dir, library, spawnWorker = launch) {
   function checked(j, digest) {
     if (j.phase !== 'checking' || !/^[a-f0-9]{64}$/.test(digest)) fail('本地校验异常')
     transaction(db, () => {
-      if (
-        (draftFor.get(j.version, j.episode)?.revision ?? 0) !== j.revision ||
-        approved(j) !== j.review
-      )
+      if ((draftFor.get(j.version, j.episode)?.revision ?? 0) !== j.revision || approved(j) !== j.review)
         fail('其他窗口已更新文案或定稿状态，请重新打开', 409)
       const { title, description, tags, cover, ai } = j.copy
-      db.prepare(
-        'INSERT INTO douyin_drafts (version,episode,revision,title,description,tags,cover,ai,digest,updated) VALUES (?,?,?,?,?,?,?,?,?,?) ' +
-          'ON CONFLICT(version) DO UPDATE SET revision=excluded.revision,title=excluded.title,description=excluded.description,tags=excluded.tags,cover=excluded.cover,ai=excluded.ai,digest=excluded.digest,updated=excluded.updated',
-      ).run(
-        j.version,
-        j.episode,
-        j.revision + 1,
-        title,
-        description,
-        tags.join(' '),
-        cover,
-        Number(ai),
-        digest,
-        Date.now(),
+      db.insert(
+        'douyin_drafts',
+        { version: j.version, episode: j.episode },
+        {
+          revision: j.revision + 1,
+          title,
+          description,
+          tags: tags.join(' '),
+          cover,
+          ai: Number(ai),
+          digest,
+          updated: Date.now(),
+        },
       )
     })
     j.revision++
@@ -140,18 +128,19 @@ export function douyin(db, dir, library, spawnWorker = launch) {
       if (j.mode !== 'open' || j.phase !== 'confirmed' || !j.digest) fail('本次选片尚未确认')
       verify(j)
       // Persist before the browser touches the file. A crash must never cause an automatic retry.
-      const mark = db
-        .prepare(
-          'INSERT OR IGNORE INTO douyin_selections(digest,id,version,selected) VALUES (?,?,?,?)',
-        )
-        .run(j.digest, j.id, j.version, Date.now())
+      const mark = db.run(
+        'INSERT OR IGNORE INTO douyin_selections(digest,id,version,selected) VALUES (?,?,?,?)',
+        j.digest,
+        j.id,
+        j.version,
+        Date.now(),
+      )
       if (!mark.changes) fail('该视频可能已上传，请先核对作品管理', 409)
       j.phase = 'selected'
       j.child.stdin.write('reserve\n')
       return
     }
-    if (phase === 'ready')
-      db.prepare('UPDATE douyin_selections SET ready=? WHERE id=?').run(Date.now(), j.id)
+    if (phase === 'ready') db.run('UPDATE douyin_selections SET ready=? WHERE id=?', Date.now(), j.id)
     j.phase = phase
     if (phase === 'error') j.message = message
   }
@@ -162,12 +151,11 @@ export function douyin(db, dir, library, spawnWorker = launch) {
     const profile = join(dir, 'douyin')
     let payload = { mode, profile }
     if (mode === 'manage') {
-      if (!db.prepare('SELECT 1 FROM reviews WHERE version=? AND episode=?').get(version, episode))
+      if (!db.get('SELECT 1 FROM reviews WHERE version=? AND episode=?', version, episode))
         fail('请从本账号的审片版本进入')
     } else {
       j.review = approved(j)
-      if ((draftFor.get(version, episode)?.revision ?? 0) !== revision)
-        fail('文案已更新，请重新打开', 409)
+      if ((draftFor.get(version, episode)?.revision ?? 0) !== revision) fail('文案已更新，请重新打开', 409)
       j.copy = copy(a)
       j.files = files(j, j.copy.cover)
       payload = { ...payload, ...j.copy, ...j.files }
@@ -229,11 +217,12 @@ export function douyin(db, dir, library, spawnWorker = launch) {
         if (
           a.verified !== true ||
           typeof a.selection !== 'string' ||
-          !db
-            .prepare(
-              'DELETE FROM douyin_selections WHERE id=? AND digest=(SELECT digest FROM douyin_drafts WHERE episode=? AND version=?)',
-            )
-            .run(a.selection, episode, version).changes
+          !db.run(
+            'DELETE FROM douyin_selections WHERE id=? AND digest=(SELECT digest FROM douyin_drafts WHERE episode=? AND version=?)',
+            a.selection,
+            episode,
+            version,
+          ).changes
         )
           fail('请先核对这条选片记录', 409)
         job = null

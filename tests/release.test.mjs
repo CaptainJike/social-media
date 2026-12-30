@@ -1,7 +1,7 @@
 import { tempDir, listen } from './helpers.mjs'
 import { python } from '../tools/runtime.mjs'
 import test from 'node:test'
-import assert from 'node:assert/strict'
+import assert, { deepEqual, equal, match, notEqual } from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { readdirSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, chmodSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -62,9 +62,9 @@ test('release guard verifies actual Git index, excludes private data and rejects
     writeFileSync(file, 'ignored')
   }
   run('add', '.')
-  assert.deepEqual(run('ls-files', '-z').split('\0').filter(Boolean).sort(), names.sort())
+  deepEqual(run('ls-files', '-z').split('\0').filter(Boolean).sort(), names.sort())
   const ok = check()
-  assert.equal(ok.status, 0, ok.stderr)
+  equal(ok.status, 0, ok.stderr)
   const readme = join(cwd, 'README.md')
   const original = readFileSync(readme)
   for (const bad of [
@@ -76,13 +76,13 @@ test('release guard verifies actual Git index, excludes private data and rejects
     run('add', 'README.md')
     writeFileSync(readme, original)
     const blocked = check()
-    assert.notEqual(blocked.status, 0)
-    assert.match(blocked.stderr, /README.md/)
+    notEqual(blocked.status, 0)
+    match(blocked.stderr, /README.md/)
     assert(!blocked.stderr.includes(bad))
   }
   run('add', 'README.md')
   run('add', '-f', privateFiles[0])
-  assert.notEqual(check().status, 0)
+  notEqual(check().status, 0)
 })
 
 test('startup rejects occupied ports from another data root without opening an account', async (t) => {
@@ -92,8 +92,8 @@ test('startup rejects occupied ports from another data root without opening an a
   const port = app.address().port
   const response = await fetch('http://127.0.0.1:' + port + '/api/health')
   const body = await response.json()
-  assert.deepEqual(Object.keys(body).sort(), ['app', 'instance'])
-  assert.equal(body.app, 'social-media')
+  deepEqual(Object.keys(body).sort(), ['app', 'instance'])
+  equal(body.app, 'social-media')
   assert(!JSON.stringify(body).includes(dir))
   const { execFile } = await import('node:child_process')
   const invoke = (data) =>
@@ -109,11 +109,11 @@ test('startup rejects occupied ports from another data root without opening an a
         (error, stdout, stderr) => resolve({ status: error?.code || 0, stdout, stderr }),
       ),
     )
-  assert.equal((await invoke(dir)).status, 0)
+  equal((await invoke(dir)).status, 0)
   const other = join(dir, 'unrelated')
   const conflict = await invoke(other)
-  assert.equal(conflict.status, 1)
-  assert.match(conflict.stderr, /占用/)
+  equal(conflict.status, 1)
+  match(conflict.stderr, /占用/)
   assert(!readdirSync(dir).includes('unrelated'))
 })
 
@@ -127,23 +127,23 @@ test('browser assets negotiate Brotli and gzip, with plain fallback, range suppo
   const br = await fetch(js, { headers: { 'Accept-Encoding': 'gzip, br' } })
   const gzip = await fetch(js, { headers: { 'Accept-Encoding': 'gzip' } })
   const raw = await fetch(js, { headers: { 'Accept-Encoding': 'gzip;q=0, identity' } })
-  assert.equal(br.headers.get('content-encoding'), 'br')
-  assert.equal(gzip.headers.get('content-encoding'), 'gzip')
-  assert.equal(page.headers.get('cache-control'), 'no-store')
-  for (const r of [gzip, raw]) assert.match(r.headers.get('cache-control'), /immutable/)
-  assert.equal(gzip.headers.get('vary'), 'Accept-Encoding')
-  assert.equal(raw.headers.get('content-encoding'), null)
+  equal(br.headers.get('content-encoding'), 'br')
+  equal(gzip.headers.get('content-encoding'), 'gzip')
+  equal(page.headers.get('cache-control'), 'no-store')
+  for (const r of [gzip, raw]) match(r.headers.get('cache-control'), /immutable/)
+  equal(gzip.headers.get('vary'), 'Accept-Encoding')
+  equal(raw.headers.get('content-encoding'), null)
   const script = await raw.text()
-  assert.equal(await gzip.text(), script)
-  assert.equal(await br.text(), script)
-  assert.ok(
+  equal(await gzip.text(), script)
+  equal(await br.text(), script)
+  assert(
     Number(gzip.headers.get('content-length')) < Number(raw.headers.get('content-length')) / 2,
   )
   const range = await fetch(js, { headers: { range: 'bytes=0-9' } })
-  assert.equal(range.status, 206)
-  assert.equal((await range.arrayBuffer()).byteLength, 10)
+  equal(range.status, 206)
+  equal((await range.arrayBuffer()).byteLength, 10)
   const state = await fetch(page.url + 'api/state')
-  assert.ok(state.ok)
-  assert.equal(state.headers.get('content-encoding'), null)
-  assert.equal(state.headers.get('cache-control'), 'no-store')
+  assert(state.ok)
+  equal(state.headers.get('content-encoding'), null)
+  equal(state.headers.get('cache-control'), 'no-store')
 })

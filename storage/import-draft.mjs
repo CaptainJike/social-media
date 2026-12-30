@@ -8,8 +8,7 @@ export function importDraft(db, doc) {
     doc.original[0].end === duration
   if (!/^[a-f0-9]{24}$/.test(id) || (!manual && doc.cues.length !== doc.original.length))
     throw Error('草稿结构无法识别')
-  db.prepare('INSERT INTO drafts VALUES(?,?,?,?,?,?)').run(
-    id,
+  db.run('INSERT INTO drafts VALUES(?,?,?,?,?,?)', id,
     name,
     rev,
     updated,
@@ -20,14 +19,10 @@ export function importDraft(db, doc) {
   for (const [n, cues] of [doc.cues, doc.original].entries()) {
     cues.forEach((c, i) => insert.run(id, i, n, c.start, c.end, c.text, JSON.stringify(c.keys)))
   }
-  const row = { ...db.prepare('SELECT * FROM drafts WHERE id=?').get(id) }
+  const row = { ...db.get('SELECT * FROM drafts WHERE id=?', id) }
   row.style = JSON.parse(row.style)
   for (const [i, key] of ['cues', 'original'].entries()) {
-    row[key] = db
-      .prepare(
-        'SELECT start,end,text,keywords FROM cues WHERE draft=? AND original=? ORDER BY position',
-      )
-      .all(id, i)
+    row[key] = db.all('SELECT start,end,text,keywords FROM cues WHERE draft=? AND original=? ORDER BY position', id, i)
       .map(({ keywords, ...cue }) => ({ ...cue, keys: JSON.parse(keywords) }))
   }
   deepStrictEqual(row, doc, '数据库草稿与来源不一致，已停止')

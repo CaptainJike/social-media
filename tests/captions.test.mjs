@@ -2,7 +2,7 @@ import { chromePage } from './helpers.mjs'
 import { openDatabase, transaction } from '../storage/database.mjs'
 import { importDraft } from '../storage/import-draft.mjs'
 import test from 'node:test'
-import assert from 'node:assert/strict'
+import assert, { deepEqual, equal, match } from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -54,10 +54,10 @@ test('workbench owns upload, editing, export, review and draft reuse', async (t)
   const response = await fetch(url + '/api/captions/drafts/' + key + '/video', {
     headers: { Range: 'bytes=0-27' },
   })
-  assert.equal(response.status, 206)
-  assert.equal((await response.arrayBuffer()).byteLength, 28)
-  assert.equal((await fetch(url + '/api/captions/process-image', { method: 'POST' })).status, 404)
-  assert.equal(
+  equal(response.status, 206)
+  equal((await response.arrayBuffer()).byteLength, 28)
+  equal((await fetch(url + '/api/captions/process-image', { method: 'POST' })).status, 404)
+  equal(
     (await fetch(url + '/api/captions/jobs', { headers: { Origin: 'https://example.org' } }))
       .status,
     403,
@@ -82,43 +82,43 @@ test('workbench owns upload, editing, export, review and draft reuse', async (t)
   await p.locator('#mark').click()
   await p.locator('#size').press('ArrowRight')
   await p.locator('#undo').dblclick()
-  assert.equal(await p.locator('.chip').count(), 0)
-  assert.equal(await p.locator('#size').inputValue(), '100')
+  equal(await p.locator('.chip').count(), 0)
+  equal(await p.locator('#size').inputValue(), '100')
   await p.locator('#redo').dblclick()
   await p.getByText('已保存到本机', { exact: true }).waitFor()
   await p.reload()
   await p.locator('.line').first().waitFor()
-  assert.equal(await p.locator('#text').inputValue(), '自动字幕')
-  assert.equal(await p.locator('#split').isVisible(), false)
+  equal(await p.locator('#text').inputValue(), '自动字幕')
+  equal(await p.locator('#split').isVisible(), false)
   const path = url + '/api/captions/drafts/' + key
   const saved = await (await fetch(path)).json()
-  assert.equal(saved.manual, false)
+  equal(saved.manual, false)
   const shifted = await fetch(path, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...saved, cues: saved.cues.map((c) => ({ ...c, end: c.end + 0.01 })) }),
   })
-  assert.equal(shifted.status, 400)
-  assert.match((await shifted.json()).error, /时间轴/)
-  assert.equal(await p.locator('#size').inputValue(), '101')
-  assert.equal(await p.locator('.chip button').first().innerText(), '字幕')
-  assert.equal(await p.getByLabel('成片所属项目').inputValue(), 'fixture-episode')
-  assert.equal(existsSync(join(dir, 'renders')), false)
+  equal(shifted.status, 400)
+  match((await shifted.json()).error, /时间轴/)
+  equal(await p.locator('#size').inputValue(), '101')
+  equal(await p.locator('.chip button').first().innerText(), '字幕')
+  equal(await p.getByLabel('成片所属项目').inputValue(), 'fixture-episode')
+  equal(existsSync(join(dir, 'renders')), false)
   await p.locator('#export').click()
   await p.getByText('进入审片室', { exact: true }).click()
   await p.getByText('已嵌入 HUD 字幕', { exact: true }).waitFor()
   const state = await read()
   const [v] = state.captionVersions
-  assert.equal(v.episodeId, 'fixture-episode')
-  assert.equal(v.draft, key)
-  assert.equal(v.frames, 48)
-  assert.equal(v.audio, true)
-  assert.equal(v.width, 1080)
-  assert.equal(v.height, 1920)
-  assert.equal(p.url(), url + '/#review/' + v.key)
+  equal(v.episodeId, 'fixture-episode')
+  equal(v.draft, key)
+  equal(v.frames, 48)
+  equal(v.audio, true)
+  equal(v.width, 1080)
+  equal(v.height, 1920)
+  equal(p.url(), url + '/#review/' + v.key)
   assert((await (await fetch(url + v.srt)).text()).includes('自动字幕'))
   assert((await (await fetch(url + v.csv)).text()).includes('字幕,自动字幕'))
-  assert.equal(
+  equal(
     (
       await post({
         type: 'note',
@@ -135,6 +135,6 @@ test('workbench owns upload, editing, export, review and draft reuse', async (t)
   await p.waitForURL(url + '/#captions/fixture-episode/' + key)
   await p.locator('#back').click()
   await p.getByText('去审片', { exact: true }).waitFor()
-  assert.deepEqual(readFileSync(master), bytes)
-  assert.deepEqual(errors, [])
+  deepEqual(readFileSync(master), bytes)
+  deepEqual(errors, [])
 })

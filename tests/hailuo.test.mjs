@@ -1,6 +1,6 @@
 import { chromePage } from './helpers.mjs'
 import test from 'node:test'
-import assert from 'node:assert/strict'
+import { deepEqual, equal } from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -44,7 +44,7 @@ test('H3 preset checks dimensions and missing mark, lists saved repairs and reus
   await p.getByText(/请使用海螺 H3 原片/).waitFor()
   await upload(source)
   await p.getByText(/未检测到匹配的海螺/).waitFor()
-  assert.deepEqual(readdirSync(join(dir, 'hailuo')), [])
+  deepEqual(readdirSync(join(dir, 'hailuo')), [])
   const folder = join(dir, 'hailuo', key)
   mkdirSync(folder)
   writeFileSync(
@@ -65,15 +65,15 @@ test('H3 preset checks dimensions and missing mark, lists saved repairs and reus
   await p.keyboard.press('Escape')
   const link = p.getByRole('link', { name: '下载 MP4' })
   const path = await link.getAttribute('href')
-  assert.equal(path, '/media/h3-' + key)
-  assert.deepEqual(Buffer.from(await (await fetch(url + path)).arrayBuffer()), bytes)
-  assert.equal((await read()).assets.filter((x) => x.preset === 'moli-hailuo').length, 1)
+  equal(path, '/media/h3-' + key)
+  deepEqual(Buffer.from(await (await fetch(url + path)).arrayBuffer()), bytes)
+  equal((await read()).assets.filter((x) => x.preset === 'moli-hailuo').length, 1)
   await p.setViewportSize({ width: 390, height: 810 })
-  assert.equal(
+  equal(
     await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     true,
   )
   await p.getByRole('button', { name: '480P 增强与字幕' }).click()
   await p.getByText('上传 480P 原片').waitFor()
-  assert.deepEqual(errors, [])
+  deepEqual(errors, [])
 })

@@ -18,6 +18,7 @@ import {
   Search,
 } from 'lucide-react'
 import {
+  Link,
   SearchBox,
   textMatch,
   Action,
@@ -255,12 +256,8 @@ function Result({ item, onSave }) {
         </div>
         <h2>{title}</h2>
         <div className="ref-row">
-          <a className="btn soft" href={'#knowledge/ref:' + id + '/video'}>
-            爆款视频蒸馏
-          </a>
-          <a className="btn soft" href={'#knowledge/ref:' + id + '/author'}>
-            博主蒸馏
-          </a>
+          <Link soft href={'#knowledge/ref:' + id + '/video'}>爆款视频蒸馏</Link>
+          <Link soft href={'#knowledge/ref:' + id + '/author'}>博主蒸馏</Link>
         </div>
         {body_text && (
           <Fold
@@ -413,7 +410,7 @@ export function Breakdowns({ id }) {
     <div className="ref-page">
       {(!s.runtime.model || !s.runtime.recognition) && (
         <Fold className="panel recognition-info" title="口播转写需要本地识别模型 · 查看安装选项">
-          <RuntimeTools compact parts={s.runtime.model ? ['recognition'] : ['speech']} />
+          <RuntimeTools part="speech" />
         </Fold>
       )}
       <Intake busy={busy || !loaded} submit={submit} />

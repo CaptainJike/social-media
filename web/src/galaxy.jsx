@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from 'react'
+import { useRef, useEffect } from 'react'
 
 // Decorative dust is painted once per size. Interactive records remain native controls.
 export function Galaxy({ cloud = false }) {

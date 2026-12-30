@@ -1,10 +1,10 @@
 import { readJSON } from '../modules/input.mjs'
-import http from 'node:http'
+import { localServer } from './http.mjs'
 import { createHash } from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { join, resolve } from 'node:path'
 import { registry } from '../storage/accounts.mjs'
-import { server as workspace, serveAsset, localRequest } from './workspace.mjs'
+import { workspace } from './workspace.mjs'
 
 export const base = fileURLToPath(new URL('../', import.meta.url))
 export const defaultData = resolve(process.env.SOCIAL_MEDIA_DATA || join(base, 'data'))
@@ -20,73 +20,40 @@ export function server(directory = defaultData, overrides = {}) {
   const accounts = registry(directory)
   const apps = new Map()
   if (!accounts.list().length) accounts.create('我的账号')
-  const app = http.createServer(async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store')
-    res.setHeader('X-Content-Type-Options', 'nosniff')
-    const json = (value, status = 200) =>
-      res
-        .writeHead(status, { 'Content-Type': 'application/json;charset=utf-8' })
-        .end(JSON.stringify(value))
-    try {
-      if (!localRequest(req)) return json({ error: '仅允许本机同源访问' }, 403)
-      const path = req.url.split('?')[0]
-      if (path === '/api/health' && req.method === 'GET')
-        return json({ app: 'social-media', instance: instanceId(directory) })
-      if (path === '/api/accounts') {
-        if (req.method === 'GET') return json({ accounts: accounts.list() })
-        if (req.method !== 'POST') return json({ error: '需要 JSON' }, 415)
-        const body = await accountBody(req)
-        if (!body || Object.keys(body).length !== 1 || typeof body.name !== 'string')
-          return json({ error: '只允许输入账号名称' }, 400)
-        return json(accounts.create(body.name), 201)
-      }
-      if (path === '/' && req.method === 'GET')
-        return res.writeHead(302, { Location: '/w/' + accounts.list()[0].id + '/' }).end()
-      if (serveAsset(req, res, path)) return
-      const match = path.match(/^\/w\/([a-f0-9-]{36})(\/.*)$/)
-      const profile = match && accounts.find(match[1])
-      if (!profile) return json({ error: '运营账号不存在' }, 404)
-      const from = req.headers.referer?.match(/\/w\/([a-f0-9-]{36})\//)
-      if (match[2] !== '/' && from && from[1] !== profile.id)
-        return json({ error: '请在所属账号内操作' }, 403)
-      if (match[2] === '/api/rename' && req.method === 'POST') {
-        const updated = accounts.rename(profile.id, (await accountBody(req))?.name)
-        if (apps.has(profile.id)) apps.get(profile.id).account.name = updated.name
-        return json(updated)
-      }
-      if (!apps.has(profile.id)) {
-        const root = accounts.root(profile.id)
-        apps.set(
-          profile.id,
-          workspace(
-            root,
-            root,
-            overrides.online,
-            overrides.mediaWorker,
-            overrides.recognize,
-            profile,
-            accounts,
-            overrides.douyinWorker,
-            overrides.analysisTransport,
-          ),
-        )
-      }
-      req.url = match[2]
-      apps.get(profile.id).emit('request', req, res)
-    } catch (e) {
-      if (res.headersSent) return res.destroy()
-      if (e instanceof SyntaxError) return json({ error: '请求数据有误' }, 400)
-      return json(
-        { error: e.status ? e.message : '无法读取账号数据，请检查目录和数据库' },
-        e.status || 500,
-      )
+  async function handle(req, res, path, json, scope) {
+    if (path === '/api/health' && req.method === 'GET')
+      return json({ app: 'social-media', instance: instanceId(directory) })
+    if (path === '/api/accounts') {
+      if (req.method === 'GET') return json({ accounts: accounts.list() })
+      if (req.method !== 'POST') return json({ error: '需要 JSON' }, 415)
+      const body = await accountBody(req)
+      if (!body || Object.keys(body).length !== 1 || typeof body.name !== 'string')
+        return json({ error: '只允许输入账号名称' }, 400)
+      return json(accounts.create(body.name), 201)
     }
-  })
-  app.once('close', () => {
-    for (const tenant of apps.values()) tenant.emit('close')
+    if (path === '/' && req.method === 'GET')
+      return res.writeHead(302, { Location: '/w/' + accounts.list()[0].id + '/' }).end()
+    const profile = scope && accounts.find(scope.slice(3))
+    if (!profile) return json({ error: '运营账号不存在' }, 404)
+    const route = path.slice(scope.length)
+    const from = req.headers.referer?.match(/\/w\/([a-f0-9-]{36})\//)
+    if (route !== '/' && from && from[1] !== profile.id) return json({ error: '请在所属账号内操作' }, 403)
+    if (route === '/api/rename' && req.method === 'POST') {
+      const updated = accounts.rename(profile.id, (await accountBody(req))?.name)
+      if (apps.has(profile.id)) apps.get(profile.id).account.name = updated.name
+      return json(updated)
+    }
+    if (!apps.has(profile.id)) {
+      const root = accounts.root(profile.id)
+      apps.set(profile.id, workspace(root, root, profile, accounts, overrides))
+    }
+    return apps.get(profile.id).handle(req, res, route, json)
+  }
+  function close() {
+    for (const tenant of apps.values()) tenant.close()
     accounts.close()
-  })
-  return app
+  }
+  return localServer({ handle, close })
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.SOCIAL_MEDIA_PORT || 41732)

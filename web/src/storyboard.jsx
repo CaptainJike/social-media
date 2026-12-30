@@ -20,6 +20,11 @@ import { ratios } from '../../modules/topics/preferences.mjs'
 import { preflight } from '../../modules/topics/preflight.mjs'
 import { api, uploadAsset } from './scope'
 import {
+  Panel,
+  Link,
+  Section,
+  Actions,
+  Pair,
   SearchBox,
   textMatch,
   Action,
@@ -63,10 +68,10 @@ export function Storyboard({ id }) {
   useLoad([id, !!e], e && ((signal) => api('board/' + id, null, signal)), set, fail)
   if (!e || !initial)
     return (
-      <div className="panel">
+      <Panel>
         <a href="#projects">返回项目</a>
         <p>{!e ? '当前账号没有这个项目' : error || '正在读取分镜…'}</p>
-      </div>
+      </Panel>
     )
   return <Board episode={e} initial={initial} />
 }
@@ -269,10 +274,10 @@ function Board({ episode: e, initial }) {
   return (
     <div className="story">
       <div className="story-head toolbar">
-        <a className="btn" href={'#projects/' + own}>
+        <Link href={'#projects/' + own}>
           <ArrowLeft size={15} />
           返回项目
-        </a>
+        </Link>
         <h2>{e.title}</h2>
         <small>{dirty ? '未保存' : revision ? '已保存 · 第 ' + revision + ' 版' : '新分镜'}</small>
         <Action
@@ -291,10 +296,10 @@ function Board({ episode: e, initial }) {
       </div>
       <fieldset disabled={locked}>
         <section className="panel story-script">
-          <div className="section">
+          <Section>
             <h3>脚本</h3>
             <small>{check.chars} 字 · 每镜最多 24 字</small>
-          </div>
+          </Section>
           <TemplatePicker topic={e.topic} script={script} apply={(value) => update({ script: value })} />
           <textarea
             aria-label="脚本正文"
@@ -304,7 +309,7 @@ function Board({ episode: e, initial }) {
             placeholder="写下台词，每行一镜。也可以直接添加空镜头。"
             onChange={(ev) => update({ script: ev.target.value })}
           />
-          <div className="actions">
+          <Actions>
             <Action soft onClick={split} disabled={!script.trim() || !changed}>
               {shots.length ? '更新分镜' : '拆成分镜'}
             </Action>
@@ -340,7 +345,7 @@ function Board({ episode: e, initial }) {
                 ? '脚本已修改，请更新分镜后继续编排。'
                 : '按换行和句末标点拆分。长句自动分段，空镜头不显示字幕。'}
             </small>
-          </div>
+          </Actions>
           {!!check.issues.length && (
             <Fold title={<>口播预检 · {check.issues.length} 条提示</>}>
               {check.issues.map((x) => (
@@ -352,12 +357,12 @@ function Board({ episode: e, initial }) {
         {shots.length > 0 && (
           <fieldset className="story-grid" disabled={changed}>
             <section className="panel story-list">
-              <div className="section">
+              <Section>
                 <h3>镜头顺序</h3>
                 <small>
                   {shots.length} 镜 · {seconds(frames)} 秒
                 </small>
-              </div>
+              </Section>
               <div className="shot-list">
                 {shots.map((x, i) => {
                   const src = byId.get(x.asset)
@@ -381,7 +386,7 @@ function Board({ episode: e, initial }) {
                   )
                 })}
               </div>
-              <div className="actions">
+              <Actions>
                 <button disabled={!selected} onClick={() => move(-1)}>
                   <ArrowUp size={14} />
                   上移
@@ -400,13 +405,13 @@ function Board({ episode: e, initial }) {
                   }
                   icon={Trash2}
                 />
-              </div>
+              </Actions>
             </section>
             <section className="panel story-edit">
-              <div className="section">
+              <Section>
                 <h3>镜头 {selected + 1}</h3>
                 <small>30 帧/秒 · 最短 0.2 秒</small>
-              </div>
+              </Section>
               <Field
                 label="台词与字幕"
                 value={shot.line}
@@ -423,7 +428,7 @@ function Board({ episode: e, initial }) {
                 placeholder="景别、动作、运镜或转场要求"
                 onValue={(visual) => edit({ visual })}
               />
-              <div className="pair" key={selected + '-' + shot.asset}>
+              <Pair key={selected + '-' + shot.asset}>
                 <TimeField
                   label="素材入点（秒）"
                   value={shot.offsetFrames}
@@ -436,7 +441,7 @@ function Board({ episode: e, initial }) {
                   value={shot.frames}
                   change={(frames) => edit({ frames })}
                 />
-              </div>
+              </Pair>
               {duration && (
                 <small>
                   原片 {duration.toFixed(2)} 秒　
@@ -455,7 +460,7 @@ function Board({ episode: e, initial }) {
               ) : null}
             </section>
             <section className="panel story-media">
-              <div className="section">
+              <Section>
                 <h3>画面素材</h3>
                 <Action link onClick={() => upload.current.click()} icon={Upload}>
                   批量导入
@@ -468,7 +473,7 @@ function Board({ episode: e, initial }) {
                   accept=".mp4,.png,.webp,.jpeg,.jpg"
                   onChange={importMedia}
                 />
-              </div>
+              </Section>
               <div className={'story-preview ' + ratio}>
                 {selectedVideo ? (
                   <video
@@ -529,7 +534,7 @@ function Board({ episode: e, initial }) {
       </fieldset>
       {shots.length > 0 && (
         <section className="panel story-output">
-          <div className="actions">
+          <Actions>
             <h3>剪辑工程</h3>
             <Select
               aria-label="剪辑画幅"
@@ -549,11 +554,11 @@ function Board({ episode: e, initial }) {
             >
               {current.some((x) => x.kind === 'local') ? '继续编辑字幕' : '生成剪辑并校对字幕'}
             </Action>
-          </div>
+          </Actions>
           <Hint>
             自动保存分镜后按顺序剪辑，保留视频原声，静图段留静音。台词生成可编辑字幕。画面说明仅供分镜参考。
           </Hint>
-          <RuntimeTools parts={['captions']} compact />
+          <RuntimeTools part="captions" />
           <Fold
             title="可选联动 · OpenTV 与 Concat"
             onToggle={(ev) => {
@@ -567,7 +572,7 @@ function Board({ episode: e, initial }) {
               在当前账号下创建独立工程，已关联的工程保持只读。同一版重复生成会复用已有工程。不会调用付费模型。
             </Hint>
             {editors && (
-              <div className="actions">
+              <Actions>
                 {editors.opentv ? (
                   <button disabled={locked || changed} onClick={() => build('opentv')}>
                     生成 OpenTV 画布
@@ -585,7 +590,7 @@ function Board({ episode: e, initial }) {
                 <Action link disabled={locked} onClick={() => task('正在同步…', load)}>
                   刷新画布素材
                 </Action>
-              </div>
+              </Actions>
             )}
           </Fold>
           {outputs.length > 0 && (
@@ -597,15 +602,13 @@ function Board({ episode: e, initial }) {
                     存到工程内的「导出」目录。
                   </Hint>
                   {(s.returns?.status.failed || s.returns?.status.issues.includes(own)) && (
-                    <a className="textlink" href={'#projects/' + own}>
-                      部分回传未完成，查看详情
-                    </a>
+                    <Link text href={'#projects/' + own}>部分回传未完成，查看详情</Link>
                   )}
                   {s.returns?.status.pending.includes(own) && <small>正在检查成片…</small>}
                   {!!returned.length && (
-                    <a className="textlink" href={'#review/' + returned[0].key}>
+                    <Link text href={'#review/' + returned[0].key}>
                       查看回传 · {versionLabel(returned[0])} · {returned[0].result}
-                    </a>
+                    </Link>
                   )}
                 </>
               )}
@@ -617,9 +620,7 @@ function Board({ episode: e, initial }) {
                   {!o.available ? (
                     <small>文件已移走，可重新生成</small>
                   ) : o.kind === 'local' ? (
-                    <a className="textlink" href={'#captions/' + own + '/' + o.target + '/board'}>
-                      打开字幕草稿
-                    </a>
+                    <Link text href={'#captions/' + own + '/' + o.target + '/board'}>打开字幕草稿</Link>
                   ) : (
                     <span className="story-links">
                       <Action

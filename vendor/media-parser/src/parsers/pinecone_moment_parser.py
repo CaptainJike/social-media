@@ -37,13 +37,8 @@ class PineconeMomentParser(BaseParser):
         params = self._params_from_url(self.real_url)
         if not params.get("item_id"):
             return
-        try:
-            response = self.session.get(self.API_URL, params=params, headers=self.headers, timeout=10)
-            response.raise_for_status()
-            payload = response.json()
-        except Exception:
-            return
-        if not isinstance(payload, dict) or payload.get("code") not in (0, 200):
+        payload = self.get_object(self.API_URL, params)
+        if payload.get("code") not in (0, 200):
             return
         data = payload.get("data") or {}
         story = data.get("story") or ((data.get("interactive_comic") or {}))

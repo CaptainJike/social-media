@@ -1,3 +1,4 @@
+import { check } from '../input.mjs'
 export const defaultKinds = [
   'AI 热点解读',
   '开源项目推荐',
@@ -9,6 +10,10 @@ export const defaultKinds = [
   '其他',
 ]
 export const defaultFeed = 'https://aiho.net/feed/news.xml'
+export const aspectRatios = { vertical: 9 / 16, horizontal: 16 / 9, square: 1 }
+export function wrongRatio({ local, width, height }, ratio) {
+  return !local && width > 0 && height > 0 && Math.abs(width / height - aspectRatios[ratio]) > 0.01
+}
 export const ratios = [
   ['vertical', '竖屏 9∶16'],
   ['source', '跟随原片'],
@@ -70,22 +75,20 @@ export function validFeed(raw) {
     return false
   }
 }
+export const settingRanges = {
+  port: [1024, 65535],
+  titleLimit: [0, 200],
+  tagCount: [0, 50],
+  lineLimit: [0, 100],
+  stillWarn: [0, 100],
+  stillHigh: [0, 100],
+  size: [60, 135],
+}
 export function validateSettings(value) {
-  const check = (ok, msg) => {
-    if (!ok) throw Object.assign(Error(msg), { status: 400 })
-  }
   const schema = defaults()
   check(value && Object.keys(value).every((k) => Object.hasOwn(schema, k)), '设置项无效')
   for (const k of Object.keys(schema)) check(typeof value[k] === typeof schema[k], '请补全创作设置')
-  for (const [key, min, max] of [
-    ['port', 1024, 65535],
-    ['titleLimit', 0, 200],
-    ['tagCount', 0, 50],
-    ['lineLimit', 0, 100],
-    ['stillWarn', 0, 100],
-    ['stillHigh', 0, 100],
-    ['size', 60, 135],
-  ]) {
+  for (const [key, [min, max]] of Object.entries(settingRanges)) {
     check(
       Number.isInteger(value[key]) && value[key] >= min && value[key] <= max,
       '请核对端口、字号或规则范围',

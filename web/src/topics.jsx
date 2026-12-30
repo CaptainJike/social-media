@@ -1,5 +1,8 @@
 import { byStatus, findId, forEpisode, latestScoreFor } from './versions.mjs'
 import {
+  Link,
+  Panel,
+  Actions,
   Action,
   deferred,
   NewTopicButton,
@@ -28,7 +31,6 @@ import { Overview } from './overview'
 import { useState } from 'react'
 import { ArrowUpRight, Rss, ChevronRight, Play, Layers3, ReceiptText } from 'lucide-react'
 const research = () => import('./research')
-const Screening = deferred(research, 'Screening')
 const ScriptCheck = deferred(() => import('./production'), 'ScriptCheck')
 const TopicDetail = deferred(research, 'TopicDetail')
 const Research = deferred(research, 'Research')
@@ -79,13 +81,7 @@ export function Topics({ home = false, id }) {
         </Tabs>
       )}
       {scan && <Feed close={() => showScan(false)} />}
-      {!home && (
-        <>
-          <Research />
-          <ScriptCheck />
-          <Screening />
-        </>
-      )}
+      {!home && <Research><ScriptCheck /></Research>}
       <div className="panel topiclist">
         {(home ? topics.slice(0, 3) : topics).map((item) => {
           const scored = latestScoreFor(s, item.id)
@@ -132,9 +128,7 @@ export function Topics({ home = false, id }) {
       {home && topics.some((x) => x.origin === '本地提案') && (
         <Hint>
           本地提案来自已有素材。
-          <a className="textlink" href="#topics">
-            去选题池查看热点线索
-          </a>
+          <Link text href="#topics">去选题池查看热点线索</Link>
         </Hint>
       )}
       {t && <TopicDetail topic={t} act={act} close={() => view(null)} linked={!!id} />}
@@ -172,11 +166,11 @@ function Spotlight() {
           </span>
         </a>
       ) : (
-        <div className="panel">
+        <Panel>
           <Empty text={s.episodes.length ? '导出后，在这里检查成片并定稿。' : '确认选题后即可开始制作。'}>
             {s.episodes.length > 0 && <Jump to={'projects/' + s.episodes[0].id}>继续制作</Jump>}
           </Empty>
-        </div>
+        </Panel>
       )}
     </section>
   )
@@ -189,7 +183,7 @@ function Pipeline() {
       <Heading title="制作进度">
         <Jump to="projects">全部项目</Jump>
       </Heading>
-      <div className="panel">
+      <Panel>
         {s.episodes.slice(0, 3).map((e) => {
           const p = projectFor(s, e),
             current = latest.get(e.id),
@@ -223,7 +217,7 @@ function Pipeline() {
           )
         })}
         {!s.episodes.length && <Empty text="选定一个题目后在这里跟进制作" />}
-      </div>
+      </Panel>
     </section>
   )
 }
@@ -254,10 +248,10 @@ function Dashboard() {
             <strong>审片定稿</strong>记下要改的时间点，修改后另存新版。定稿不会自动发布。
           </li>
         </ol>
-        <div className="actions">
+        <Actions>
           <NewTopicButton />
           <Jump to="captions">直接给 MP4 加字幕</Jump>
-        </div>
+        </Actions>
       </section>
     )
   return (

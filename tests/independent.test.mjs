@@ -1,6 +1,6 @@
-import { sampleMedia, tempDir, listen, chromePage, postJson } from './helpers.mjs'
+import { request as get, sampleMedia, tempDir, listen, chromePage, controls, postJson } from './helpers.mjs'
 import test from 'node:test'
-import assert from 'node:assert/strict'
+import assert, { deepEqual, doesNotMatch, equal, fail, match, notEqual } from 'node:assert/strict'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -22,21 +22,16 @@ function sample(root) {
   sampleMedia(path, 'color=c=navy:s=320x180:d=1:r=12', 'sine=frequency=550:duration=1')
   return path
 }
-async function get(url) {
-  const r = await fetch(url)
-  assert.equal(r.status, 200)
-  return r.json()
-}
 async function pageFor(t, base) {
   const page = await chromePage(t, 1340, 900)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(20000)
   await page.goto(base)
-  const click = (name) => page.getByRole('button', { name, exact: true }).first().click()
-  const shown = (name) =>
-    page.getByText(name, { exact: true }).filter({ visible: true }).first().waitFor()
-  return { page, click, shown, errors }
+  const { button, exact, label } = controls(page)
+  const click = (name) => button(name).first().click()
+  const shown = (name) => exact(name).filter({ visible: true }).first().waitFor()
+  return { page, click, shown, errors, exact, label }
 }
 // A single-select must reserve room for the same inset chevron in dialogs,
 // page toolbars and the subtitle editor's shadow root.
@@ -59,11 +54,11 @@ async function checkSelects(selectors, count) {
       }
     }),
   )
-  assert.equal(boxes.length, count)
+  equal(boxes.length, count)
   for (const box of boxes) {
-    assert.equal(box.appearance, 'none')
-    assert.match(box.icon, /image\/svg\+xml/)
-    assert.equal(box.position, 'calc(100% - 14px) 50%')
+    equal(box.appearance, 'none')
+    match(box.icon, /image\/svg\+xml/)
+    equal(box.position, 'calc(100% - 14px) 50%')
     assert(box.padding >= 38 && box.left >= 0 && box.right <= box.viewport)
     assert([36, 40].includes(box.height))
   }
@@ -75,67 +70,67 @@ test('browser: independent library MP4 to caption draft, assign without copying,
     video = sample(root),
     data = join(root, 'workspace')
   const { url, base, read, stop } = await start(t, data)
-  const { page: p, click, shown, errors } = await pageFor(t, base)
+  const { page: p, click, shown, errors, exact, label } = await pageFor(t, base)
   for (const width of [1280, 390, 320]) {
     await p.setViewportSize({ width, height: 900 })
     await p.goto(base + '#projects/missing')
     await shown('当前账号没有这个项目')
-    await p.getByText('返回项目列表', { exact: true }).click()
+    await exact('返回项目列表').click()
     await p.goto(base + '#review/missing')
     await shown('这个版本已移动或发生变化。')
-    await p.getByText('返回审片室', { exact: true }).click()
-    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width)
+    await exact('返回审片室').click()
+    equal(await p.evaluate(() => document.documentElement.scrollWidth), width)
   }
   await p.setViewportSize({ width: 1340, height: 900 })
   await p.goto(base + '#review')
   await shown('去选题池')
-  assert.doesNotMatch(await p.locator('body').innerText(), /OpenTV|Codex/)
+  doesNotMatch(await p.locator('body').innerText(), /OpenTV|Codex/)
   await p.goto(base + '#topics')
   await click('新建选题')
   await checkSelects(p.locator('dialog select[name=kind]'), 1)
   const close = p.getByRole('button', { name: '关闭', exact: true })
   const button = await close.boundingBox()
   const icon = await close.locator('svg').boundingBox()
-  assert.equal(button.width, button.height)
+  equal(button.width, button.height)
   assert(button.width >= 36)
   for (const [axis, length] of [
     ['x', 'width'],
     ['y', 'height'],
   ]) {
-    assert.equal(icon[axis] + icon[length] / 2, button[axis] + button[length] / 2)
+    equal(icon[axis] + icon[length] / 2, button[axis] + button[length] / 2)
   }
   await p.locator('[name=title]').fill('城市风景')
   await click('保存选题')
   await click('选这条')
   await click('确认选题')
   await shown('更新进度')
-  assert.doesNotMatch(await p.locator('.detail').innerText(), /Codex|OpenTV/)
+  doesNotMatch(await p.locator('.detail').innerText(), /Codex|OpenTV/)
   const { account, episodes } = await read()
   await p.goto(base + '#assets')
   await p.locator('input[type=file]').setInputFiles(video)
-  await p.getByText('city.mp4', { exact: true }).first().click()
+  await exact('city.mp4').first().click()
   await p.getByRole('link', { name: '带入视频增强与字幕' }).click()
   await p.locator('.caption-drop strong').filter({ hasText: 'city.mp4' }).waitFor()
   const selectors = p.locator('.caption-import select')
   for (const width of [390, 1340]) {
     await p.setViewportSize({ width, height: 900 })
     const boxes = await checkSelects(selectors, 4)
-    if (width === 390) for (const box of boxes) assert.equal(box.right, boxes[0].right)
+    if (width === 390) for (const box of boxes) equal(box.right, boxes[0].right)
   }
   await p.emulateMedia({ forcedColors: 'active' })
   const native = await selectors.first().evaluate((el) => {
     const css = getComputedStyle(el)
     return [css.appearance, css.backgroundImage]
   })
-  assert.deepEqual(native, ['auto', 'none'])
+  deepEqual(native, ['auto', 'none'])
   await p.emulateMedia({ forcedColors: 'none' })
-  await p.getByLabel('输出画幅').selectOption('source')
-  await p.getByLabel('识别语言').selectOption('auto')
+  await label('输出画幅').selectOption('source')
+  await label('识别语言').selectOption('auto')
   const sent = p.waitForRequest((r) => r.url().endsWith('/api/captions/process'))
   await click('准备底片并编辑字幕')
   const req = await sent
-  assert.equal(req.headers()['x-asset-id'], (await read()).assets[0].id)
-  assert.ok(req.postDataBuffer().length < readFileSync(video).length)
+  equal(req.headers()['x-asset-id'], (await read()).assets[0].id)
+  assert(req.postDataBuffer().length < readFileSync(video).length)
   await p.locator('#silent').click()
   await shown('已保存到本机')
   await p.reload()
@@ -143,28 +138,28 @@ test('browser: independent library MP4 to caption draft, assign without copying,
   await p.locator('#text').fill('城市微光')
   await shown('320 × 180')
   await shown('已保存到本机')
-  assert.equal(await p.locator('#overlay').evaluate((el) => el.width), 320)
+  equal(await p.locator('#overlay').evaluate((el) => el.width), 320)
   for (const width of [320, 390, 681, 981, 1340]) {
     await p.setViewportSize({ width, height: 900 })
-    const [project] = await checkSelects(p.getByLabel('成片所属项目'), 1)
+    const [project] = await checkSelects(label('成片所属项目'), 1)
     assert(project.width >= (width <= 390 ? 200 : 140))
     const time = await p.locator('#time').boundingBox()
     const prev = await p.locator('#prev').boundingBox()
     assert(time.x + time.width < prev.x)
-    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width)
+    equal(await p.evaluate(() => document.documentElement.scrollWidth), width)
   }
   await p.locator('#export').click()
-  await p.getByText('查看导出记录', { exact: true }).click()
+  await exact('查看导出记录').click()
   await click('归入项目')
   const [original] = (await read()).captionVersions
-  assert.equal(original.episodeId, null)
+  equal(original.episodeId, null)
   const src = join(data, 'accounts', account.id, 'renders', original.key, 'preview.mp4')
   const before = readFileSync(src)
   await click('归入并审片')
   await p.waitForURL('**/#review/' + original.key)
-  await checkSelects(p.getByLabel('审片版本'), 1)
-  assert.equal((await read()).captionVersions[0].episodeId, episodes[0].id)
-  assert.deepEqual(readFileSync(src), before)
+  await checkSelects(label('审片版本'), 1)
+  equal((await read()).captionVersions[0].episodeId, episodes[0].id)
+  deepEqual(readFileSync(src), before)
   await click('确认定稿')
   await shown('已定稿')
   await click('编辑信息卡')
@@ -175,27 +170,27 @@ test('browser: independent library MP4 to caption draft, assign without copying,
   await click('另存为新版本')
   const r = await saved
   const body = await r.json()
-  assert.equal(r.status(), 200, body.error)
+  equal(r.status(), 200, body.error)
   await p.waitForURL('**/#review/' + body.id)
   await click('确认定稿')
   await shown('已定稿')
   const s = await read()
   const result = s.captionVersions.find((v) => v.key === body.id)
-  assert.deepEqual(
+  deepEqual(
     [result.width, result.height, result.frames, result.audio, result.episodeId],
     [320, 180, 12, true, episodes[0].id],
   )
-  assert.equal(s.reviews.filter((r) => r.result === '通过').length, 2)
-  assert.equal(s.projects.length, 0)
-  assert.deepEqual(s.concat, [])
-  assert.deepEqual(readFileSync(src), before)
-  assert.deepEqual(
+  equal(s.reviews.filter((r) => r.result === '通过').length, 2)
+  equal(s.projects.length, 0)
+  deepEqual(s.concat, [])
+  deepEqual(readFileSync(src), before)
+  deepEqual(
     Buffer.from(await (await fetch(new URL(s.assets[0].url, url))).arrayBuffer()),
     readFileSync(video),
   )
   const b = await (await postJson(url + 'api/accounts', { name: '另一个账号' })).json()
   const other = url + 'w/' + b.id + '/api/'
-  assert.equal(
+  equal(
     (
       await fetch(other + 'captions/process', {
         method: 'POST',
@@ -204,7 +199,7 @@ test('browser: independent library MP4 to caption draft, assign without copying,
     ).status,
     404,
   )
-  assert.equal(
+  equal(
     (
       await postJson(other + 'action', {
         type: 'attach',
@@ -215,12 +210,12 @@ test('browser: independent library MP4 to caption draft, assign without copying,
     ).status,
     400,
   )
-  assert.equal(
+  equal(
     (await postJson(other + 'render', { episode: episodes[0].id, source: original.key, cards: [] }))
       .status,
     400,
   )
-  assert.equal(
+  equal(
     (
       await postJson(base + 'api/action', {
         type: 'attach',
@@ -232,7 +227,7 @@ test('browser: independent library MP4 to caption draft, assign without copying,
     400,
   )
   await p.close()
-  assert.deepEqual(errors, [])
+  deepEqual(errors, [])
   await stop()
   const copy = join(root, 'copy'),
     restored = join(root, 'restored')
@@ -240,10 +235,10 @@ test('browser: independent library MP4 to caption draft, assign without copying,
   restore(restored, copy)
   const reopened = await start(t, restored)
   const after = await reopened.read()
-  assert.equal(after.captionVersions.length, 2)
+  equal(after.captionVersions.length, 2)
   assert(after.captionVersions.every((x) => x.episodeId === episodes[0].id))
-  assert.deepEqual(after.reviews, s.reviews)
-  assert.equal(
+  deepEqual(after.reviews, s.reviews)
+  equal(
     (await get(reopened.base + 'api/captions/drafts/' + original.draft)).cues[0].text,
     '城市微光',
   )
@@ -251,7 +246,7 @@ test('browser: independent library MP4 to caption draft, assign without copying,
 test('browser: choose and remove integrations, edit content rules and record a 48 h observation', async (t) => {
   const root = temp(t)
   const { base, read } = await start(t, join(root, 'data'))
-  const { page: p, click, shown, errors } = await pageFor(t, base)
+  const { page: p, click, shown, errors, exact, label } = await pageFor(t, base)
   const library = join(root, 'project folder'),
     dir = join(library, 'one'),
     cut = join(root, 'timeline')
@@ -295,25 +290,25 @@ test('browser: choose and remove integrations, edit content rules and record a 4
   await click('停用 Codex')
   await shown('启用 Codex')
   for (const name of ['OpenTV', 'Concat']) {
-    const box = p.locator('.integration').filter({ has: p.getByText(name, { exact: true }) })
+    const box = p.locator('.integration').filter({ has: exact(name) })
     await box.getByRole('button', { name: '解除', exact: true }).click()
     await click('确认解除')
     await shown('关联 ' + name)
   }
   await click('创作规则')
-  await p.getByLabel('栏目（逗号分隔）').fill('旅拍，风景')
-  await p.getByLabel('单期默认预算').fill('0')
-  await checkSelects(p.getByLabel('默认画幅'), 1)
-  await p.getByLabel('默认画幅').selectOption('square')
+  await label('栏目（逗号分隔）').fill('旅拍，风景')
+  await label('单期默认预算').fill('0')
+  await checkSelects(label('默认画幅'), 1)
+  await label('默认画幅').selectOption('square')
   await click('保存创作规则')
   await shown('已保存至当前账号')
-  assert.deepEqual((await read()).options.kinds, ['旅拍', '风景'])
+  deepEqual((await read()).options.kinds, ['旅拍', '风景'])
   await click('关闭')
   await p.setViewportSize({ width: 1280, height: 900 })
   await p.reload()
   await click('新建选题')
-  assert.equal(await p.locator('[name=kind]').inputValue(), '旅拍')
-  assert.equal(await p.locator('[name=budget]').inputValue(), '0')
+  equal(await p.locator('[name=kind]').inputValue(), '旅拍')
+  equal(await p.locator('[name=budget]').inputValue(), '0')
   await p.locator('[name=title]').fill('旅拍样例')
   await click('保存选题')
   await click('选这条')
@@ -322,10 +317,10 @@ test('browser: choose and remove integrations, edit content rules and record a 4
   await p.goto(base + '#report')
   await click('记录数据')
   const field = (k) => p.locator('[name=' + k + ']')
-  await checkSelects(p.getByLabel('筛选项目'), 1)
+  await checkSelects(label('筛选项目'), 1)
   await checkSelects(p.locator('dialog select'), 2)
   await field('window').selectOption('48h')
-  await p.getByText('账号粉丝总数', { exact: true }).click()
+  await exact('账号粉丝总数').click()
   for (const [key, value] of Object.entries({
     url: 'https://example.org/demo',
     startTotal: '80',
@@ -338,8 +333,8 @@ test('browser: choose and remove integrations, edit content rules and record a 4
   await click('保存')
   await shown('-1')
   await shown('实测 48 小时')
-  assert.equal((await read()).metrics[0].followers, 2)
-  assert.deepEqual(errors, [])
+  equal((await read()).metrics[0].followers, 2)
+  deepEqual(errors, [])
 })
 
 test('home resumes the running project only for its own account and follows saved ideas', async (t) => {
@@ -363,28 +358,28 @@ test('home resumes the running project only for its own account and follows save
   const other = await (await postJson(url + 'api/accounts', { name: '另一频道' })).json()
   await page.goto(url + 'w/' + other.id + '/')
   await shown('制作第一条视频')
-  assert.equal(await action.count(), 0)
-  assert.ok(!(await page.locator('main').innerText()).includes(title))
+  equal(await action.count(), 0)
+  assert(!(await page.locator('main').innerText()).includes(title))
   await stop()
   const restarted = await start(t, join(root, 'data'))
   await page.goto(restarted.base)
   await shown('剪辑计时中 · ' + title)
-  assert.equal(await action.getAttribute('href'), '#projects/' + id)
+  equal(await action.getAttribute('href'), '#projects/' + id)
   await action.click()
   await click('结束计时')
   await page.locator('summary').filter({ hasText: '环节计时 · 累计' }).waitFor()
-  assert.ok((await restarted.read()).production.sessions[0].ended)
+  assert((await restarted.read()).production.sessions[0].ended)
   await page.goto(restarted.base + '#home')
   await shown('继续制作 · ' + title)
-  assert.equal(await action.getAttribute('href'), '#projects/' + id)
-  assert.deepEqual(errors, [])
+  equal(await action.getAttribute('href'), '#projects/' + id)
+  deepEqual(errors, [])
 })
 
 test('first project: reuse topic video, split manual captions, revise at a note and accept only the latest version', async (t) => {
   const root = temp(t),
     video = sample(root)
   const { base, read } = await start(t, join(root, 'data'))
-  const { page: p, click, shown, errors } = await pageFor(t, base)
+  const { page: p, click, shown, errors, label } = await pageFor(t, base)
   const link = (name) => p.getByRole('link', { name, exact: true }).click()
   await shown('制作第一条视频')
   await p.goto(base + '#assets')
@@ -398,14 +393,14 @@ test('first project: reuse topic video, split manual captions, revise at a note 
   await click('保存并创建项目')
   await shown('更新进度')
   const state = await read()
-  assert.equal(state.topics.length, 1)
-  assert.equal(state.episodes.length, 1)
-  assert.equal(state.topics[0].status, '已选')
-  assert.equal(state.episodes[0].topic, state.topics[0].id)
-  assert.equal(state.revision, 1)
+  equal(state.topics.length, 1)
+  equal(state.episodes.length, 1)
+  equal(state.topics[0].status, '已选')
+  equal(state.episodes[0].topic, state.topics[0].id)
+  equal(state.revision, 1)
   await link('带入选题视频')
   await shown('当前画幅会在上下补黑边')
-  assert.equal(await p.getByLabel('成片归属').inputValue(), state.episodes[0].id)
+  equal(await label('成片归属').inputValue(), state.episodes[0].id)
   await click('改为跟随原片')
   await click('准备底片并编辑字幕')
   const text = p.locator('#text')
@@ -416,21 +411,21 @@ test('first project: reuse topic video, split manual captions, revise at a note 
   await shown('2 句')
   await click('撤销')
   await shown('1 句')
-  assert.equal(await text.inputValue(), '开头')
+  equal(await text.inputValue(), '开头')
   await p.locator('#redo').click()
   await shown('2 句')
   await text.fill('结束')
   await click('上一句')
   await click('合并下句')
   await shown('1 句')
-  assert.equal(await text.inputValue(), '开头结束')
+  equal(await text.inputValue(), '开头结束')
   await click('撤销')
   await shown('2 句')
   await click('下一句')
   await p.locator('#redo').click()
-  assert.equal(await text.inputValue(), '开头结束')
+  equal(await text.inputValue(), '开头结束')
   await click('撤销')
-  assert.equal(await text.inputValue(), '结束')
+  equal(await text.inputValue(), '结束')
   await p.locator('#filter').fill('开头')
   await shown('1 句')
   await p.locator('#filter').fill('')
@@ -442,17 +437,17 @@ test('first project: reuse topic video, split manual captions, revise at a note 
     await click('确认导出')
     await link('进入审片室')
     await shown('确认定稿')
-    assert.equal(await p.locator('.reviewbody .warn').count(), 0)
+    equal(await p.locator('.reviewbody .warn').count(), 0)
     return (await read()).captionVersions[0]
   }
   const first = await exportAndReview()
-  assert.equal(first.episodeId, state.episodes[0].id)
+  equal(first.episodeId, state.episodes[0].id)
   const path = base + 'api/captions/drafts/' + first.draft
   const doc = await get(path)
-  assert.equal(doc.manual, true)
-  assert.equal(doc.original.length, 1)
-  assert.equal(doc.original[0].text, '')
-  assert.deepEqual(
+  equal(doc.manual, true)
+  equal(doc.original.length, 1)
+  equal(doc.original[0].text, '')
+  deepEqual(
     doc.cues.map((x) => [x.start, x.end, x.text]),
     [
       [0, 0.5, '开头'],
@@ -476,9 +471,9 @@ test('first project: reuse topic video, split manual captions, revise at a note 
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...doc, cues }),
     })
-    assert.equal(res.status, 400)
+    equal(res.status, 400)
   }
-  assert.equal((await get(path)).rev, doc.rev)
+  equal((await get(path)).rev, doc.rev)
   await click('字幕时间轴')
   await p.locator('.cue').last().click()
   await click('修改笔记')
@@ -491,13 +486,13 @@ test('first project: reuse topic video, split manual captions, revise at a note 
   await link('编辑字幕')
   await shown('待处理的修改笔记')
   await p.locator('#text:enabled').waitFor()
-  assert.equal(await text.inputValue(), '结束')
-  assert.equal(await p.locator('#seek').inputValue(), '0.5')
+  equal(await text.inputValue(), '结束')
+  equal(await p.locator('#seek').inputValue(), '0.5')
   await text.fill('第一期结束')
   const second = await exportAndReview()
-  assert.notEqual(first.key, second.key)
-  assert.match(second.cues, /00:00:00,500 --> 00:00:01,000\s+第一期结束/)
-  assert.equal(await p.locator('.past-notes').count(), 1)
+  notEqual(first.key, second.key)
+  match(second.cues, /00:00:00,500 --> 00:00:01,000\s+第一期结束/)
+  equal(await p.locator('.past-notes').count(), 1)
   await p.waitForFunction(() => document.querySelector('.screen video')?.videoWidth > 0)
   for (const width of [390, 744, 910, 1280]) {
     await p.setViewportSize({ width, height: 768 })
@@ -515,29 +510,29 @@ test('first project: reuse topic video, split manual captions, revise at a note 
   await p.goto(base + '#home')
   await p.reload()
   await shown('已定稿')
-  assert.equal(await p.locator('.hero').getAttribute('href'), '#review/' + second.key)
-  assert.equal(await p.locator('a[href="#review"] b').count(), 0)
+  equal(await p.locator('.hero').getAttribute('href'), '#review/' + second.key)
+  equal(await p.locator('a[href="#review"] b').count(), 0)
   const after = await read()
-  assert.equal(after.captionVersions.find((x) => x.key === first.key).cues, first.cues)
-  assert.equal(after.notes[0].version, first.key)
-  assert.equal(after.notes[0].resolved, false)
-  assert.deepEqual(
+  equal(after.captionVersions.find((x) => x.key === first.key).cues, first.cues)
+  equal(after.notes[0].version, first.key)
+  equal(after.notes[0].resolved, false)
+  deepEqual(
     after.reviews.map((x) => x.result),
     ['通过', '需修改'],
   )
-  assert.deepEqual(errors, [])
+  deepEqual(errors, [])
 })
 
 async function complete(url) {
   for (let i = 0; i < 300; i++) {
     const item = await get(url)
     if (item.status !== 'processing') {
-      assert.equal(item.status, 'done', item.error)
+      equal(item.status, 'done', item.error)
       return item
     }
     await wait(100)
   }
-  assert.fail('job timed out')
+  fail('job timed out')
 }
 test('render profiles separate draft caches and preserve duration, audio, cues and dimensions', async (t) => {
   const root = temp(t),
@@ -562,7 +557,7 @@ test('render profiles separate draft caches and preserve duration, audio, cues a
     keys.add(draft)
     const path = api + 'drafts/' + draft
     const d = await get(path)
-    assert.deepEqual([d.width, d.height], [w, h])
+    deepEqual([d.width, d.height], [w, h])
     d.cues[0].text = '样片'
     const save = await (
       await fetch(path, {
@@ -574,56 +569,56 @@ test('render profiles separate draft caches and preserve duration, audio, cues a
     const result = await (await postJson(path + '/export', { rev: save.rev })).json()
     const { version } = await complete(api + 'drafts/export/' + result.token)
     const row = (await read()).captionVersions.find((v) => v.key === version)
-    assert.deepEqual(
+    deepEqual(
       [row.width, row.height, row.frames, row.audio, row.duration],
       [w, h, 12, audio, 1],
     )
-    assert.match(row.cues, /样片/)
+    match(row.cues, /样片/)
   }
-  assert.equal(keys.size, 4)
+  equal(keys.size, 4)
 })
 
 test('browser: a script becomes ordered, editable shots and a reviewable movie without opening external tools', async (t) => {
   const root = temp(t)
   const video = sample(root)
   const { base, read } = await start(t, join(root, 'data'))
-  const { page: p, shown, click, errors } = await pageFor(t, base)
+  const { page: p, shown, click, errors, exact, label } = await pageFor(t, base)
   const external = []
   p.on('request', (r) => {
     if (r.url().endsWith('/api/editors')) external.push(r.url())
   })
   await click('新建选题')
   await p.locator('[name=title]').fill('城市剪影')
-  await p.getByText('补充开场、受众与来源', { exact: true }).click()
+  await exact('补充开场、受众与来源').click()
   await p.locator('[name=hook]').fill('走进街道。')
   await click('保存并创建项目')
   await p.getByRole('link', { name: '脚本与分镜' }).click()
-  const script = p.getByLabel('脚本正文')
-  assert.equal(await script.inputValue(), '走进街道。')
+  const script = label('脚本正文')
+  equal(await script.inputValue(), '走进街道。')
   await script.fill('走进街道。看天空！')
   await click('拆成分镜')
-  await p.getByLabel('画面说明').fill('低角度')
+  await label('画面说明').fill('低角度')
   const actionHeights = await p
     .locator('.story-head > :is(.btn,button)')
     .evaluateAll((actions) => actions.map((el) => el.offsetHeight))
-  assert.deepEqual(actionHeights, [40, 40])
-  await p.getByLabel('剪辑画幅').selectOption('source')
-  await p.getByLabel('镜头时长（秒）').fill('0.5')
+  deepEqual(actionHeights, [40, 40])
+  await label('剪辑画幅').selectOption('source')
+  await label('镜头时长（秒）').fill('0.5')
   await p.locator('.story-media input[type=file]').setInputFiles(video)
   await p.locator('.story-preview video').waitFor()
   await click('镜头 2')
-  await p.getByLabel('选择画面素材').selectOption({ label: '素材库 · city.mp4' })
-  await p.getByLabel('镜头时长（秒）').fill('0.5')
-  await p.getByLabel('素材入点（秒）').fill('0.5')
+  await label('选择画面素材').selectOption({ label: '素材库 · city.mp4' })
+  await label('镜头时长（秒）').fill('0.5')
+  await label('素材入点（秒）').fill('0.5')
   await click('上移')
-  assert.equal(await script.inputValue(), '看天空！\n走进街道。')
+  equal(await script.inputValue(), '看天空！\n走进街道。')
   await click('保存分镜')
   await shown('脚本与分镜已保存')
   await p.reload()
   await shown('已保存 · 第 1 版')
-  assert.equal(await p.getByLabel('素材入点（秒）').inputValue(), '0.5')
+  equal(await label('素材入点（秒）').inputValue(), '0.5')
   await click('镜头 2')
-  assert.equal(await p.getByLabel('画面说明').inputValue(), '低角度')
+  equal(await label('画面说明').inputValue(), '低角度')
   await script.fill('新内容')
   assert(await p.getByRole('button', { name: '生成剪辑并校对字幕' }).isDisabled())
   await click('还原镜头台词')
@@ -633,30 +628,30 @@ test('browser: a script becomes ordered, editable shots and a reviewable movie w
   }
   await click('生成剪辑并校对字幕')
   await p.locator('#text:enabled').waitFor()
-  assert.equal(await p.locator('#text').inputValue(), '看天空！')
+  equal(await p.locator('#text').inputValue(), '看天空！')
   await click('确认导出')
   await p.getByRole('link', { name: '进入审片室' }).click()
   await click('确认定稿')
   await shown('此版已定稿。上传需单独确认，最终在抖音发布。')
   const state = await read()
-  assert.equal(state.captionVersions[0].episodeId, state.episodes[0].id)
-  assert.equal(state.captionVersions[0].frames, 30)
-  assert.equal(state.reviews[0].result, '通过')
+  equal(state.captionVersions[0].episodeId, state.episodes[0].id)
+  equal(state.captionVersions[0].frames, 30)
+  equal(state.reviews[0].result, '通过')
   const { nodes, edges } = await get(base + 'api/knowledge')
   const episode = state.episodes[0].id
   const board = 'board:' + episode
   assert(edges.some(([a, b]) => a === 'project:' + episode && b === board))
-  assert.deepEqual(
+  deepEqual(
     edges.filter(([a]) => a === board).map(([, b, label]) => [b, label]),
     [
       ['asset:' + state.assets[0].id, '第 1 镜'],
       ['asset:' + state.assets[0].id, '第 2 镜'],
     ],
   )
-  assert.match(
+  match(
     nodes.find((n) => n.key === 'version:' + state.captionVersions[0].key).body,
     /已定稿/,
   )
-  assert.deepEqual(external, [])
-  assert.deepEqual(errors, [])
+  deepEqual(external, [])
+  deepEqual(errors, [])
 })

@@ -1,4 +1,4 @@
-import { resolve, join, sep, extname, basename } from 'node:path'
+import { resolve, join, sep, basename } from 'node:path'
 import { readFileSync } from 'node:fs'
 export function scanOpenTV(
   folder,

@@ -1,14 +1,14 @@
+import { fileName, receiveFile } from '../../storage/assets.mjs'
 import { fail, readJSON } from '../input.mjs'
 import { referenceStore } from '../../storage/database.mjs'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runMediaWorker } from '../extraction/media-parser.mjs'
 import { transcribe } from '../transcription/transcribe.mjs'
 
 const api = '/api/breakdowns'
-const limit = 512 * 1024 * 1024
 const hash = (value) => createHash('sha256').update(value).digest('hex')
 
 async function receive(req, file) {
@@ -24,31 +24,10 @@ async function receive(req, file) {
       fail('请粘贴一条分享链接')
     return { text: input.text.trim() }
   }
-  if (type !== 'application/octet-stream') fail('请提交分享文字或本地音视频', 415)
-  let name
-  try {
-    name = decodeURIComponent(req.headers['x-file-name'] || '')
-  } catch {
-    fail('无法识别文件名')
-  }
+  const name = fileName(req, '请提交分享文字或本地音视频')
   if (!/^[^/\\\x00-\x1F]{1,230}\.(mp4|mov|m4a|mp3|wav|mkv|webm|aac|flac|ogg)$/i.test(name))
     fail('请使用支持的音视频文件')
-  const size = Number(req.headers['content-length'])
-  if (!Number.isSafeInteger(size) || size < 1 || size > limit)
-    fail('文件不能为空或超过 512 MiB', 413)
-  const digest = createHash('sha256')
-  let bytes = 0
-  async function* chunks() {
-    for await (const chunk of req) {
-      bytes += chunk.length
-      if (bytes > size) fail('文件大小不符')
-      digest.update(chunk)
-      yield chunk
-    }
-  }
-  await writeFile(file, chunks(), { flag: 'wx', mode: 0o600 })
-  if (bytes !== size) fail('文件不完整')
-  return { name, bytes, id: digest.digest('hex') }
+  return { name, ...(await receiveFile(req, file)) }
 }
 
 export function breakdowns(

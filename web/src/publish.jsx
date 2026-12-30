@@ -10,6 +10,11 @@ import {
   watchState,
 } from './versions.mjs'
 import {
+  Pair,
+  Link,
+  Panel,
+  Actions,
+  Section,
   DateField,
   useCover,
   formValues,
@@ -67,7 +72,7 @@ function Edit({ post, v, close }) {
         {s.account.name} · {v ? versionLabel(v) : '成片已失效'}
       </strong>
       <Hint>只保存到本机。不会上传、定时或替你发布。换版需从新定稿单独登记。</Hint>
-      <div className="pair">
+      <Pair>
         <Field
           name="phase"
           value={phase}
@@ -82,7 +87,7 @@ function Edit({ post, v, close }) {
           maxLength={60}
           required={!archived}
         />
-      </div>
+      </Pair>
       <DateField name="planned" label="计划时间（本地）" value={post?.planned} />
       <Field multi name="copy" label="发布文案" maxLength={3000} value={post?.copy ?? v?.episode.title} />
       {picker}
@@ -132,16 +137,14 @@ export function Publish({ id }) {
   return (
     <section className="ops">
       <Heading title="定稿去向">
-        <a className="textlink" href="#review">
-          回到审片室
-        </a>
+        <Link text href="#review">回到审片室</Link>
       </Heading>
       <Hint>选择仅归档、计划发布或补登已发布作品。每个平台单独登记，按实际发布时间安排复盘。</Hint>
       {id && !editing && <Hint>原目标已变更或不再可用，请重新核对下方列表。</Hint>}
       {!approved.length && (
-        <div className="panel">
+        <Panel>
           <Empty text="当前没有可登记的定稿。请先在审片室确认版本。" />
-        </div>
+        </Panel>
       )}
       {approved.map((v) => (
         <div key={v.key} className="panel ops-row">
@@ -152,20 +155,16 @@ export function Publish({ id }) {
               {!byVersion.has(v.key) ? '发布情况未知' : '已登记 ' + byVersion.get(v.key).length + ' 次'}
             </Hint>
           </div>
-          <div className="actions">
-            <a href={'#review/' + v.key} className="btn">
-              核对成片
-            </a>
+          <Actions>
+            <Link href={'#review/' + v.key}>核对成片</Link>
             <Action primary onClick={() => set({ v })}>
               登记去向
             </Action>
-          </div>
+          </Actions>
         </div>
       ))}
       <Heading title="发布记录">
-        <a className="textlink" href="#report">
-          查看复盘
-        </a>
+        <Link text href="#report">查看复盘</Link>
       </Heading>
       {posts.map((post) => {
         const v = byKey.get(post.version)
@@ -188,14 +187,12 @@ export function Publish({ id }) {
               </small>
               {post.url && <Hint>{post.url}</Hint>}
             </div>
-            <div className="actions">
+            <Actions>
               <button onClick={() => set({ post })}>修改登记</button>
               {post.phase === '已发布' && (
-                <a className="btn" href={'#report/post/' + post.id}>
-                  复盘窗口
-                </a>
+                <Link href={'#report/post/' + post.id}>复盘窗口</Link>
               )}
-            </div>
+            </Actions>
           </article>
         )
       })}
@@ -216,10 +213,10 @@ export function Windows({ open, postId }) {
   const change = (id, mode, until) => run({ type: 'watch', id, mode, until }, '复盘安排已更新')
   return (
     <section className="ops">
-      <div className="section">
+      <Section>
         <h3>到期复盘 · {due.length}</h3>
         <button onClick={() => show(!all)}>{all ? '仅看到期' : '全部窗口（' + tasks.length + '）'}</button>
-      </div>
+      </Section>
       {(all ? tasks : due).map((w) => {
         const p = findId(s.publications, w.publication)
         const offset = Math.round((w.captured - w.due) / 60000)
@@ -236,7 +233,7 @@ export function Windows({ open, postId }) {
                 {w.metric ? ' · 采集 ' + stamp(w.captured) + '（' + offsetLabel(offset) + '）' : ''}
               </small>
             </div>
-            <div className="actions">
+            <Actions>
               <Action primary disabled={busy} onClick={() => open(w)}>
                 {w.metric ? '核对数据' : '填入数据'}
               </Action>
@@ -255,7 +252,7 @@ export function Windows({ open, postId }) {
                   恢复提醒
                 </button>
               )}
-            </div>
+            </Actions>
           </div>
         )
       })}

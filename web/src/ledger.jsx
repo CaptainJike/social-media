@@ -1,6 +1,12 @@
+import { Batch, Imported } from './collections'
 import { feeStates, metricFields, addGroup } from '../../modules/topics/records.mjs'
 import { forEpisode, findId, versionIndex } from './versions.mjs'
 import {
+  Panel,
+  Link,
+  Pair,
+  Section,
+  Actions,
   DateField,
   formValues,
   Select,
@@ -21,9 +27,10 @@ import {
 } from './ui'
 import { Windows, watchState } from './publish'
 import { duration } from '../../modules/analytics/duration.mjs'
-import { ImportedTiming, CalibrationPanel } from './production'
-import { ImportedRecords } from './catalog'
-import { useState } from 'react'
+import { buildCalibration } from '../../modules/analytics/calibration.mjs'
+import './catalog.css?lazy'
+import './production.css?lazy'
+import React, { useState } from 'react'
 import { Plus, ArrowUpRight, ReceiptText, Wallet, Clock3 } from 'lucide-react'
 function Amount({ name, label }) {
   const { s } = useApp()
@@ -202,26 +209,28 @@ export function Ledger({ id, detail, report = false }) {
             [Clock3, '在途及待对账', costs.held],
             [ReceiptText, '计划支出', costs.planned],
           ].map(([Icon, label, n]) => (
-            <div className="panel" key={label}>
+            <Panel key={label}>
               <Icon size={19} />
               {label}
               <strong>{money(n, s.options.currency)}</strong>
-            </div>
+            </Panel>
           ))}
         </div>
       )}
       {!report && <WorkTotal rows={e ? forEpisode(s.production.sessions, e.id) : s.production.sessions} />}
-      {!e && !report && <ImportedTiming />}
       {report && !e && (
         <Windows open={(w) => set(observation(s, w))} postId={id === 'post' ? detail : null} />
       )}
       {single && (
-        <a className="textlink" href="#report">
-          查看全部项目和观察
-        </a>
+        <Link text href="#report">查看全部项目和观察</Link>
       )}
       {!single && !e && report && <CalibrationPanel />}
-      {!single && !e && <ImportedRecords report={report} />}
+      {!single && !e && (
+        <Imported key={report} view={report ? 'report' : 'fees'}>
+          {!report && <ImportedTiming />}
+          <ImportedRecords report={report} />
+        </Imported>
+      )}
       {report && <PossibleDuplicates rows={rows} />}
       <div className={report ? 'panel table metrics-list' : 'panel table'}>
         {rows.length ? (
@@ -333,10 +342,10 @@ export function Ledger({ id, detail, report = false }) {
             <>
               <Field name="title" label="费用说明" required placeholder="模型、时长、规格或返工原因" />
               <Field name="task" label="任务编号（如有）" />
-              <div className="pair">
+              <Pair>
                 <Amount name="estimate" label="预估" />
                 <Field name="status" label="状态" options={feeStates} value={status} onValue={change} />
-              </div>
+              </Pair>
               {status === '已结算' && <Amount name="actual" label="账单实付" />}
             </>
           )}
@@ -375,7 +384,7 @@ function ObservationFields({ modal }) {
           />
         </>
       )}
-      <div className="pair">
+      <Pair>
         {metricFields.map(([name, label, unit]) =>
           name === 'retention' && modal.short && modal.retention == null ? null : (
             <Field
@@ -390,11 +399,11 @@ function ObservationFields({ modal }) {
             />
           ),
         )}
-      </div>
+      </Pair>
       <Fold title="账号粉丝总数" open={modal.startTotal != null || modal.endTotal != null}>
         <Hint>可选。填写真实采集时间，不知道的数值留空。</Hint>
         {['start', 'end'].map((key, i) => (
-          <div className="pair" key={key}>
+          <Pair key={key}>
             <Field
               name={key + 'Total'}
               type="number"
@@ -408,9 +417,230 @@ function ObservationFields({ modal }) {
               label={(i ? '期末' : '期初') + '采集时间'}
               value={modal[key + 'At']}
             />
-          </div>
+          </Pair>
         ))}
       </Fold>
     </>
+  )
+}
+
+function CalibrationPanel() {
+  const { s } = useApp()
+  const report = React.useMemo(() => buildCalibration(s), [s.topics, s.episodes, s.topicScores, s.metrics])
+  return (
+    <Fold
+      tool
+      title={
+        <>
+          评分校准回测 · 已评 {report.scoredTopics} 个选题 · 匹配 {report.matchedWorks} 条作品 ·{' '}
+          {report.observationCount} 条可回测观察记录
+        </>
+      }
+    >
+      <Hint>
+        仅用创建项目时锁定的 V2 评分。每个项目在同一窗口取最近更新的一条记录。各指标至少需要 5
+        个有效样本才能计算相关性。
+      </Hint>
+      {!report.windows.length ? (
+        <small>
+          暂无可回测数据。先为候选选题保存 V2 评分，并在作品发布后按相同观察窗口记录播放与新增关注。
+        </small>
+      ) : (
+        <div className="calibration-list">
+          {report.windows.map((w) => (
+            <div className="calibration-window" key={w.window}>
+              <div className="screening-head">
+                <strong>窗口 {w.window}</strong>
+                <Badge tone={w.sufficient ? 'green' : 'amber'}>
+                  {w.sampleCount} 条作品 · {w.sufficient ? '有指标达标' : '样本不足'}
+                </Badge>
+              </div>
+              <small>
+                有效样本 · 播放 {w.validCounts.plays} · 完播 {w.validCounts.finish} · 千播涨粉{' '}
+                {w.validCounts.per1k}
+              </small>
+              <div className="score-dims">
+                {[
+                  ['S/A 高分', w.highTier],
+                  ['B/C/D', w.restTier],
+                ].map(([label, t]) => (
+                  <span key={label}>
+                    {label}（{t.count} 条）均播 <b>{t.avgPlays ?? '—'}</b> · 完播{' '}
+                    <b>{t.avgFinish != null ? t.avgFinish + '%' : '—'}</b> · 千播涨粉{' '}
+                    <b>{t.avgPer1k ?? '—'}</b>
+                  </span>
+                ))}
+              </div>
+              {w.highPlayLowFollow.length > 0 && (
+                <small>高播放低涨粉：{w.highPlayLowFollow.map((x) => x.title).join('、')}</small>
+              )}
+              {w.sufficient && w.correlations.length > 0 && (
+                <div className="corr-grid">
+                  {w.correlations.map((c) => (
+                    <span key={c.key}>
+                      {c.label}：播放 {c.plays ?? '—'} / 完播 {c.finish ?? '—'} / 涨粉 {c.per1k ?? '—'}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </Fold>
+  )
+}
+
+function ImportedTiming() {
+  const { s } = useApp()
+  const { events = [], samples = [] } = s.production || {}
+  if (!events.length && !samples.length) return null
+  return (
+    <Fold
+      tool
+      title={
+        <>
+          工具计时与导出实测 · {events.length} 条事件 · {samples.length} 次导出
+        </>
+      }
+    >
+      <Hint>保留原记录的时间。缺少配对事件时不推算工时。</Hint>
+      {events.map((x) => (
+        <p key={x.asset + x.position}>
+          {x.recorded.replace('T', ' ')} · {x.production} · {x.stage} · {x.event}
+        </p>
+      ))}
+      {samples.map((x) => (
+        <p key={x.asset + x.run}>
+          第 {x.run} 次 · {x.seconds} 秒 · {x.frames} 帧 · {(x.bytes / 1048576).toFixed(2)} MiB · {x.result}
+        </p>
+      ))}
+    </Fold>
+  )
+}
+
+const pct = (n) => (n == null ? '—' : n + '%')
+const val = (n, unit = '') => (n == null ? '—' : n + unit)
+const timeFields = [
+  ['任务编号', 'task'],
+  ['平台作品 ID', 'platform_id'],
+  ['生成项目', 'production'],
+  ['服务', 'service'],
+  ['模型', 'model'],
+  ['模式', 'mode'],
+  ['画幅', 'aspect'],
+  ['分辨率', 'resolution'],
+  ['计划秒数', 'requested_seconds'],
+  ['实际秒数', 'file_seconds'],
+  ['参考类型', 'reference'],
+  ['生成条数', 'quantity'],
+  ['扣除积分', 'credits'],
+  ['时区', 'timezone'],
+  ['提交', 'submitted'],
+  ['时间精度', 'precision'],
+  ['首次观测', 'first_seen'],
+  ['平台开工', 'started'],
+  ['末次进度', 'last_progress'],
+  ['末次百分比', 'percent'],
+  ['平台完成', 'finished'],
+  ['用户反馈', 'reported'],
+  ['下载完成', 'downloaded'],
+  ['验收完成', 'accepted'],
+  ['排队秒数', 'queue_seconds'],
+  ['生成秒数', 'generation_seconds'],
+  ['提交到完成（秒）', 'completion_seconds'],
+  ['等待下界（秒）', 'waiting_min_seconds'],
+  ['提交到可见（秒）', 'visible_seconds'],
+  ['结果', 'result'],
+  ['备注', 'notes'],
+]
+const legacyMetrics = [
+  ['播放量', 'plays', '', '播放'],
+  ['2 秒跳出', 'skip_2s', '%'],
+  ['5 秒完播', 'complete_5s', '%', false],
+  ['平均观看', 'mean_watch', ' 秒', false],
+  ['全片完播', 'finish', '%'],
+  ['新增关注', 'followers'],
+]
+function Observation({ row: r }) {
+  return (
+    <>
+      <small>{r.published_day} {r.published_time} · {r.observation} · 时长 {val(r.seconds, ' 秒')}</small>
+      <div className="catalog-numbers">
+        {legacyMetrics.map(([label, key, unit]) => (
+          <div key={key}>
+            <small>{label}</small>
+            <strong>{val(r[key], unit)}</strong>
+          </div>
+        ))}
+      </div>
+      <Hint>
+        赞 {val(r.likes)} · 赞率 {pct(r.like_rate)} · 评论 {val(r.comments)} · 收藏 {val(r.saves)} ·
+        当时账号粉丝 {val(r.account_followers)}
+      </Hint>
+    </>
+  )
+}
+
+function Generation({ row: r }) {
+  const wait = r.visible_seconds != null ? '提交到可见 ' + r.visible_seconds + ' 秒'
+    : r.waiting_min_seconds != null ? '已等待至少 ' + r.waiting_min_seconds + ' 秒' : '等待时间未知'
+  return (
+    <>
+      <small>{r.service} · {r.submitted} · {r.precision}</small>
+      <p>{val(r.credits, ' 积分')}　{wait}　{r.result}</p>
+    </>
+  )
+}
+
+function ImportedRecords({ report }) {
+  const { s, edit } = useApp()
+  const [detail, open] = useState(null)
+  const rows = report ? s.observations : s.generationRuns
+  if (!rows?.length) return null
+  const credits = !report && rows.every((x) => x.credits != null) ? rows.reduce((sum, x) => sum + x.credits, 0) : null
+  function cite(r) {
+    const evidence = legacyMetrics.flatMap(([label, key, unit, caption = label]) =>
+      caption ? [caption + ' ' + val(r[key], unit)] : [],
+    )
+    edit({ asset: r.asset || '', source: r.title + ' · ' + r.observation, evidence: evidence.join('，') })
+  }
+  function record(r) {
+    const key = r.task || [r.title, r.published_day, r.published_time, r.observation].join('/')
+    return (
+      <article key={key}>
+        <div className="catalog-pair">
+          <strong>{report ? r.title : r.production + ' · ' + r.model + ' · ' + val(r.requested_seconds, ' 秒')}</strong>
+          <Actions>
+            {r.asset && <Link text href={'#assets/' + r.asset}>{report ? '查看作品' : '查看原片'}</Link>}
+            {report ? <Action soft onClick={() => cite(r)}>引用到选题</Action>
+              : <Action onClick={() => open(r)}>任务详情</Action>}
+          </Actions>
+        </div>
+        {report ? <Observation row={r} /> : <Generation row={r} />}
+      </article>
+    )
+  }
+  return (
+    <section className="panel imported">
+      <Section>
+        <h3>{report ? '作品观测记录' : '视频生成耗时'}</h3>
+        <small>{report ? '按原始观察窗口展示' : rows.length + ' 次任务 · ' + val(credits, ' 积分')}</small>
+      </Section>
+      {!report && <Hint>积分单独统计。未提供单价，未折算为人民币。平台未给出的时间显示为「—」。</Hint>}
+      <Batch rows={rows}>{record}</Batch>
+      {detail && (
+        <Modal title="生成任务详情" close={() => open(null)}>
+          <dl className="run-data">
+            {timeFields.map(([label, key]) => (
+              <React.Fragment key={key}>
+                <dt>{label}</dt>
+                <dd>{detail[key] ?? '—'}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
+        </Modal>
+      )}
+    </section>
   )
 }

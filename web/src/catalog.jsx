@@ -1,9 +1,10 @@
+import { Batch } from './collections'
 import { useVideoOptions, VideoResult } from './footage'
 import { findId } from './versions.mjs'
 import { useVideoTask } from './task'
-import React, { useEffect, useState, useRef } from 'react'
+import React, { useState } from 'react'
 import { scope } from './scope'
-import { SearchBox, textMatch, Select, Action, Alert, useApp, Modal, Hint } from './ui'
+import { Link, Actions, SearchBox, textMatch, Select, Action, Alert, useApp, Hint } from './ui'
 import './catalog.css?lazy'
 
 export const previewUrl = (a) => (a.format === 'mov' ? scope + '/api/assets/' + a.id + '/preview' : a.url)
@@ -25,9 +26,6 @@ const matchAsset = textMatch((a) => [
 ])
 
 export function CatalogTools({ items, children }) {
-  const [limit, extend] = useState(15)
-  const more = useRef(),
-    grid = useRef()
   const [query, search] = useState(''),
     [collection, group] = useState(''),
     [category, pick] = useState('')
@@ -45,30 +43,10 @@ export function CatalogTools({ items, children }) {
         : subset,
     [subset, term, category],
   )
-  // Filter the whole library but mount media only as it approaches the viewport.
-  const next = () => extend(limit + 15)
-  useEffect(() => {
-    if (!grid.current || !window.IntersectionObserver) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const { target, isIntersecting } of entries) {
-          if (!isIntersecting) continue
-          observer.unobserve(target)
-          if (target === more.current) next()
-          else target.preload = 'metadata'
-        }
-      },
-      { rootMargin: '120px' },
-    )
-    if (more.current) observer.observe(more.current)
-    for (const video of grid.current.querySelectorAll('video[data-thumbnail][preload="none"]'))
-      observer.observe(video)
-    return () => observer.disconnect()
-  }, [limit, items, term, collection, category])
   if (!items.length) return null
   return (
     <>
-      <div className="catalog-bar catalog-filter" onChange={() => extend(15)}>
+      <div className="catalog-bar catalog-filter">
         <SearchBox label="搜索素材" placeholder="搜索名称、表情、口型或用途" value={query} change={search} />
         {collections.length > 0 && (
           <Select
@@ -98,7 +76,6 @@ export function CatalogTools({ items, children }) {
               pick('')
               group('')
               search('')
-              extend(15)
             }}
           >
             重置
@@ -106,16 +83,11 @@ export function CatalogTools({ items, children }) {
         )}
       </div>
       {filtered.length ? (
-        <div className="assetgrid" ref={grid}>
-          {filtered.slice(0, limit).map(children)}
-        </div>
+        <Batch key={JSON.stringify([term, category, collection])} rows={filtered} className="assetgrid" media size={15}>
+          {children}
+        </Batch>
       ) : (
         <p className="info">没有符合条件的素材，请调整筛选条件。</p>
-      )}
-      {limit < filtered.length && (
-        <button ref={more} onClick={next}>
-          加载更多素材
-        </button>
       )}
     </>
   )
@@ -154,7 +126,7 @@ export function AssetActions({ asset: a, close, show }) {
           </div>
         )
       })}
-      <div className="actions">
+      <Actions>
         {indexed && (
           <Action
             primary
@@ -167,20 +139,19 @@ export function AssetActions({ asset: a, close, show }) {
           </Action>
         )}
         {a.type === 'video' && (!a.format || a.format.toLowerCase() === 'mp4') && (
-          <a className="btn soft" href={'#captions/asset-' + a.id}>
+          <Link soft href={'#captions/asset-' + a.id}>
             {a.usage === 'h3' && s.options.repair ? '带入母图修复' : '带入视频增强与字幕'}
-          </a>
+          </Link>
         )}
-        <a
-          className="btn"
+        <Link
           href={a.url}
           download={
             a.title + (!a.format || a.title.toLowerCase().endsWith('.' + a.format) ? '' : '.' + a.format)
           }
         >
           下载原件
-        </a>
-      </div>
+        </Link>
+      </Actions>
       {a.usage === 'overlay' && (
         <div className="asset-tail">
           <strong>叠加到视频结尾</strong>
@@ -206,149 +177,5 @@ export function AssetActions({ asset: a, close, show }) {
         </div>
       )}
     </div>
-  )
-}
-const pct = (n) => (n == null ? '—' : n + '%')
-const val = (n, unit = '') => (n == null ? '—' : n + unit)
-const timeFields = [
-  ['任务编号', 'task'],
-  ['平台作品 ID', 'platform_id'],
-  ['生成项目', 'production'],
-  ['服务', 'service'],
-  ['模型', 'model'],
-  ['模式', 'mode'],
-  ['画幅', 'aspect'],
-  ['分辨率', 'resolution'],
-  ['计划秒数', 'requested_seconds'],
-  ['实际秒数', 'file_seconds'],
-  ['参考类型', 'reference'],
-  ['生成条数', 'quantity'],
-  ['扣除积分', 'credits'],
-  ['时区', 'timezone'],
-  ['提交', 'submitted'],
-  ['时间精度', 'precision'],
-  ['首次观测', 'first_seen'],
-  ['平台开工', 'started'],
-  ['末次进度', 'last_progress'],
-  ['末次百分比', 'percent'],
-  ['平台完成', 'finished'],
-  ['用户反馈', 'reported'],
-  ['下载完成', 'downloaded'],
-  ['验收完成', 'accepted'],
-  ['排队秒数', 'queue_seconds'],
-  ['生成秒数', 'generation_seconds'],
-  ['提交到完成（秒）', 'completion_seconds'],
-  ['等待下界（秒）', 'waiting_min_seconds'],
-  ['提交到可见（秒）', 'visible_seconds'],
-  ['结果', 'result'],
-  ['备注', 'notes'],
-]
-export function ImportedRecords({ report }) {
-  const { s, edit } = useApp()
-  const [detail, open] = useState(null)
-  const rows = report ? s.observations : s.generationRuns
-  if (!rows?.length) return null
-  const credits = rows.every((x) => x.credits != null) ? rows.reduce((sum, x) => sum + x.credits, 0) : null
-  return (
-    <section className="panel imported">
-      <div className="section">
-        <h3>{report ? '作品观测记录' : '视频生成耗时'}</h3>
-        <small>{report ? '按原始观察窗口展示' : rows.length + ' 次任务 · ' + val(credits, ' 积分')}</small>
-      </div>
-      {!report && <Hint>积分单独统计。未提供单价，未折算为人民币。平台未给出的时间显示为「—」。</Hint>}
-      {rows.map((r) => (
-        <article key={r.task || [r.title, r.published_day, r.published_time, r.observation].join('/')}>
-          <div className="catalog-pair">
-            <strong>
-              {report ? r.title : r.production + ' · ' + r.model + ' · ' + val(r.requested_seconds, ' 秒')}
-            </strong>
-            <div className="actions">
-              {r.asset && (
-                <a href={'#assets/' + r.asset} className="textlink">
-                  {report ? '查看作品' : '查看原片'}
-                </a>
-              )}
-              {report ? (
-                <Action
-                  soft
-                  onClick={() =>
-                    edit({
-                      asset: r.asset || '',
-                      source: r.title + ' · ' + r.observation,
-                      evidence:
-                        '播放 ' +
-                        val(r.plays) +
-                        '，2 秒跳出 ' +
-                        pct(r.skip_2s) +
-                        '，全片完播 ' +
-                        pct(r.finish) +
-                        '，新增关注 ' +
-                        val(r.followers),
-                    })
-                  }
-                >
-                  引用到选题
-                </Action>
-              ) : (
-                <button onClick={() => open(r)}>任务详情</button>
-              )}
-            </div>
-          </div>
-          {report ? (
-            <>
-              <small>
-                {r.published_day} {r.published_time} · {r.observation} · 时长 {val(r.seconds, ' 秒')}
-              </small>
-              <div className="catalog-numbers">
-                {[
-                  ['播放量', val(r.plays)],
-                  ['2 秒跳出', pct(r.skip_2s)],
-                  ['5 秒完播', pct(r.complete_5s)],
-                  ['平均观看', val(r.mean_watch, ' 秒')],
-                  ['全片完播', pct(r.finish)],
-                  ['新增关注', val(r.followers)],
-                ].map(([label, v]) => (
-                  <div key={label}>
-                    <small>{label}</small>
-                    <strong>{v}</strong>
-                  </div>
-                ))}
-              </div>
-              <Hint>
-                赞 {val(r.likes)} · 赞率 {pct(r.like_rate)} · 评论 {val(r.comments)} · 收藏 {val(r.saves)} ·
-                当时账号粉丝 {val(r.account_followers)}
-              </Hint>
-            </>
-          ) : (
-            <>
-              <small>
-                {r.service} · {r.submitted} · {r.precision}
-              </small>
-              <p>
-                {val(r.credits, ' 积分')}　
-                {r.visible_seconds != null
-                  ? '提交到可见 ' + r.visible_seconds + ' 秒'
-                  : r.waiting_min_seconds != null
-                    ? '已等待至少 ' + r.waiting_min_seconds + ' 秒'
-                    : '等待时间未知'}
-                　{r.result}
-              </p>
-            </>
-          )}
-        </article>
-      ))}
-      {detail && (
-        <Modal title="生成任务详情" close={() => open(null)}>
-          <dl className="run-data">
-            {timeFields.map(([label, key]) => (
-              <React.Fragment key={key}>
-                <dt>{label}</dt>
-                <dd>{detail[key] ?? '—'}</dd>
-              </React.Fragment>
-            ))}
-          </dl>
-        </Modal>
-      )}
-    </section>
   )
 }

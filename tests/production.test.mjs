@@ -1,8 +1,6 @@
-import { tempDir, listen, postJson } from './helpers.mjs'
+import { oldStudio, tempDir, listen, postJson } from './helpers.mjs'
 import test from 'node:test'
-import assert from 'node:assert/strict'
-import { DatabaseSync } from 'node:sqlite'
-import { readFileSync } from 'node:fs'
+import assert, { deepEqual, equal, match, notEqual, rejects, throws } from 'node:assert/strict'
 import { join } from 'node:path'
 import {
   preflight,
@@ -26,7 +24,7 @@ function today() {
 }
 
 test('V2 topic weights sum to 100, enforce hard gates, grades and calendar date checks', () => {
-  assert.equal(
+  equal(
     topicDimensions.reduce((sum, d) => sum + d.weight, 0),
     100,
   )
@@ -46,11 +44,11 @@ test('V2 topic weights sum to 100, enforce hard gates, grades and calendar date 
     interaction: 65,
   }
   const ok = evaluateCandidate(base)
-  assert.equal(ok.version, 'v2')
-  assert.equal(ok.score, 81.8)
-  assert.equal(ok.grade, 'A')
-  assert.equal(ok.eligible, true)
-  assert.equal(ok.label, 'A 级 · 进入制作候选')
+  equal(ok.version, 'v2')
+  equal(ok.score, 81.8)
+  equal(ok.grade, 'A')
+  equal(ok.eligible, true)
+  equal(ok.label, 'A 级 · 进入制作候选')
 
   // High weighted score must still fail when a core threshold is violated.
   const perfect = {
@@ -65,29 +63,29 @@ test('V2 topic weights sum to 100, enforce hard gates, grades and calendar date 
     interaction: 100,
   }
   const noDemand = evaluateCandidate({ ...perfect, demand: 0 })
-  assert.equal(noDemand.score, 80)
-  assert.equal(noDemand.eligible, false)
-  assert.match(noDemand.label, /需求不足/)
+  equal(noDemand.score, 80)
+  equal(noDemand.eligible, false)
+  match(noDemand.label, /需求不足/)
 
   const noFit = evaluateCandidate({ ...perfect, fit: 59 })
-  assert.equal(noFit.eligible, false)
-  assert.match(noFit.label, /账号匹配不足/)
+  equal(noFit.eligible, false)
+  match(noFit.label, /账号匹配不足/)
 
   const noValue = evaluateCandidate({ ...perfect, value: 49 })
-  assert.equal(noValue.eligible, false)
-  assert.match(noValue.label, /价值不足/)
+  equal(noValue.eligible, false)
+  match(noValue.label, /价值不足/)
 
   const noDiff = evaluateCandidate({ ...perfect, differentiation: 49 })
-  assert.equal(noDiff.eligible, false)
-  assert.match(noDiff.label, /差异化不足/)
+  equal(noDiff.eligible, false)
+  match(noDiff.label, /差异化不足/)
 
-  assert.equal(evaluateCandidate({ ...base, score_version: 2, demand: null }).score, null)
+  equal(evaluateCandidate({ ...base, score_version: 2, demand: null }).score, null)
   assert(!evaluateCandidate({ ...base, source_url: 'bad' }).eligible)
   assert(!evaluateCandidate({ ...base, source_url: 'ledger:2026-02-31' }).eligible)
   assert(evaluateCandidate({ ...base, source_url: 'ledger:2026-02-28' }).eligible)
   assert(!evaluateCandidate({ ...base, format: 'A' }).eligible)
   assert(!evaluateCandidate({ ...base, needs_quota: true }).eligible)
-  assert.equal(
+  equal(
     evaluateCandidate({
       ...base,
       demand: 60,
@@ -101,7 +99,7 @@ test('V2 topic weights sum to 100, enforce hard gates, grades and calendar date 
     }).grade,
     'D',
   )
-  assert.equal(
+  equal(
     evaluateCandidate({
       ...base,
       demand: 60,
@@ -115,11 +113,11 @@ test('V2 topic weights sum to 100, enforce hard gates, grades and calendar date 
     }).eligible,
     false,
   )
-  assert.equal(
+  equal(
     evaluateCandidate({ ...base, collected: '2026-01-01' }, { now: '2026-02-01' }).eligible,
     false,
   )
-  assert.match(
+  match(
     evaluateCandidate({ ...base, collected: '2026-01-01' }, { now: '2026-02-01' }).label,
     /时效已过期/,
   )
@@ -140,9 +138,9 @@ test('V2 topic weights sum to 100, enforce hard gates, grades and calendar date 
     perfect,
     { ...base, batch: '对标' },
   ])
-  assert.equal(sorted.length, 3)
-  assert.equal(sorted[0].grade, 'S')
-  assert.equal(sorted[1].grade, 'C')
+  equal(sorted.length, 3)
+  equal(sorted[0].grade, 'S')
+  equal(sorted[1].grade, 'C')
   assert(!sorted[2].eligible)
 })
 
@@ -162,22 +160,22 @@ test('legacy V1 research items keep compatibility while flagging missing V2 dime
     differentiation: 80,
   }
   const legacy = evaluateCandidate(row)
-  assert.equal(legacy.version, 'v1')
-  assert.equal(legacy.legacy, true)
-  assert.equal(legacy.score, 80.5)
-  assert.equal(legacy.eligible, false)
-  assert.match(legacy.label, /旧口径/)
-  assert.equal(evaluateCandidate({ ...row, headline: null, preset: 99 }).score, null)
-  assert.equal(evaluateCandidate({ ...row, demand: 40 }).gateFailures.length, 1)
+  equal(legacy.version, 'v1')
+  equal(legacy.legacy, true)
+  equal(legacy.score, 80.5)
+  equal(legacy.eligible, false)
+  match(legacy.label, /旧口径/)
+  equal(evaluateCandidate({ ...row, headline: null, preset: 99 }).score, null)
+  equal(evaluateCandidate({ ...row, demand: 40 }).gateFailures.length, 1)
   const manual = evaluateCandidate({
     grade: 'A',
     needs_quota: 0,
     source_url: 'https://example.test/a',
     preset: 95,
   })
-  assert.equal(manual.manual, true)
-  assert.equal(manual.score, 95)
-  assert.equal(manual.eligible, false)
+  equal(manual.manual, true)
+  equal(manual.score, 95)
+  equal(manual.eligible, false)
 })
 
 test('script preflight, script stage score and delivery score stay separated', () => {
@@ -186,9 +184,9 @@ test('script preflight, script stage score and delivery score stay separated', (
     text: '开始\n本次实测 3.4% 的素材出现这个问题\n为什么？',
     tags: '#a #a',
   }
-  assert.equal(preflight(input).issues.length, 2)
-  assert.deepEqual(preflight(input).hooks, input.text.split('\n'))
-  assert.match(preflight({ ...input, branded: true }).issues.join(','), /14 字的行 · 2/)
+  equal(preflight(input).issues.length, 2)
+  deepEqual(preflight(input).hooks, input.text.split('\n'))
+  match(preflight({ ...input, branded: true }).issues.join(','), /14 字的行 · 2/)
 
   const strongScript = evaluateScript({
     title: '实测 3 种剪辑方案，第 2 个省一半时间',
@@ -197,7 +195,7 @@ test('script preflight, script stage score and delivery score stay separated', (
   })
   const weakScript = evaluateScript({ title: '聊聊剪辑', text: '今天说一下' })
   assert(strongScript.score > weakScript.score)
-  assert.equal(evaluateScript({}).score, null)
+  equal(evaluateScript({}).score, null)
 
   const goodDelivery = evaluateDelivery({
     version: {
@@ -214,9 +212,9 @@ test('script preflight, script stage score and delivery score stay separated', (
     version: { width: 640, height: 360, fps: 15, duration: 10, audio: false, cues: '' },
     openCount: 2,
   })
-  assert.equal(goodDelivery.ready, true)
+  equal(goodDelivery.ready, true)
   assert(goodDelivery.score > blockedDelivery.score)
-  assert.equal(blockedDelivery.ready, false)
+  equal(blockedDelivery.ready, false)
   assert(blockedDelivery.blockers.length >= 3)
 })
 
@@ -262,16 +260,16 @@ test('calibration joins locked V2 scores with post-publish metrics per window', 
     { episode: 'e1', window: '24h', plays: 4000, followers: 30, finish: 50 },
   ]
   const report = buildCalibration({ topics, episodes, topicScores, metrics, minSamples: 5 })
-  assert.equal(report.scoredTopics, 5)
-  assert.equal(report.matchedWorks, 5)
-  assert.equal(report.observationCount, 6)
+  equal(report.scoredTopics, 5)
+  equal(report.matchedWorks, 5)
+  equal(report.observationCount, 6)
   const w24 = report.windows.find((w) => w.window === '24h')
   const w48 = report.windows.find((w) => w.window === '48h')
-  assert.equal(w24.sufficient, false)
-  assert.equal(w24.correlations.length, 0)
-  assert.equal(w48.sufficient, true)
-  assert.equal(w48.highTier.count, 2)
-  assert.equal(w48.highTier.avgScore, 88)
+  equal(w24.sufficient, false)
+  equal(w24.correlations.length, 0)
+  equal(w48.sufficient, true)
+  equal(w48.highTier.count, 2)
+  equal(w48.highTier.avgScore, 88)
   assert(w48.highTier.avgPlays > w48.restTier.avgPlays)
   assert(w48.highPlayLowFollow.some((x) => x.episodeId === 'e2'))
   const totalCorr = w48.correlations.find((c) => c.key === 'total')
@@ -288,7 +286,7 @@ test('collection requires a real date within 14 local calendar days', () => {
   }
   const now = new Date(2028, 2, 14, 23, 59)
   for (const collected of [undefined, '', '2028-02-30', 'invalid', '2028-03-15', '2028-02-28']) {
-    assert.equal(
+    equal(
       evaluateCandidate({ ...row, collected }, { now }).eligible,
       false,
       String(collected),
@@ -307,16 +305,16 @@ test('delivery separates blocking issues from warnings and uses delivery actions
     { audio: null },
   ]) {
     const result = evaluateDelivery({ version: { ...version, ...patch } })
-    assert.equal(result.ready, false)
+    equal(result.ready, false)
     assert(result.blockers.length)
-    assert.match(result.action, /待处理/)
+    match(result.action, /待处理/)
   }
   const wide = evaluateDelivery({ version: { ...version, width: 1920, height: 1080 } })
   assert(wide.warnings.length)
-  assert.equal(wide.ready, true)
-  assert.equal(wide.blockers.length, 0)
-  assert.match(wide.action, /复核/)
-  assert.equal(evaluateDelivery({ version, openCount: 1 }).ready, false)
+  equal(wide.ready, true)
+  equal(wide.blockers.length, 0)
+  match(wide.action, /复核/)
+  equal(evaluateDelivery({ version, openCount: 1 }).ready, false)
 })
 
 test('calibration counts unique projects, skips unbound scores and requires enough valid pairs', () => {
@@ -349,21 +347,21 @@ test('calibration counts unique projects, skips unbound scores and requires enou
     plays: 9999,
   })
   const report = buildCalibration({ episodes, topicScores, metrics })
-  assert.equal(report.matchedWorks, 5)
-  assert.equal(report.observationCount, 6)
+  equal(report.matchedWorks, 5)
+  equal(report.observationCount, 6)
   const [w] = report.windows
-  assert.equal(w.sampleCount, 5)
-  assert.equal(w.highTier.avgPlays, 102)
-  assert.deepEqual(w.validCounts, { plays: 5, finish: 3, per1k: 4 })
-  assert.equal(w.correlations[0].plays, 1)
-  assert.equal(w.correlations[0].finish, null)
-  assert.equal(w.correlations[0].per1k, null)
+  equal(w.sampleCount, 5)
+  equal(w.highTier.avgPlays, 102)
+  deepEqual(w.validCounts, { plays: 5, finish: 3, per1k: 4 })
+  equal(w.correlations[0].plays, 1)
+  equal(w.correlations[0].finish, null)
+  equal(w.correlations[0].per1k, null)
   const sparse = buildCalibration({
     episodes,
     topicScores,
     metrics: metrics.map((m) => ({ ...m, plays: null })),
   })
-  assert.equal(sparse.windows[0].sufficient, false)
+  equal(sparse.windows[0].sufficient, false)
 })
 
 test('topic_scores persist per account and reject cross-account references', async (t) => {
@@ -408,21 +406,21 @@ test('topic_scores persist per account and reject cross-account references', asy
     grade: 'S',
   }
   // Cross-account reference must be rejected
-  assert.equal((await post('w/' + b.id + '/api/topic-scores', payload)).status, 400)
+  equal((await post('w/' + b.id + '/api/topic-scores', payload)).status, 400)
   // Valid account saves authoritative server-computed V2 score
   const res = await post('w/' + a.id + '/api/topic-scores', payload)
-  assert.equal(res.status, 201)
+  equal(res.status, 201)
   const saved = await res.json()
-  assert.equal(saved.total, 77.2)
-  assert.equal(saved.grade, 'B')
-  assert.equal(saved.eligible, true)
+  equal(saved.total, 77.2)
+  equal(saved.grade, 'B')
+  equal(saved.eligible, true)
 
   // Verify persistence via reopen
   const dbA = openDatabase(join(dir, 'accounts', a.id))
   const dbB = openDatabase(join(dir, 'accounts', b.id))
   try {
-    assert.equal(listTopicScores(dbA).length, 1)
-    assert.equal(listTopicScores(dbB).length, 0)
+    equal(listTopicScores(dbA).length, 1)
+    equal(listTopicScores(dbB).length, 0)
     const gated = saveTopicScore(dbA, {
       ...payload,
       format: 'A',
@@ -430,22 +428,22 @@ test('topic_scores persist per account and reject cross-account references', asy
       source_url: 'https://example.test/history',
       collected: '2020-01-01',
     })
-    assert.equal(gated.format, 'A')
-    assert.equal(gated.source_url, 'https://example.test/history')
-    assert.equal(gated.collected, '2020-01-01')
+    equal(gated.format, 'A')
+    equal(gated.source_url, 'https://example.test/history')
+    equal(gated.collected, '2020-01-01')
     const retry = saveTopicScore(dbA, { ...payload, collected: undefined, needs_quota: undefined })
-    assert.match(retry.flags.join(), /素材待核实/)
-    assert.match(retry.flags.join(), /需确认额度/)
-    assert.match(retry.flags.join(), /时效已过期/)
+    match(retry.flags.join(), /素材待核实/)
+    match(retry.flags.join(), /需确认额度/)
+    match(retry.flags.join(), /时效已过期/)
     const verified = saveTopicScore(dbA, {
       ...payload,
       material_ready: true,
       needs_quota: 1,
       quota_approved: true,
     })
-    assert.equal(verified.eligible, true)
-    assert.equal(verified.material_ready, true)
-    assert.equal(verified.quota_approved, true)
+    equal(verified.eligible, true)
+    equal(verified.material_ready, true)
+    equal(verified.quota_approved, true)
     const chosen = await (
       await post('w/' + a.id + '/api/action', {
         type: 'choose',
@@ -453,9 +451,9 @@ test('topic_scores persist per account and reject cross-account references', asy
         revision: created.revision,
       })
     ).json()
-    assert.equal(chosen.episodes[0].scoreId, verified.id)
+    equal(chosen.episodes[0].scoreId, verified.id)
     saveTopicScore(dbA, { ...payload, demand: 0 })
-    assert.equal(dbA.prepare('SELECT scoreId FROM episodes').get().scoreId, verified.id)
+    equal(dbA.prepare('SELECT scoreId FROM episodes').get().scoreId, verified.id)
     const create = {
       type: 'topic',
       revision: chosen.revision,
@@ -469,15 +467,15 @@ test('topic_scores persist per account and reject cross-account references', asy
       ...create,
       pendingScore: { ...payload, fit: 101 },
     })
-    assert.equal(failed.status, 400)
-    assert.equal(dbA.prepare('SELECT count(*) AS n FROM episodes').get().n, 1)
+    equal(failed.status, 400)
+    equal(dbA.prepare('SELECT count(*) AS n FROM episodes').get().n, 1)
     const next = await (
       await post('w/' + a.id + '/api/action', { ...create, pendingScore: payload })
     ).json()
     const locked = listTopicScores(dbA).find((x) => x.id === next.episodes[0].scoreId)
-    assert.equal(locked.topic, next.topics[0].id)
-    assert.equal(locked.source_url, create.source)
-    assert.throws(() => saveTopicScore(dbA, { ...payload, fit: 120 }), /0 到 100/)
+    equal(locked.topic, next.topics[0].id)
+    equal(locked.source_url, create.source)
+    throws(() => saveTopicScore(dbA, { ...payload, fit: 120 }), /0 到 100/)
   } finally {
     dbA.close()
     dbB.close()
@@ -492,33 +490,16 @@ test('frame sampling survives partial reads and distinguishes frozen and cut int
     frames.subarray(7, size + 9),
     frames.subarray(size + 9),
   ])
-  assert.equal(result.samples, 4)
-  assert.deepEqual(result.cuts, [1.5])
-  assert.deepEqual(result.spans, [{ start: 0, end: 1 }])
-  assert.equal((await motion([Buffer.alloc(size)])).stillPercent, null)
-  await assert.rejects(() => motion([frames.subarray(1)]), /incomplete/)
+  equal(result.samples, 4)
+  deepEqual(result.cuts, [1.5])
+  deepEqual(result.spans, [{ start: 0, end: 1 }])
+  equal((await motion([Buffer.alloc(size)])).stillPercent, null)
+  await rejects(() => motion([frames.subarray(1)]), /incomplete/)
 })
 
 test('schema 11 upgrade locks only pre-project scores and retains unknown evidence across restarts', (t) => {
   const dir = tempDir(t, 'upgrade-scores-')
-  const old = new DatabaseSync(join(dir, 'studio.sqlite'))
-  for (const name of [
-    '001-studio',
-    '002-profile',
-    '003-library',
-    '004-catalog',
-    '005-research',
-    '006-production',
-    '007-workflow',
-    '008-storyboards',
-    '009-returns',
-    '010-douyin',
-    '011-scoring',
-  ]) {
-    old.exec(
-      readFileSync(new URL('../storage/migrations/' + name + '.sql', import.meta.url), 'utf8'),
-    )
-  }
+  const old = oldStudio(dir, 11)
   old.exec(`
     PRAGMA user_version=11;
     INSERT INTO topics(id,position,title,kind,status,origin,created) VALUES
@@ -535,7 +516,7 @@ test('schema 11 upgrade locks only pre-project scores and retains unknown eviden
   for (let i = 0; i < 2; i++) {
     const db = openDatabase(dir)
     try {
-      assert.deepEqual(
+      deepEqual(
         db
           .prepare('SELECT scoreId FROM episodes ORDER BY id')
           .all()
@@ -543,11 +524,11 @@ test('schema 11 upgrade locks only pre-project scores and retains unknown eviden
         ['before', null],
       )
       const rows = listTopicScores(db)
-      assert.equal(rows.length, 3)
-      assert.equal(rows[0].format, 'A')
-      assert.equal(rows[0].collected, null)
-      assert.equal(rows[0].source_url, null)
-      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+      equal(rows.length, 3)
+      equal(rows[0].format, 'A')
+      equal(rows[0].collected, null)
+      equal(rows[0].source_url, null)
+      deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
     } finally {
       db.close()
     }
@@ -589,30 +570,30 @@ test('same topic and history IDs in two accounts keep independent gates, locks a
     ...payload,
     research: { asset: '../other', position: 1 },
   })
-  assert.equal(invalid.status, 400)
+  equal(invalid.status, 400)
   const results = await Promise.all(
     accounts.map(async (account) => {
       const score = await (await post(account, 'topic-scores', payload)).json()
       const choice = await (
         await post(account, 'action', { type: 'choose', id: 't', revision: 0 })
       ).json()
-      assert.equal(choice.episodes[0].scoreId, score.id)
+      equal(choice.episodes[0].scoreId, score.id)
       return score
     }),
   )
-  assert.notEqual(results[0].id, results[1].id)
-  assert.deepEqual(
+  notEqual(results[0].id, results[1].id)
+  deepEqual(
     results.map((x) => x.eligible),
     [false, true],
   )
-  assert.deepEqual(results[0].flags, ['素材待核实'])
+  deepEqual(results[0].flags, ['素材待核实'])
   const copy = join(root, 'backup')
   backup(dir, accounts[0].id, copy)
   const recovered = restore(join(root, 'restored'), copy)
   const db = openDatabase(join(root, 'restored', 'accounts', recovered.id))
   try {
-    assert.deepEqual(listTopicScores(db), [results[0]])
-    assert.equal(db.prepare('SELECT scoreId FROM episodes').get().scoreId, results[0].id)
+    deepEqual(listTopicScores(db), [results[0]])
+    equal(db.prepare('SELECT scoreId FROM episodes').get().scoreId, results[0].id)
   } finally {
     db.close()
   }

@@ -3,6 +3,61 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, readFileSync, chmodSync } from 'node:fs'
 import { join } from 'node:path'
 
+// Cache statements by connection. Bind values on every call, never cache result rows.
+export class Connection extends DatabaseSync {
+  #statements = new Map()
+  #tables = new Map()
+
+  writer(table, change) {
+    if (!tables.includes(table)) throw Error('未知工作台数据表')
+    const key = table + (change ? ':edit' : ':import')
+    if (!this.#tables.has(key)) {
+      const fields = this.all('PRAGMA table_info(' + table + ')').map((x) => x.name)
+      const update = fields.filter((x) => x !== 'id' && (!change || x !== 'position'))
+      const sql = insertSQL(table, fields, update, 'id') + (change ? ' RETURNING *' : '')
+      this.#tables.set(key, { fields, upsert: this.prepare(sql) })
+    }
+    return this.#tables.get(key)
+  }
+  #query(sql) {
+    let stmt = this.#statements.get(sql)
+    if (!stmt) {
+      stmt = this.prepare(sql)
+      if (this.#statements.size >= 96) this.#statements.delete(this.#statements.keys().next().value)
+      this.#statements.set(sql, stmt)
+    }
+    return stmt
+  }
+  get(sql, ...args) {
+    return this.#query(sql).get(...args)
+  }
+  all(sql, ...args) {
+    return this.#query(sql).all(...args)
+  }
+  run(sql, ...args) {
+    return this.#query(sql).run(...args)
+  }
+  // Table and columns are defined by the caller, never by request keys. First fixed field is the conflict key.
+  insert(table, fixed, updates) {
+    const row = { ...fixed, ...updates }
+    return this.run(insertSQL(table, Object.keys(row), Object.keys(updates || {})), ...Object.values(row))
+  }
+  close() {
+    this.#tables.clear()
+    this.#statements.clear()
+    super.close()
+  }
+}
+
+function insertSQL(table, fields, updates, conflict = fields[0]) {
+  if (![table, ...fields].every((name) => /^[a-zA-Z_]\w*$/.test(name))) throw Error('无效的存储字段')
+  const columns = fields.join(',')
+  const insert = 'INSERT INTO ' + table + '(' + columns + ') VALUES (' + fields.map(() => '?').join(',') + ')'
+  if (!updates.length) return insert
+  const changes = updates.map((name) => name + '=excluded.' + name)
+  return insert + ' ON CONFLICT(' + conflict + ') DO UPDATE SET ' + changes.join(',')
+}
+
 export function transaction(db, action, mode = 'IMMEDIATE') {
   db.exec('BEGIN ' + mode)
   try {
@@ -36,15 +91,18 @@ export const schemaVersion = migrations.length
 export function openDatabase(dir) {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const path = join(dir, 'studio.sqlite')
-  const db = new DatabaseSync(path)
-  try {
+  const db = new Connection(path)
+  function version() {
     const current = db.prepare('PRAGMA user_version').get().user_version
-    if (current > migrations.length) throw Error('数据库版本较新，请升级工作台')
+    if (current > schemaVersion) throw Error('数据库版本较新，请升级工作台')
+    return current
+  }
+  try {
+    version()
     chmodSync(path, 0o600)
     db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;')
     transaction(db, () => {
-      const current = db.prepare('PRAGMA user_version').get().user_version
-      if (current > migrations.length) throw Error('数据库版本较新，请升级工作台')
+      const current = version()
       for (let i = current; i < migrations.length; i++) {
         db.exec(readFileSync(new URL('./migrations/' + migrations[i], import.meta.url), 'utf8'))
         db.exec('PRAGMA user_version=' + (i + 1))
@@ -95,13 +153,10 @@ function decode({ position, ...row }) {
 export function readState(db) {
   const state = {
     version: 1,
-    revision: db.prepare('SELECT revision FROM workspace').get().revision,
+    revision: db.get('SELECT revision FROM workspace').revision,
   }
   for (const table of tables)
-    state[table] = db
-      .prepare('SELECT * FROM ' + table + ' ORDER BY position')
-      .all()
-      .map(decode)
+    state[table] = db.all('SELECT * FROM ' + table + ' ORDER BY position').map(decode)
   return state
 }
 
@@ -112,22 +167,9 @@ export function persistState(db, state, changes = null) {
   for (const table of tables) {
     const rows = changes ? (changes[table] ? [changes[table]] : []) : state[table]
     if (!rows.length) continue
-    const fields = db
-      .prepare('PRAGMA table_info(' + table + ')')
-      .all()
-      .map((x) => x.name)
-    const update = fields.filter((x) => x !== 'id' && (!changes || x !== 'position'))
-    const upsert = db.prepare(
-      'INSERT INTO ' +
-        table +
-        ' VALUES (' +
-        fields.map(() => '?').join(',') +
-        ') ON CONFLICT(id) DO UPDATE SET ' +
-        update.map((x) => x + '=excluded.' + x).join(',') +
-        (changes ? ' RETURNING *' : ''),
-    )
+    const { fields, upsert } = db.writer(table, !!changes)
     const edge = table === 'notes' ? 'max(position)+1' : 'min(position)-1'
-    const first = changes ? (db.prepare('SELECT ' + edge + ' AS n FROM ' + table).get().n ?? 0) : 0
+    const first = changes ? (db.get('SELECT ' + edge + ' AS n FROM ' + table).n ?? 0) : 0
     rows.forEach((row, index) => {
       if (!row.id || Object.keys(row).some((k) => !fields.includes(k)))
         throw Error(table + ' 存在未知字段或缺失 ID')
@@ -136,25 +178,22 @@ export function persistState(db, state, changes = null) {
       else upsert.run(...args)
     })
   }
-  db.prepare('UPDATE workspace SET revision=?').run(state.revision)
+  db.run('UPDATE workspace SET revision=?', state.revision)
 }
 
 // Table and predicate are internal constants. User input is bound only as parameters.
 export function lookup(db, table, where, ...values) {
   if (values.some((value) => typeof value !== 'string')) return
-  const row = db
-    .prepare('SELECT * FROM ' + table + ' WHERE ' + where + ' ORDER BY position LIMIT 1')
-    .get(...values)
+  const row = db.get('SELECT * FROM ' + table + ' WHERE ' + where + ' ORDER BY position LIMIT 1', ...values)
   return row && decode(row)
 }
 
 export function referenceStore(db) {
   function read(id) {
-    const row = db.prepare('SELECT * FROM breakdowns WHERE id=?').get(id)
+    const row = db.get('SELECT * FROM breakdowns WHERE id=?', id)
     if (!row) return null
     const segments = db
-      .prepare('SELECT start,end,text,original FROM segments WHERE breakdown=? ORDER BY position')
-      .all(id)
+      .all('SELECT start,end,text,original FROM segments WHERE breakdown=? ORDER BY position', id)
       .map(({ original, ...s }) => (original == null ? s : { ...s, original }))
     return { ...row, segments, spoken_text: segments.map((s) => s.text).join('\n') }
   }
@@ -163,9 +202,7 @@ export function referenceStore(db) {
       .prepare('PRAGMA table_info(breakdowns)')
       .all()
       .map((x) => x.name)
-    db.prepare('INSERT INTO breakdowns VALUES(' + fields.map(() => '?').join(',') + ')').run(
-      ...fields.map((k) => (k === 'version' ? (r.version ?? 0) : (r[k] ?? null))),
-    )
+    db.insert('breakdowns', Object.fromEntries(fields.map((k) => [k, r[k] ?? (k === 'version' ? 0 : null)])))
     const step = db.prepare('INSERT INTO segments VALUES(?,?,?,?,?,?)')
     r.segments.forEach((s, i) => step.run(r.id, i, s.start, s.end, s.text, s.original ?? null))
   }
@@ -177,13 +214,14 @@ export function referenceStore(db) {
       if (edit.version !== record.version) fail('记录已在其他页面更新，请刷新', 409)
       const next = edit.text.trim(),
         original = cue.original ?? cue.text
-      db.prepare('UPDATE segments SET text=?,original=? WHERE breakdown=? AND position=?').run(
+      db.run(
+        'UPDATE segments SET text=?,original=? WHERE breakdown=? AND position=?',
         next,
         next === original ? null : original,
         id,
         edit.index,
       )
-      db.prepare('UPDATE breakdowns SET version=version+1 WHERE id=?').run(id)
+      db.run('UPDATE breakdowns SET version=version+1 WHERE id=?', id)
       return read(id)
     })
   }
@@ -193,10 +231,8 @@ export function referenceStore(db) {
     correct,
     save: (r) => transaction(db, () => insert(r)),
     list: () =>
-      db
-        .prepare(
-          'SELECT id,created,title,author,platform,coalesce(sourceDuration,duration) AS duration FROM breakdowns ORDER BY created DESC',
-        )
-        .all(),
+      db.all(
+        'SELECT id,created,title,author,platform,coalesce(sourceDuration,duration) AS duration FROM breakdowns ORDER BY created DESC',
+      ),
   }
 }

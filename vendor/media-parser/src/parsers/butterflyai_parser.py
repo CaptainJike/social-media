@@ -33,7 +33,7 @@ class ButterflyAIParser(TextTitleParser):
             match = re.search(r"/s/([a-zA-Z0-9_\-]+)", parsed.path)
             if match:
                 try:
-                    resp = self.session.get(self.real_url, headers=self.headers, allow_redirects=True, timeout=5)
+                    resp = self.fetch(self.real_url, allow_redirects=True, timeout=5)
                     final_parsed = urlparse(resp.url)
                     final_qs = parse_qs(final_parsed.query)
                     share_token = final_qs.get("share_code", [None])[0] or final_qs.get("share_token", [None])[0]

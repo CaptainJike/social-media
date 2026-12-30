@@ -40,32 +40,16 @@ class ZhihuParser(BaseParser):
     def _fetch_data(self):
         if not self.content_id:
             return {}
-        api_path = {
-            "answer": "answers",
-            "zvideo": "videos",
-            "pin": "pins",
-            "article": "articles",
-        }.get(self.content_type)
-        if not api_path:
-            return {}
-        try:
-            response = self.session.get(
-                f"{self.API_ROOT}/{api_path}/{self.content_id}",
-                headers=self.headers,
-                timeout=15,
-            )
-            response.raise_for_status()
-            data = response.json()
-            if isinstance(data, dict) and not data.get("error"):
-                return data
-        except Exception:
-            pass
-
+        api_path = "videos" if self.content_type == "zvideo" else self.content_type + "s"
+        url = f"{self.API_ROOT}/{api_path}/{self.content_id}"
+        data = self.get_object(url, optional=True, timeout=15)
+        if data is not None and not data.get("error"):
+            return data
         return self._fetch_from_html()
 
     def _fetch_from_html(self):
         try:
-            resp = self.session.get(self.real_url, headers=self.headers, timeout=10)
+            resp = self.fetch(self.real_url)
             if resp.status_code != 200 or not resp.text:
                 return {}
             html = resp.text
@@ -74,12 +58,7 @@ class ZhihuParser(BaseParser):
                 try:
                     state = json.loads(match.group(1)).get("initialState", {})
                     entities = state.get("entities", {})
-                    mapping = {
-                        "article": "articles",
-                        "answer": "answers",
-                        "zvideo": "zvideos",
-                    }
-                    target_key = mapping.get(self.content_type)
+                    target_key = self.content_type + "s" if self.content_type != "pin" else None
                     if target_key and self.content_id in entities.get(target_key, {}):
                         return entities[target_key][self.content_id]
                 except Exception:
@@ -135,29 +114,16 @@ class ZhihuParser(BaseParser):
         return {}
 
     def get_real_video_url(self):
-        direct_url = self._playlist_url(self.data.get("playlist"))
-        if direct_url:
-            return direct_url
-        pin_video = self._pin_video()
-        direct_url = self._playlist_url(pin_video.get("playlist"))
-        if direct_url:
-            return direct_url
+        for data in (self.data, self._pin_video()):
+            if url := self._playlist_url(data.get("playlist")):
+                return url
         content = self.data.get("content")
         if not isinstance(content, str):
             return None
         lens_match = re.search(r'data-lens-id="(\d+)"', content)
         if lens_match:
-            try:
-                response = self.session.get(
-                    f"https://lens.zhihu.com/api/v4/videos/{lens_match.group(1)}",
-                    headers=self.headers,
-                    timeout=15,
-                )
-                response.raise_for_status()
-                return self._playlist_url(response.json().get("playlist"))
-            except Exception:
-                pass
-        return None
+            url = f"https://lens.zhihu.com/api/v4/videos/{lens_match[1]}"
+            return self._playlist_url(self.get_object(url, timeout=15).get("playlist"))
 
     def get_title_content(self):
         question = self.data.get("question") or {}

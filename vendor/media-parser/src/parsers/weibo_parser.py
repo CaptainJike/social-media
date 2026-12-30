@@ -77,7 +77,7 @@ class WeiboParser(BaseParser):
             'Referer': f'https://m.weibo.cn/detail/{self.numeric_id}'
         }
         try:
-            resp = self.session.get(url, headers=headers, timeout=10)
+            resp = self.fetch(url, headers=headers)
             if resp.status_code == 200:
                 data = resp.json()
                 if data.get('ok') == 1:
@@ -182,7 +182,7 @@ class WeiboParser(BaseParser):
              'Accept': 'text/html,application/xhtml+xml,application/xml;'
         }
         try:
-            resp = self.session.get(url, headers=headers, timeout=10)
+            resp = self.fetch(url, headers=headers)
             match = re.search(r'\$render_data\s*=\s*\[(.*?)\]\[0\]\s*\|\|', resp.text, re.DOTALL)
             if match:
                 data = match.group(1)
@@ -198,7 +198,7 @@ class WeiboParser(BaseParser):
             'Referer': 'https://weibo.com/',
         }
         try:
-            resp = self.session.get(url_pc, headers=headers_pc, timeout=10)
+            resp = self.fetch(url_pc, headers=headers_pc)
             if resp.status_code == 200:
                 return resp.json()
         except Exception:

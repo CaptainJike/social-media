@@ -1,6 +1,10 @@
 import { projectStages } from '../../modules/topics/records.mjs'
 import { findId, forEpisode, projectVersions } from './versions.mjs'
 import {
+  Actions,
+  Panel,
+  Link,
+  Section,
   formValues,
   Action,
   External,
@@ -73,12 +77,12 @@ function Destinations({ episode }) {
         </Hint>
       )}
       {linked.map((r) => (
-        <div key={r.path} className="actions">
+        <Actions key={r.path}>
           <span title={r.path}>Concat · {s.connections.find((c) => c.path === r.path)?.name}</span>
           <Action link disabled={saving} onClick={() => route(r.path, true)}>
             停止回传
           </Action>
-        </div>
+        </Actions>
       ))}
       {available.length > 0 && (
         <Fold title="关联已有 Concat 工程">
@@ -146,7 +150,7 @@ export function Projects({ id }) {
   const free = s.projects.filter((x) => !used.has(x.id))
   if (!e)
     return (
-      <div className="panel">
+      <Panel>
         {id ? (
           <Empty text="当前账号没有这个项目">
             <Jump to="projects">返回项目列表</Jump>
@@ -156,7 +160,7 @@ export function Projects({ id }) {
             <Jump to="topics">去选题</Jump>
           </Empty>
         )}
-      </div>
+      </Panel>
     )
   const all = versions(s),
     latest = latestExports(all)
@@ -193,21 +197,21 @@ export function Projects({ id }) {
         <Heading title={e.title}>
           <Badge tone={current?.result === '通过' ? 'green' : 'blue'}>{deliveryStage(e, current)}</Badge>
         </Heading>
-        <div className="actions">
+        <Actions>
           <a className={current || p ? 'btn soft' : 'btn primary'} href={'#projects/' + e.id + '/board'}>
             <Layers3 size={16} />
             脚本与分镜
           </a>
           <CanvasLink p={p} />
           {current && (
-            <a className="btn primary" href={'#review/' + current.key}>
+            <Link primary href={'#review/' + current.key}>
               <Play size={16} />
               {current.result === '通过' ? '查看已定稿成片' : '审看最新版'}
-            </a>
+            </Link>
           )}
-          <a className="btn soft" href={'#captions/' + e.id}>
+          <Link soft href={'#captions/' + e.id}>
             <Captions size={16} /> {video ? '带入选题视频' : '视频增强与字幕'}
-          </a>
+          </Link>
           {s.options.codex && (
             <button onClick={copy}>
               <Copy size={15} />
@@ -215,7 +219,7 @@ export function Projects({ id }) {
             </button>
           )}
           <button onClick={() => set('stage')}>更新进度</button>
-        </div>
+        </Actions>
         {(e.progress || (current && e.stage !== '待编排')) && (
           <div className="info">
             制作进度 · {e.stage}　{e.progress}
@@ -262,14 +266,14 @@ export function Projects({ id }) {
         {t ? <Brief t={t} /> : <Hint>{s.profile.style || '请在账号设置中填写本账号的创作要求。'}</Hint>}
         <ProjectBrief key={'brief-' + e.id} episode={e.id} />
         {s.production && <WorkClock key={e.id} episode={e} />}
-        <div className="section">
+        <Section>
           <h3>单期费用</h3>
           <Jump to={'fees/' + e.id}>费用明细</Jump>
-        </div>
+        </Section>
         <CostLine e={e} />
         {p && (
           <>
-            <div className="section">
+            <Section>
               <h3>
                 画布素材与任务 <span className="count">{p.nodes.length}</span>
               </h3>
@@ -284,7 +288,7 @@ export function Projects({ id }) {
               >
                 解除画布绑定
               </Action>
-            </div>
+            </Section>
             {p.nodes.map((x) => (
               <div key={x.id} className="assetrow">
                 <span className="tile">
@@ -521,7 +525,7 @@ export function Assets({ id }) {
           {asset.hasMarkers && <Markers key={'markers-' + asset.id} asset={asset} />}
           {asset.related?.length > 0 && (
             <Fold tool title={<>文内关联素材 · {asset.related.length}</>}>
-              <div className="actions">
+              <Actions>
                 {asset.related
                   .map((key) => findId(s.assets, key))
                   .filter(Boolean)
@@ -530,7 +534,7 @@ export function Assets({ id }) {
                       {a.title}
                     </Action>
                   ))}
-              </div>
+              </Actions>
             </Fold>
           )}
           <AssetActions key={asset.id} asset={asset} close={close} show={show} />

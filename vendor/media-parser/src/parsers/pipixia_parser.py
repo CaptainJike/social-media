@@ -46,9 +46,7 @@ class PipixiaParser(BaseParser):
     def fetch_html_data(self):
         resp = None
         try:
-            resp = self.session.get(
-                self.real_url, headers=self.headers, allow_redirects=False, timeout=10
-            )
+            resp = self.fetch(self.real_url, allow_redirects=False)
             raw_text = getattr(resp, "text", None)
             self.html_content = raw_text if isinstance(raw_text, str) else ""
         except Exception:
@@ -78,7 +76,7 @@ class PipixiaParser(BaseParser):
 
         req_url = f"https://api.pipix.com/bds/cell/cell_comment/?offset=0&cell_type=1&api_version=1&cell_id={video_id}&ac=wifi&channel=huawei_1319_64&aid=1319&app_name=super"
         try:
-            api_resp = self.session.get(req_url, headers=self.headers, timeout=10)
+            api_resp = self.fetch(req_url)
             if hasattr(api_resp, "raise_for_status"):
                 api_resp.raise_for_status()
             data = api_resp.json() if hasattr(api_resp, "json") else {}
@@ -98,7 +96,7 @@ class PipixiaParser(BaseParser):
             html_text = target
         else:
             try:
-                resp = self.session.get(target, headers=self.headers, timeout=10)
+                resp = self.fetch(target)
                 html_text = getattr(resp, "text", "")
             except Exception:
                 return ""

@@ -13,7 +13,7 @@ class QuanminkgeParser(BaseParser):
             return
         req_url = f"https://kg.qq.com/node/play?s={video_id}"
         try:
-            resp = self.session.get(req_url, headers=self.headers, timeout=10)
+            resp = self.fetch(req_url)
             resp.raise_for_status()
         except Exception:
             return

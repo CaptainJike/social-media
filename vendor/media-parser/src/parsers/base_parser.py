@@ -33,11 +33,24 @@ class BaseParser:
             headers["Content-Type"] = "application/json; charset=UTF-8"
         return headers
 
-    def get(self, url=None, *, headers=None, timeout=10, **options):
-        response = self.session.get(url or self.real_url, headers=headers or self.headers,
-                                    timeout=timeout, **options)
+    def fetch(self, url, **options):
+        options.setdefault("headers", self.headers)
+        options.setdefault("timeout", 10)
+        return self.session.get(url, **options)
+
+    def get(self, url=None, *, headers=None, **options):
+        response = self.fetch(url or self.real_url, headers=headers or self.headers, **options)
         response.raise_for_status()
         return response
+
+    def get_object(self, url, params=None, *, optional=False, **options):
+        try:
+            value = self.get(url, params=params, **options).json()
+            if isinstance(value, dict):
+                return value
+        except Exception:
+            pass
+        return None if optional else {}
 
     def json_headers(self):
         return {

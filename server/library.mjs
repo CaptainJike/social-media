@@ -24,7 +24,7 @@ export function loadLibrary(root, dir, database, account, probes = new Map()) {
     warnings = []
   const base = realpathSync(root)
   if (dir && existsSync(dir)) dir = realpathSync(dir)
-  const external = database?.prepare("SELECT path FROM connections WHERE kind='opentv'").get()?.path
+  const external = database?.get("SELECT path FROM connections WHERE kind='opentv'")?.path
   const folder = external || (!account?.id && join(base, 'OpenTV'))
   let linkedFolder = null
   if (folder) {
@@ -56,16 +56,11 @@ export function loadLibrary(root, dir, database, account, probes = new Map()) {
     return '/media/' + id
   }
   const markers = new Set(
-    (database?.prepare('SELECT DISTINCT asset FROM production_markers').all() || []).map(
-      (x) => x.asset,
-    ),
+    (database?.all('SELECT DISTINCT asset FROM production_markers') || []).map((x) => x.asset),
   )
-  const sources = groupBy(
-    database?.prepare('SELECT * FROM asset_sources ORDER BY source').all() || [],
-    (r) => r.asset,
-  )
+  const sources = groupBy(database?.all('SELECT * FROM asset_sources ORDER BY source') || [], (r) => r.asset)
   const faceInfo = new Map()
-  for (const f of database?.prepare('SELECT * FROM face_parts').all() || []) {
+  for (const f of database?.all('SELECT * FROM face_parts') || []) {
     for (const id of [f.full, f.layer]) addGroup(faceInfo, id, f)
   }
   // Recheck the directory chain on each scan, but only once per shared folder.
@@ -73,10 +68,7 @@ export function loadLibrary(root, dir, database, account, probes = new Map()) {
   function assetSize(path, id) {
     const parent = dirname(path)
     if (!folders.has(parent))
-      folders.set(
-        parent,
-        parent === base || (parent.startsWith(base + sep) && local(parent) === parent),
-      )
+      folders.set(parent, parent === base || (parent.startsWith(base + sep) && local(parent) === parent))
     if (!folders.get(parent)) return null
     const stat = lstatSync(path, { throwIfNoEntry: false })
     if (!stat?.isFile()) return null
@@ -84,17 +76,13 @@ export function loadLibrary(root, dir, database, account, probes = new Map()) {
     return stat.size
   }
   const assets = (
-    database
-      ?.prepare('SELECT id,title,description AS desc,type,path FROM assets ORDER BY created DESC')
-      .all() || []
+    database?.all('SELECT id,title,description AS desc,type,path FROM assets ORDER BY created DESC') || []
   )
     .map(({ path, ...row }) => {
       const labels = sources.get(row.id) || []
       const collections = [
         ...new Set(
-          labels
-            .filter((x) => ['collection', 'production'].includes(x.usage))
-            .map((x) => x.purpose),
+          labels.filter((x) => ['collection', 'production'].includes(x.usage)).map((x) => x.purpose),
         ),
       ]
       const categories = [...new Set(labels.map((x) => x.category))]
@@ -134,9 +122,7 @@ export function loadLibrary(root, dir, database, account, probes = new Map()) {
     const doc = (sources.get(asset.id) || []).find((x) => x.usage === 'production')
     if (!doc) continue
     const linked = new Set()
-    for (const [, href] of readFileSync(files.get(asset.id), 'utf8').matchAll(
-      /\]\(([^)#]+)(?:#.*?)?\)/g,
-    )) {
+    for (const [, href] of readFileSync(files.get(asset.id), 'utf8').matchAll(/\]\(([^)#]+)(?:#.*?)?\)/g)) {
       const relative = normalize(join(dirname(doc.source), href))
       const localKey = relative.match(/(?:^|\/)data\/accounts\/[0-9a-f-]{36}\/(.*)$/)?.[1]
       const id = bySource.get(relative) || byAsset.get(localKey)
@@ -191,10 +177,7 @@ export function loadLibrary(root, dir, database, account, probes = new Map()) {
       managed:
         account?.id && database
           ? new Set(
-              database
-                .prepare('SELECT project FROM episodes WHERE project IS NOT NULL')
-                .all()
-                .map((x) => x.project),
+              database.all('SELECT project FROM episodes WHERE project IS NOT NULL').map((x) => x.project),
             )
           : null,
       legacyName: account?.preset === 'molicat',
@@ -204,11 +187,9 @@ export function loadLibrary(root, dir, database, account, probes = new Map()) {
   }
   const boards = []
   if (database && dir) {
-    for (const row of database
-      .prepare(
-        "SELECT id,episode,target FROM edit_outputs WHERE kind='opentv' ORDER BY created DESC",
-      )
-      .all()) {
+    for (const row of database.all(
+      "SELECT id,episode,target FROM edit_outputs WHERE kind='opentv' ORDER BY created DESC",
+    )) {
       if (!/^[a-f0-9-]{36}$/.test(row.id)) continue
       const home = local(join(dir, 'edits', row.id))
       if (!home) continue
@@ -220,10 +201,7 @@ export function loadLibrary(root, dir, database, account, probes = new Map()) {
   }
   const projectById = firstBy(projects, 'id')
   const owners = new Map(
-    (database?.prepare('SELECT * FROM version_owners').all() || []).map((v) => [
-      v.version,
-      v.episode,
-    ]),
+    (database?.all('SELECT * FROM version_owners') || []).map((v) => [v.version, v.episode]),
   )
   if (dir)
     for (const item of entries(join(dir, 'renders'))) {
@@ -282,8 +260,7 @@ export function loadLibrary(root, dir, database, account, probes = new Map()) {
         warnings.push('一个本地合成版本无法读取。')
       }
     }
-  if (database && dir && account?.id)
-    loadReturns(database, dir, add, projects, captionVersions, warnings)
+  if (database && dir && account?.id) loadReturns(database, dir, add, projects, captionVersions, warnings)
   captionVersions.sort((a, b) => b.updated - a.updated)
   if (probes.size) {
     const active = new Set(files.values())

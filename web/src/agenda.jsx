@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { scope, api, accountIndex } from './scope'
-import { Select, useApp, Modal, Hint } from './ui'
+import { Actions, Select, useApp, Modal, Hint } from './ui'
 
 export function useChoice(name) {
   const key = 'studio:' + name + ':' + scope
@@ -77,7 +77,7 @@ export function Agenda() {
     <section className="ops agenda panel">
       <div className="section toolbar">
         <h2>今日待办</h2>
-        <div className="actions">
+        <Actions>
           <Select
             aria-label="可用时间"
             value={limit}
@@ -86,7 +86,7 @@ export function Agenda() {
             options={[5, 15, 30, 60].map((n) => [n, n + ' 分钟内'])}
           />
           <button onClick={() => show(true)}>汇总账号 · {data.accounts.length}</button>
-        </div>
+        </Actions>
       </div>
       {data.accounts
         .filter((x) => x.unavailable)

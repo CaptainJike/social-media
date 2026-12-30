@@ -18,10 +18,9 @@ export const kinds = [
 // Resolve only IDs present in this account. A missing external file has no navigable node.
 export function graph(db, lib, currency) {
   const state = readState(db)
-  const all = (sql) => db.prepare(sql).all()
   const nodes = new Map(),
     edges = []
-  const pins = new Set(all('SELECT source FROM knowledge_pins').map((x) => x.source))
+  const pins = new Set(db.all('SELECT source FROM knowledge_pins').map((x) => x.source))
   function add(key, kind, title, body, route, extra) {
     nodes.set(key, {
       key,
@@ -58,21 +57,14 @@ export function graph(db, lib, currency) {
   }
   for (const e of state.episodes) {
     const k = 'project:' + e.id
-    add(
-      k,
-      '制作项目',
-      e.title,
-      [e.stage, e.progress].filter(Boolean).join(' · '),
-      'projects/' + e.id,
-    )
+    add(k, '制作项目', e.title, [e.stage, e.progress].filter(Boolean).join(' · '), 'projects/' + e.id)
     if (e.topic) link(k, 'topic:' + e.topic, '选题来源')
     for (const v of byProject.get(e.project)?.exports || []) version(v, e.id)
   }
   for (const v of lib.captionVersions) version(v, v.episodeId)
   for (const fee of state.fees) {
     const k = 'fee:' + fee.id
-    const amount =
-      fee.actual == null ? '预估 ' + fee.estimate.toFixed(2) : '实付 ' + fee.actual.toFixed(2)
+    const amount = fee.actual == null ? '预估 ' + fee.estimate.toFixed(2) : '实付 ' + fee.actual.toFixed(2)
     add(
       k,
       '费用台账',
@@ -95,7 +87,7 @@ export function graph(db, lib, currency) {
     if (t.reference) link(k, 'ref:' + t.reference, '参考口播')
     if (t.researchAsset) link(k, 'asset:' + t.researchAsset, '调研来源')
   }
-  for (const b of all('SELECT episode,script,revision FROM storyboards')) {
+  for (const b of db.all('SELECT episode,script,revision FROM storyboards')) {
     const k = 'board:' + b.episode
     add(
       k,
@@ -107,7 +99,7 @@ export function graph(db, lib, currency) {
     link('project:' + b.episode, k, '脚本分镜')
   }
   const media = new Map(lib.assets.map((a) => [a.url?.split('/').pop(), a.id]))
-  for (const s of all('SELECT episode,asset,position FROM storyboard_shots ORDER BY position')) {
+  for (const s of db.all('SELECT episode,asset,position FROM storyboard_shots ORDER BY position')) {
     if (s.asset && media.has(s.asset))
       link('board:' + s.episode, 'asset:' + media.get(s.asset), '第 ' + (s.position + 1) + ' 镜')
   }
@@ -143,7 +135,7 @@ export function graph(db, lib, currency) {
     link(v, k, '修改笔记')
   }
   // Keep a compact snapshot of corrected cues. Never infer author identity from display names.
-  for (const r of all(`WITH cues AS (
+  for (const r of db.all(`WITH cues AS (
  SELECT breakdown,text,start,end,row_number() OVER w AS n,count(*) OVER (PARTITION BY breakdown) AS total
  FROM segments WINDOW w AS (PARTITION BY breakdown ORDER BY position))
  SELECT b.id,title,author,platform,duration,version,source, count(n) AS count,
@@ -176,11 +168,11 @@ export function graph(db, lib, currency) {
   }
   const reports = analyses(db)
   const sources = new Map()
-  for (const { card, source } of all('SELECT * FROM knowledge_sources ORDER BY rowid')) {
+  for (const { card, source } of db.all('SELECT * FROM knowledge_sources ORDER BY rowid')) {
     addGroup(sources, card, source)
     link('card:' + card, source, '卡片来源')
   }
-  for (const { id, kind, title, body, ...fields } of all(
+  for (const { id, kind, title, body, ...fields } of db.all(
     'SELECT * FROM knowledge_cards ORDER BY updated DESC,rowid DESC',
   )) {
     add('card:' + id, kind, title, body, null, {
@@ -189,7 +181,7 @@ export function graph(db, lib, currency) {
       sources: sources.get(id) || [],
     })
   }
-  for (const { topic, source } of all('SELECT * FROM topic_origins'))
+  for (const { topic, source } of db.all('SELECT * FROM topic_origins'))
     link('topic:' + topic, source, '灵感来源')
   return {
     nodes: [...nodes.values()],
@@ -241,9 +233,7 @@ export function saveKnowledge(db, lib, action) {
     const id = key === undefined ? randomUUID() : key.slice(5)
     const args = [kind, title, body, tags, Date.now(), id]
     if (key === undefined)
-      db.prepare(
-        'INSERT INTO knowledge_cards(kind,title,body,tags,updated,id) VALUES(?,?,?,?,?,?)',
-      ).run(...args)
+      db.run('INSERT INTO knowledge_cards(kind,title,body,tags,updated,id) VALUES(?,?,?,?,?,?)', ...args)
     else {
       const previous = index.get(key)
       check(
@@ -253,15 +243,15 @@ export function saveKnowledge(db, lib, action) {
       )
       check(index.get(key)?.sources && Number.isSafeInteger(revision), '卡片不存在')
       check(
-        db
-          .prepare(
-            'UPDATE knowledge_cards SET kind=?,title=?,body=?,tags=?,updated=?,revision=revision+1 WHERE id=? AND revision=?',
-          )
-          .run(...args, revision).changes,
+        db.run(
+          'UPDATE knowledge_cards SET kind=?,title=?,body=?,tags=?,updated=?,revision=revision+1 WHERE id=? AND revision=?',
+          ...args,
+          revision,
+        ).changes,
         '卡片已更新，请复制修改后重新打开',
         409,
       )
-      db.prepare('DELETE FROM knowledge_sources WHERE card=?').run(id)
+      db.run('DELETE FROM knowledge_sources WHERE card=?', id)
     }
     const insert = db.prepare('INSERT INTO knowledge_sources VALUES(?,?)')
     for (const source of sources) insert.run(id, source)

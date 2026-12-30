@@ -20,17 +20,17 @@ export function setDestination(db, { episode, path, remove = false }) {
   return transaction(db, () => {
     getEpisode(db, episode)
     check(typeof path === 'string' && typeof remove === 'boolean', '请选择已关联的 Concat 工程')
-    const current = db.prepare('SELECT episode FROM concat_routes WHERE path=?').get(path)
+    const current = db.get('SELECT episode FROM concat_routes WHERE path=?', path)
     if (remove) {
       check(current?.episode === episode, '回传关联已变更，请刷新', 409)
-      db.prepare('DELETE FROM concat_routes WHERE path=?').run(path)
+      db.run('DELETE FROM concat_routes WHERE path=?', path)
     } else {
       check(
         listConnections(db).some((c) => c.kind === 'concat' && c.path === path && c.available),
         '工程未关联或不可用',
       )
       check(!current, '这个工程已绑定制作项目，请先解除回传', 409)
-      db.prepare('INSERT INTO concat_routes(path,episode) VALUES(?,?)').run(path, episode)
+      db.run('INSERT INTO concat_routes(path,episode) VALUES(?,?)', path, episode)
     }
     return { episode }
   })
@@ -43,11 +43,11 @@ function stored(root, name) {
   if (existsSync(path) && realpathSync(path) === path && statSync(path).isFile()) return path
 }
 export function received(db, root, item) {
-  const row = db
-    .prepare(
-      'SELECT v.* FROM return_receipts r JOIN return_versions v ON r.version=v.id WHERE r.source=? AND r.stamp=?',
-    )
-    .get(item.source, item.stamp)
+  const row = db.get(
+    'SELECT v.* FROM return_receipts r JOIN return_versions v ON r.version=v.id WHERE r.source=? AND r.stamp=?',
+    item.source,
+    item.stamp,
+  )
   return !!row && names(row).every((n) => !n || stored(root, n))
 }
 
@@ -79,7 +79,7 @@ export async function snapshot(db, root, item, signal, probe, stillCurrent) {
     }
     const [video, subtitles, cover] = staged.map((s) => s?.name || '')
     signal.throwIfAborted()
-    const previous = db.prepare('SELECT info FROM return_versions WHERE video=? LIMIT 1').get(video)
+    const previous = db.get('SELECT info FROM return_versions WHERE video=? LIMIT 1', video)
     const info =
       previous?.info || JSON.stringify(await probe(staged[0].temp, signal, video.endsWith('.webm')))
     signal.throwIfAborted()
@@ -89,37 +89,27 @@ export async function snapshot(db, root, item, signal, probe, stillCurrent) {
         if (!f || stored(root, f.name)) continue
         renameSync(f.temp, join(root, f.name))
       }
-      const {
+      const { episode, kind, source, stamp, output = null, revision = null, project = null, title } = item
+      let id = db.get(
+        'SELECT id FROM return_versions WHERE episode=? AND video=? AND subtitles=? AND cover=?',
         episode,
-        kind,
-        source,
-        stamp,
-        output = null,
-        revision = null,
-        project = null,
-        title,
-      } = item
-      let id = db
-        .prepare(
-          'SELECT id FROM return_versions WHERE episode=? AND video=? AND subtitles=? AND cover=?',
-        )
-        .get(episode, video, subtitles, cover)?.id
+        video,
+        subtitles,
+        cover,
+      )?.id
       if (!id) {
-        const last = db
-          .prepare(
-            'SELECT number,updated FROM return_versions WHERE episode=? ORDER BY number DESC LIMIT 1',
-          )
-          .get(episode)
+        const last = db.get(
+          'SELECT number,updated FROM return_versions WHERE episode=? ORDER BY number DESC LIMIT 1',
+          episode,
+        )
         id = item.legacy?.version
-        if (!id || db.prepare('SELECT 1 FROM return_versions WHERE id=?').get(id)) id = randomUUID()
-        db.prepare(
-          'INSERT INTO return_versions(id,episode,number,title,updated,kind,project,output,revision,video,subtitles,cover,info) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-        ).run(
+        if (!id || db.get('SELECT 1 FROM return_versions WHERE id=?', id)) id = randomUUID()
+        db.insert('return_versions', {
           id,
           episode,
-          (last?.number || 0) + 1,
+          number: (last?.number || 0) + 1,
           title,
-          Math.max(item.updated, (last?.updated || 0) + 1),
+          updated: Math.max(item.updated, (last?.updated || 0) + 1),
           kind,
           project,
           output,
@@ -127,12 +117,17 @@ export async function snapshot(db, root, item, signal, probe, stillCurrent) {
           video,
           subtitles,
           cover,
-          JSON.stringify({ ...JSON.parse(info), legacyId: item.legacy?.videoId }),
-        )
+          info: JSON.stringify({ ...JSON.parse(info), legacyId: item.legacy?.videoId }),
+        })
       }
-      db.prepare(
+      db.run(
         'INSERT OR REPLACE INTO return_receipts(source,stamp,version,kind,output) VALUES(?,?,?,?,?)',
-      ).run(source, stamp, id, kind, output)
+        source,
+        stamp,
+        id,
+        kind,
+        output,
+      )
     })
   } finally {
     for (const file of staged) if (file) rmSync(file.temp, { force: true })
@@ -141,13 +136,8 @@ export async function snapshot(db, root, item, signal, probe, stillCurrent) {
 
 export function loadReturns(db, dir, add, projects, versions, warnings) {
   const root = join(dir, 'returns')
-  const bound = new Map(
-    db
-      .prepare('SELECT id,project FROM episodes')
-      .all()
-      .map((e) => [e.id, e.project]),
-  )
-  for (const row of db.prepare('SELECT * FROM return_versions ORDER BY updated DESC').all()) {
+  const bound = new Map(db.all('SELECT id,project FROM episodes').map((e) => [e.id, e.project]))
+  for (const row of db.all('SELECT * FROM return_versions ORDER BY updated DESC')) {
     try {
       const [video, sub, image] = names(row).map((name) => {
         if (!name) return
@@ -174,9 +164,7 @@ export function loadReturns(db, dir, add, projects, versions, warnings) {
         cues: sub ? readFileSync(sub, 'utf8') : '',
       }
       const p =
-        row.project &&
-        bound.get(row.episode) === row.project &&
-        projects.find((x) => x.id === row.project)
+        row.project && bound.get(row.episode) === row.project && projects.find((x) => x.id === row.project)
       if (p) p.exports.push(v)
       else versions.push(v)
     } catch {

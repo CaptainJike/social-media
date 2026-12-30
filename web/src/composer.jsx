@@ -4,7 +4,7 @@ import { cardFrame } from '../../modules/editor/frame.mjs'
 import { api } from './scope'
 import { useMemo, useRef, useState } from 'react'
 import { Trash2, Plus, Film, Clock, LoaderCircle } from 'lucide-react'
-import { Action, useApp, projectFor, Modal, stamp, Field, Hint } from './ui'
+import { Section, Pair, Action, useApp, projectFor, Modal, stamp, Field, Hint } from './ui'
 
 function paint(c) {
   const canvas = document.createElement('canvas')
@@ -187,12 +187,12 @@ export function Composer({ v, time, close }) {
             )}
           </div>
           <section>
-            <div className="section">
+            <Section>
               <h3>信息卡 · {stamp(current)}</h3>
               <Action soft disabled={saving || cards.length >= 8} onClick={add} icon={Plus}>
                 在此添加
               </Action>
-            </div>
+            </Section>
             <Hint>拖动信息卡调整位置，虚线表示安全区。预览按 9∶16 居中裁切，保留原音轨与独立字幕。</Hint>
             <div className="cardindex">
               {layers.map((c, i) => (
@@ -224,7 +224,7 @@ export function Composer({ v, time, close }) {
                   placeholder="例如　5 秒"
                   onValue={(value) => change({ value })}
                 />
-                <div className="pair">
+                <Pair>
                   {['start', 'end'].map((k, i) => (
                     <Field
                       key={k}
@@ -238,8 +238,8 @@ export function Composer({ v, time, close }) {
                       controlled
                     />
                   ))}
-                </div>
-                <div className="section">
+                </Pair>
+                <Section>
                   <Action link onClick={() => jump(card.start + 0.01)} icon={Clock}>
                     定位卡片
                   </Action>
@@ -253,7 +253,7 @@ export function Composer({ v, time, close }) {
                   >
                     移除卡片
                   </Action>
-                </div>
+                </Section>
               </fieldset>
             )}
             {bad && <p className="warn">请填满两行，文字过长请精简。每张卡至少显示 0.3 秒，且须在片长内。</p>}

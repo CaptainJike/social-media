@@ -21,9 +21,7 @@ export function readConcat(file) {
   }
 }
 export function concatProjects(db) {
-  return db
-    .prepare("SELECT path FROM connections WHERE kind='concat'")
-    .all()
+  return db.all("SELECT path FROM connections WHERE kind='concat'")
     .map(({ path }) => {
       try {
         return readConcat(path)

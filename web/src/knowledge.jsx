@@ -1,3 +1,4 @@
+import { Batch } from './collections'
 import { useTask, useLoad } from './task'
 import { useEffect, useState, useMemo, useRef } from 'react'
 import {
@@ -26,6 +27,10 @@ import {
 } from 'lucide-react'
 import { scope } from './scope'
 import {
+  Actions,
+  Link,
+  Section,
+  Panel,
   SearchBox,
   textMatch,
   Action,
@@ -224,10 +229,10 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
         <strong>来源 · {sources.length}</strong>
         <Hint>{help}</Hint>
         {sources.map((k) => (
-          <div className="actions" key={k}>
+          <Actions key={k}>
             <span className="grow">{index.get(k)?.title || '来源已失效，请移除后再保存'}</span>
             <IconButton label="移除来源" onClick={() => choose(sources.filter((id) => id !== k))} icon={X} />
-          </div>
+          </Actions>
         ))}
         {sources.length < (kind === video ? 1 : 20) && (
           <>
@@ -259,9 +264,9 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
           </>
         )}
         {distill && !list.length && !valid && (
-          <a href="#breakdowns" className="textlink">
+          <Link href="#breakdowns" text>
             前往爆款拆解提取口播 <ArrowUpRight />
-          </a>
+          </Link>
         )}
         {summary && (
           <Fold title="口播样本对照" open>
@@ -452,7 +457,7 @@ function Inspector({ node, links, open, save, busy, form, index }) {
   }
   return (
     <section className="panel inspector" data-tone={color(node)}>
-      <div className="section">
+      <Section>
         <span className="actions">
           <SymbolIcon node={node} />
           {node.kind}
@@ -464,7 +469,7 @@ function Inspector({ node, links, open, save, busy, form, index }) {
         >
           <Star fill={node.pinned ? 'currentColor' : 'none'} />
         </IconButton>
-      </div>
+      </Section>
       {node.url && <img src={node.url} alt={node.title} />}
       <h2 aria-live="polite">{node.title}</h2>
       {node.tags && <small>{node.tags}</small>}
@@ -484,7 +489,7 @@ function Inspector({ node, links, open, save, busy, form, index }) {
       ) : (
         <small>暂无直接关联，可用这份资料创建选题。</small>
       )}
-      <div className="actions">
+      <Actions>
         {s && (
           <button onClick={() => form({ kind: video, sources: [node.key], title: excerpt(node.title, 120) })}>
             {video}
@@ -496,10 +501,10 @@ function Inspector({ node, links, open, save, busy, form, index }) {
           </button>
         )}
         {node.route ? (
-          <a className="btn" href={'#' + node.route}>
+          <Link href={'#' + node.route}>
             打开原记录
             <ArrowUpRight />
-          </a>
+          </Link>
         ) : (
           <button onClick={() => form(node)}>
             <Pencil />
@@ -509,7 +514,7 @@ function Inspector({ node, links, open, save, busy, form, index }) {
         <Action primary onClick={draft}>
           用于新选题
         </Action>
-      </div>
+      </Actions>
     </section>
   )
 }
@@ -534,11 +539,6 @@ export function Knowledge({ atlas = false, id, action }) {
   const [query, search] = useState(''),
     [kind, filter] = useState(''),
     [tab, select] = useState('全部')
-  const [limit, more] = useState(18)
-  const reset = (set) => (value) => {
-    set(value)
-    more(18)
-  }
   useLoad(
     [s, tick],
     (signal) => {
@@ -607,11 +607,11 @@ export function Knowledge({ atlas = false, id, action }) {
   }
   if (error)
     return (
-      <div className="panel">
+      <Panel>
         <Empty text={error}>
           <button onClick={() => reload((x) => x + 1)}>重新加载</button>
         </Empty>
-      </div>
+      </Panel>
     )
   if (!data) return <p role="status">正在整理当前账号的资料…</p>
   const draw = () => {
@@ -635,20 +635,19 @@ export function Knowledge({ atlas = false, id, action }) {
   return (
     <div className="knowledge">
       <div className="section toolbar">
-        <div className="actions">
-          <a
-            className="btn"
+        <Actions>
+          <Link
             href={atlas ? '#knowledge' : '#atlas' + (node ? '/' + encodeURIComponent(node.key) : '')}
           >
             {atlas ? <BookOpen /> : <Orbit />}
             {atlas ? '浏览知识库' : '探索星图'}
-          </a>
+          </Link>
           <ModelSettings ai={data.ai} change={change} />
           <button disabled={!pool.length} onClick={draw}>
             <Shuffle />
             抽灵感
           </button>
-        </div>
+        </Actions>
         <Action primary onClick={() => edit({})} icon={Plus}>
           新建知识卡
         </Action>
@@ -688,26 +687,26 @@ export function Knowledge({ atlas = false, id, action }) {
           <Inspector {...{ node, links, open, save, busy, index }} form={edit} />
         </div>
       )}
-      <Tabs options={['全部', '我的卡片', '收藏']} value={tab} change={reset(select)} />
+      <Tabs options={['全部', '我的卡片', '收藏']} value={tab} change={select} />
       <div className="section toolbar lookup">
         <SearchBox
           label="搜索知识库"
           value={query}
           placeholder="搜索标题、内容、作者或标签"
-          change={reset(search)}
+          change={search}
         />
         <Select
           aria-label="筛选知识类型"
           value={kind}
-          onValue={reset(filter)}
+          onValue={filter}
           empty="全部类型"
           options={[...new Set([...data.kinds, ...nodes.map((n) => n.kind)])]}
         />
         <small>{matches.length} 条</small>
       </div>
       {matches.length ? (
-        <div className="knowledge-grid">
-          {matches.slice(0, limit).map((n) => (
+        <Batch key={JSON.stringify([tab, query, kind])} rows={matches} className="knowledge-grid" size={18} manual>
+          {(n) => (
             <Tile
               key={n.key}
               node={n}
@@ -717,20 +716,17 @@ export function Knowledge({ atlas = false, id, action }) {
                 window.scrollTo(0, 0)
               }}
             />
-          ))}
-        </div>
+          )}
+        </Batch>
       ) : (
-        <div className="panel">
+        <Panel>
           <Empty text={nodes.length ? '没有匹配的资料' : '还没有资料，先写一张卡片，或提取第一条口播。'}>
             {!nodes.length && (
-              <a className="btn" href="#breakdowns">
-                去爆款拆解
-              </a>
+              <Link href="#breakdowns">去爆款拆解</Link>
             )}
           </Empty>
-        </div>
+        </Panel>
       )}
-      {limit < matches.length && <button onClick={() => more(limit + 18)}>加载更多</button>}
       {initial && (
         <CardForm
           key={initial.key || action + ':' + key}

@@ -1,6 +1,6 @@
-import { chromePage } from './helpers.mjs'
+import { checkLayout, controls, chromePage } from './helpers.mjs'
 import test from 'node:test'
-import assert from 'node:assert/strict'
+import assert, { deepEqual, equal, match } from 'node:assert/strict'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -13,10 +13,8 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(5500)
-  const button = (name) => page.getByRole('button', { name, exact: true })
-  const field = (name) => page.locator('[name="' + name + '"]')
-  const click = (name) => button(name).click()
-  const shown = (text) => page.getByText(text, { exact: true }).first().waitFor()
+  const { button, click, field, exact } = controls(page)
+  const shown = (text) => exact(text).first().waitFor()
   await page.goto(url)
   await button('新建选题').focus()
   await page.keyboard.press('Enter')
@@ -26,7 +24,7 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   assert(await button('新建选题').evaluate((b) => b === document.activeElement))
   await click('新建选题')
   await field('title').fill('测试选题：空值与来源')
-  await page.getByText('补充开场、受众与来源', { exact: true }).click()
+  await exact('补充开场、受众与来源').click()
   await field('source').fill('https://example.org')
   await click('保存选题')
   await shown('测试选题：空值与来源')
@@ -35,7 +33,7 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   await shown('复制接续说明')
   await page.reload()
   await shown('测试选题：空值与来源')
-  assert.equal((await read('/api/queue')).episodes[0].brief.source, 'https://example.org')
+  equal((await read('/api/queue')).episodes[0].brief.source, 'https://example.org')
   await page.goto(url + '/#topics')
   await page.route('**/api/feed', (route) =>
     route.fulfill({
@@ -48,7 +46,7 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   await click('热点线索')
   await click('读取公开订阅')
   await click('拟选题')
-  assert.equal(await field('source').inputValue(), 'https://example.org/hot')
+  equal(await field('source').inputValue(), 'https://example.org/hot')
   await click('取消')
   await page.goto(url + '/#review')
   await click('字幕已关')
@@ -56,13 +54,13 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   await page.locator('.cue').first().click()
   await shown('这是一句测试')
   await click('修改笔记')
-  await page.getByText('口播预检与开头备选', { exact: true }).click()
-  assert.match(await page.locator('.tool-fields textarea').inputValue(), /这是一句测试/)
-  await page.getByText('口播预检与开头备选', { exact: true }).click()
+  await exact('口播预检与开头备选').click()
+  match(await page.locator('.tool-fields textarea').inputValue(), /这是一句测试/)
+  await exact('口播预检与开头备选').click()
   await page.getByPlaceholder('暂停在想改的位置，记下要改什么…').fill('卡片往左')
   await click('添加笔记')
   await shown('卡片往左')
-  assert.equal((await read()).notes[0].time, 0.5)
+  equal((await read()).notes[0].time, 0.5)
   assert(await button('确认定稿').isDisabled())
   const resolve = page.getByTitle('标为已处理')
   for (const [width, height] of [
@@ -98,7 +96,7 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
     await click('另存为新版本')
     const r = await response
     const data = await r.json()
-    assert.equal(r.status(), 200, JSON.stringify(data))
+    equal(r.status(), 200, JSON.stringify(data))
     await page.waitForURL('**/#review/' + data.id)
     await page.locator('dialog').waitFor({ state: 'detached' })
     return data.id
@@ -106,12 +104,12 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   const first = await submit()
   const file = (id) => join(dir, 'renders', id, 'preview.mp4')
   const a = (await read()).projects[0].exports[0]
-  assert.equal(a.key, first)
-  assert.equal(a.width, 1080)
-  assert.equal(a.height, 1920)
-  assert.equal(a.frames, 48)
-  assert.equal(a.audio, true)
-  assert.equal(a.cues, readFileSync(prefix + '.srt', 'utf8'))
+  equal(a.key, first)
+  equal(a.width, 1080)
+  equal(a.height, 1920)
+  equal(a.frames, 48)
+  equal(a.audio, true)
+  equal(a.cues, readFileSync(prefix + '.srt', 'utf8'))
   const audio = (path) =>
     execFileSync('ffmpeg', [
       '-v',
@@ -126,7 +124,7 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
       'md5',
       '-',
     ]).toString()
-  assert.equal(audio(file(first)), audio(prefix + '.mp4'))
+  equal(audio(file(first)), audio(prefix + '.mp4'))
   await click('编辑信息卡')
   await click('移除卡片')
   const second = await submit()
@@ -155,8 +153,8 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   }
   assert(diff('1.0') > 1000)
   assert(diff('0.1') < 500)
-  assert.equal((await read()).projects[0].exports.length, 3)
-  assert.deepEqual(readFileSync(prefix + '.mp4'), raw)
+  equal((await read()).projects[0].exports.length, 3)
+  deepEqual(readFileSync(prefix + '.mp4'), raw)
   await page.goto(url + '/#fees')
   await click('对账')
   await field('actual').fill('2.50')
@@ -170,15 +168,15 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   await click('保存')
   await shown('0.00')
   const m = (await read()).metrics[0]
-  assert.equal(m.retention, null)
-  assert.equal(m.followers, 0)
+  equal(m.retention, null)
+  equal(m.followers, 0)
   await click('更新')
   await field('url').fill('https://example.org/edited')
   await field('plays').fill('10000000')
   await click('保存')
   await shown('10000000')
   const corrected = (await read()).metrics
-  assert.deepEqual(
+  deepEqual(
     corrected.map((x) => [x.id, x.url]),
     [[m.id, 'https://example.org/edited']],
   )
@@ -187,7 +185,7 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   assert(graph.edges.some(([a, b]) => a === 'project:' + m.episode && b === 'metric:' + m.id))
   const note = (await read()).notes[0]
   assert(graph.edges.some(([a, b]) => a === 'version:' + note.version && b === 'note:' + note.id))
-  assert.match(
+  match(
     graph.nodes.find((n) => n.key === 'metric:' + m.id).body,
     /完播率 — · 作品新增关注 0/,
   )
@@ -195,7 +193,7 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   const routes = await page.locator('nav a').evaluateAll((links) => links.map((a) => a.hash))
   assert(routes.includes('#atlas') && routes.includes('#knowledge'))
   assert(routes.includes('#publish'))
-  assert.equal(await page.locator('nav > a').count(), 5)
+  equal(await page.locator('nav > a').count(), 5)
   assert(routes.length >= 12)
   for (const hash of routes) {
     await page.goto(url + '/' + hash)
@@ -222,7 +220,7 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
           }),
         }
       })
-      assert.deepEqual(layout, { fits: true, icons: true, selects: true }, hash + ' at ' + width)
+      deepEqual(layout, { fits: true, icons: true, selects: true }, hash + ' at ' + width)
     }
   }
   // A hit beyond the first batch must be searchable before scrolling.
@@ -238,15 +236,15 @@ test('browser: topic, review, two local composes, fees, reporting and narrow scr
   await page.reload()
   const cards = page.locator('.assetgrid button')
   await cards.first().waitFor()
-  assert.ok((await cards.count()) < 40)
+  assert((await cards.count()) < 40)
   const search = page.getByLabel('搜索素材')
   await search.fill('示例0')
   await shown('示例0')
-  assert.equal(await cards.count(), 1)
+  equal(await cards.count(), 1)
   await search.clear()
   await page.getByText('加载更多素材').scrollIntoViewIfNeeded()
   await cards.nth(15).waitFor({ state: 'attached' })
-  assert.deepEqual(errors, [])
+  deepEqual(errors, [])
 })
 
 test('browser: V2 scoring gates, rubric, snapshot persistence and calibration panels fit narrow screens', async (t) => {
@@ -258,6 +256,9 @@ test('browser: V2 scoring gates, rubric, snapshot persistence and calibration pa
       needs_quota, demand, emotion, headline, value, timeliness, coverage, interaction, differentiation)
     VALUES ('history', 1, '2020-01-01', '候选', '历史核实测试', 'https://example.org/history',
       'A', 'A', 1, 90, 90, 90, 90, 90, 90, 90, 90);
+    WITH RECURSIVE n(x) AS (VALUES(2) UNION ALL SELECT x+1 FROM n WHERE x < 90)
+    INSERT INTO research_items(asset, position, collected, batch, title)
+      SELECT 'history', x, '2020-01-01', '采样', '历史采样' || x FROM n;
   `)
   db.close()
   const page = await chromePage(t, 1280, 844)
@@ -265,23 +266,20 @@ test('browser: V2 scoring gates, rubric, snapshot persistence and calibration pa
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(8000)
 
-  const checkWidth = async (label) => {
-    for (const width of [320, 390, 1280]) {
-      await page.setViewportSize({ width, height: 844 })
-      const ok = await page.evaluate(() => {
-        const d = document.querySelector('dialog[open]')
-        const pageFits = document.documentElement.scrollWidth <= innerWidth
-        const dialogFits = !d || d.scrollWidth <= d.clientWidth + 1
-        return { pageFits, dialogFits }
-      })
-      assert.deepEqual(ok, { pageFits: true, dialogFits: true }, label + ' at ' + width)
-    }
-  }
-
+  const { exact } = controls(page)
+  const checkWidth = checkLayout(page, 844, { widths: [320, 390, 1280] })
   await page.goto(url + '/#topics')
-  await page.getByText('候选评分与证据核对（V2）', { exact: true }).click()
-  await page.getByText('试评新选题（V2）', { exact: true }).click()
-  await page.getByText('查看各维度评分标准（V2 试行）', { exact: true }).click()
+  const samples = page.locator('.history')
+  await samples.locator('summary').click()
+  const search = samples.getByLabel('搜索历史选题')
+  assert((await samples.locator('article').count()) < 90)
+  await search.fill('历史采样90')
+  await samples.getByText('历史采样90', { exact: true }).waitFor()
+  equal(await samples.locator('article').count(), 1)
+  await samples.locator('summary').click()
+  await exact('候选评分与证据核对（V2）').click()
+  await exact('试评新选题（V2）').click()
+  await exact('查看各维度评分标准（V2 试行）').click()
 
   const card = page.locator('.scorecard')
   await card.getByLabel('选题名称').fill('门槛拦截测试')
@@ -317,28 +315,28 @@ test('browser: V2 scoring gates, rubric, snapshot persistence and calibration pa
   await card.getByText(/S 级 · 优先制作/).waitFor()
   await card.getByRole('button', { name: '用试评结果新建选题' }).click()
   await page.locator('dialog').getByRole('button', { name: '保存选题' }).click()
-  await page.getByText('S · 97.6', { exact: true }).first().waitFor()
-  assert.equal((await read()).topicScores.length, 1)
-  assert.equal((await read()).topicScores[0].total, 97.6)
+  await exact('S · 97.6').first().waitFor()
+  equal((await read()).topicScores.length, 1)
+  equal((await read()).topicScores[0].total, 97.6)
 
   // Reload and verify snapshot persists and topic modal score panel fits narrow screens
   await page.reload()
-  await page.getByText('S · 97.6', { exact: true }).first().waitFor()
+  await exact('S · 97.6').first().waitFor()
   await page.getByRole('button', { name: '选这条' }).first().click()
   await page
     .locator('dialog')
     .getByText(/V2 选题评分 · S 级 97.6 分/)
     .click()
-  assert.equal(await page.locator('dialog input[type=date]').inputValue(), today)
+  equal(await page.locator('dialog input[type=date]').inputValue(), today)
   await checkWidth('topic score modal')
   await page.locator('dialog').getByRole('button', { name: '关闭' }).click()
 
-  await page.getByText('候选评分与证据核对（V2）', { exact: true }).click()
+  await exact('候选评分与证据核对（V2）').click()
   await page.getByRole('button', { name: '按 V2 补评' }).click()
   for (const name of ['账号匹配', '涨粉潜力']) {
     await card.locator('label').filter({ hasText: name }).locator('input').fill('90')
   }
-  assert.equal(await date.inputValue(), '2020-01-01')
+  equal(await date.inputValue(), '2020-01-01')
   await card.getByText(/时效已过期/).waitFor()
   await date.fill(today)
   await card.getByText(/素材待核实/).waitFor()
@@ -348,29 +346,29 @@ test('browser: V2 scoring gates, rubric, snapshot persistence and calibration pa
   await card.getByLabel('额度确认').selectOption('1')
   await card.getByRole('button', { name: '用试评结果新建选题' }).click()
   await page.locator('dialog').getByRole('button', { name: '保存选题' }).click()
-  await page.getByText('S · 90', { exact: true }).first().waitFor()
+  await exact('S · 90').first().waitFor()
   await page.reload()
   await page.getByRole('button', { name: '选这条' }).first().click()
   const modal = page.locator('dialog')
   await modal.getByText(/V2 选题评分 · S 级 90 分/).click()
-  assert.equal(await modal.getByLabel('A 类素材核实').inputValue(), '1')
-  assert.equal(await modal.getByLabel('额度确认').inputValue(), '1')
-  assert.equal(
+  equal(await modal.getByLabel('A 类素材核实').inputValue(), '1')
+  equal(await modal.getByLabel('额度确认').inputValue(), '1')
+  equal(
     await modal.getByLabel('原始链接或台账编号').inputValue(),
     'https://example.org/history',
   )
   await modal.getByLabel('采集日期').fill('2020-01-01')
   await modal.getByText(/时效已过期/).waitFor()
-  assert.equal(await modal.getByLabel('A 类素材核实').inputValue(), '0')
+  equal(await modal.getByLabel('A 类素材核实').inputValue(), '0')
   await modal.getByRole('button', { name: '更新评分快照' }).click()
   await page
     .getByText(/S · 90 · 时效待核/)
     .first()
     .waitFor({ state: 'attached' })
   const saved = (await read()).topicScores[0]
-  assert.equal(saved.eligible, false)
-  assert.equal(saved.collected, '2020-01-01')
-  assert.equal(saved.format, 'A')
+  equal(saved.eligible, false)
+  equal(saved.collected, '2020-01-01')
+  equal(saved.format, 'A')
   await modal.getByRole('button', { name: '关闭' }).click()
 
   // Review delivery score check
@@ -389,5 +387,5 @@ test('browser: V2 scoring gates, rubric, snapshot persistence and calibration pa
     .click()
   await checkWidth('report calibration panel')
 
-  assert.deepEqual(errors, [])
+  deepEqual(errors, [])
 })

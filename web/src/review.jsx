@@ -1,10 +1,11 @@
+import { wrongRatio } from '../../modules/topics/preferences.mjs'
 import { findId, forEpisode, versionIndex, latestExports } from './versions.mjs'
 import { Douyin } from './douyin'
 import { ScriptCheck, DeliveryCheck } from './production'
 import { Footage } from './footage'
 import { Composer } from './composer'
 import { scope } from './scope'
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import {
   Download,
   Upload,
@@ -18,6 +19,9 @@ import {
   MoveRight,
 } from 'lucide-react'
 import {
+  Link,
+  Panel,
+  Section,
   Select,
   Action,
   IconButton,
@@ -69,17 +73,15 @@ export function Review({ id }) {
   const latest = latestExports(list).get(v?.episode.id)
   if (id && !v)
     return (
-      <div className="panel">
+      <Panel>
         <Empty text="这个版本已移动或发生变化。">
-          <a className="btn" href="#review">
-            返回审片室
-          </a>
+          <Link href="#review">返回审片室</Link>
         </Empty>
-      </div>
+      </Panel>
     )
   if (!v)
     return (
-      <div className="panel">
+      <Panel>
         <Empty
           text={
             s.episodes.length
@@ -87,16 +89,16 @@ export function Review({ id }) {
               : '确认选题创建项目，再将本地视频导出到该项目。'
           }
         >
-          <a className="btn primary" href={s.episodes.length ? '#projects' : '#topics'}>
+          <Link primary href={s.episodes.length ? '#projects' : '#topics'}>
             {s.episodes.length ? '选择制作项目' : '去选题池'}
-          </a>
+          </Link>
           {s.captionVersions.some((v) => !v.episodeId) && (
-            <a className="btn soft" href="#captions">
+            <Link soft href="#captions">
               归入独立成片
-            </a>
+            </Link>
           )}
         </Empty>
-      </div>
+      </Panel>
     )
   return (
     <>
@@ -110,17 +112,15 @@ export function Review({ id }) {
             x.episode.title + ' / ' + versionLabel(x) + ' · ' + reviewLabel(x.result),
           ])}
         />
-        <a className="btn" href={'#projects/' + v.episode.id}>
-          返回项目
-        </a>
+        <Link href={'#projects/' + v.episode.id}>返回项目</Link>
         <CanvasLink p={projectFor(s, v.episode)} />
       </div>
       {latest?.returned && latest.key !== v.key && (
         <div className="info">
           当前仍在查看「{versionLabel(v)}」。　
-          <a className="textlink" href={'#review/' + latest.key}>
+          <Link text href={'#review/' + latest.key}>
             查看新版 · {versionLabel(latest)}
-          </a>
+          </Link>
         </div>
       )}
       <Player key={v.key} v={v} list={list} />
@@ -140,10 +140,13 @@ function Player({ v, list }) {
     [section, tab] = useState('修改笔记')
   const e = v.episode,
     t = findId(s.topics, e.topic)
-  const all = forEpisode(s.notes, e.id)
-  const notes = all.filter((n) => n.version === v.key).sort((a, b) => a.time - b.time)
-  const history = all.filter((n) => n.version !== v.key)
-  const open = notes.filter((n) => !n.resolved)
+  const { notes, history, open } = useMemo(() => {
+    const notes = [],
+      history = []
+    for (const n of forEpisode(s.notes, e.id)) (n.version === v.key ? notes : history).push(n)
+    notes.sort((a, b) => a.time - b.time)
+    return { notes, history, open: notes.filter((n) => !n.resolved) }
+  }, [s.notes, e.id, v.key])
   const available = versionIndex(list)
   const format = v.format || 'mp4'
   const [fallback, playback] = useState(false)
@@ -191,7 +194,8 @@ function Player({ v, list }) {
       </IconButton>
     )
   }
-  const cues = parseSrt(v.cues)
+  const cues = useMemo(() => parseSrt(v.cues), [v.cues])
+  const script = useMemo(() => cues.map((c) => c.text).join('\n'), [cues])
   const range = cues.find((c) => time >= c.start && time < c.end)
   function seek(sec) {
     video.current.pause()
@@ -273,29 +277,20 @@ function Player({ v, list }) {
           {v.audio ? '含音轨' : v.audio === false ? '无音轨' : '音轨待查'}
         </p>
         {v.warning && <p className="warn">{v.warning}</p>}
-        {!v.local &&
-          v.width &&
-          v.height &&
-          s.options.ratio !== 'source' &&
-          Math.abs(
-            v.width / v.height - { vertical: 9 / 16, horizontal: 16 / 9, square: 1 }[s.options.ratio],
-          ) > 0.01 && <p className="warn">此工程的画幅与账号默认设置不同，请核对画幅设置。</p>}
+        {wrongRatio(v, s.options.ratio) && (
+          <p className="warn">此工程的画幅与账号默认设置不同，请核对画幅设置。</p>
+        )}
         {format === 'mp4' && <Footage key={v.url} source={v} player={video} />}
         {open.length > 0 && (
           <small>定稿前请先处理当前版本的笔记。{v.draft && '点击「编辑字幕」可定位到首条未处理笔记。'}</small>
         )}
         <DeliveryCheck key={'delivery-' + v.key} version={v} openCount={open.length} />
-        {!!cues.length && (
-          <ScriptCheck key={v.key} initial={cues.map((x) => x.text).join('\n')} name={v.title} />
-        )}
+        {!!cues.length && <ScriptCheck key={v.key} initial={script} name={v.title} />}
         <div className="downloads">
           {v.draft && (
-            <a
-              className="btn soft"
-              href={'#captions/' + e.id + '/' + v.draft + (open.length ? '/' + v.key : '')}
-            >
+            <Link soft href={'#captions/' + e.id + '/' + v.draft + (open.length ? '/' + v.key : '')}>
               <Captions size={15} /> 编辑字幕
-            </a>
+            </Link>
           )}
           {format === 'mp4' && v.duration > 0 && v.duration <= 300 && (
             <Action
@@ -346,12 +341,12 @@ function Player({ v, list }) {
                 value={text}
                 onChange={(ev) => set(ev.target.value)}
               />
-              <div className="section">
+              <Section>
                 <b>{stamp(time)}</b>
                 <button className="soft" disabled={!text.trim() || busy}>
                   添加笔记 <CornerDownLeft size={14} />
                 </button>
-              </div>
+              </Section>
             </form>
             <div className="scrollnotes">
               {!notes.length && <Hint>本版还没有笔记。暂停视频，记下想改的地方。</Hint>}
@@ -375,9 +370,9 @@ function Player({ v, list }) {
                         {n.text}
                       </span>
                       {available.get(n.version)?.episode.id === e.id && (
-                        <a className="textlink" href={'#review/' + n.version}>
+                        <Link text href={'#review/' + n.version}>
                           查看原版
-                        </a>
+                        </Link>
                       )}
                       {resolveButton(n)}
                     </div>
@@ -404,9 +399,9 @@ function Player({ v, list }) {
           <div className="scrollnotes">
             <CostLine e={e} />
             {t && <Brief t={t} />}
-            <a className="textlink" href={'#projects/' + e.id}>
+            <Link text href={'#projects/' + e.id}>
               {projectFor(s, e) ? '核对节点与订单' : '查看制作项目'} <MoveRight size={16} />
-            </a>
+            </Link>
           </div>
         )}
         <footer>
@@ -449,11 +444,7 @@ function Player({ v, list }) {
               : '此版已定稿。抖音上传助手仅支持 MP4，请先导出 MP4 版本。'}
           </Hint>
         )}
-        {v.result === '通过' && (
-          <a className="btn" href={'#publish/' + v.key}>
-            登记发布去向
-          </a>
-        )}
+        {v.result === '通过' && <Link href={'#publish/' + v.key}>登记发布去向</Link>}
         {publishing && v.result === '通过' && <Douyin v={v} close={() => publish(false)} />}
         {compose && <Composer v={v} time={time} close={() => openEditor(false)} />}
         {cover && (

@@ -1,4 +1,4 @@
-import { defaults } from './preferences.mjs'
+import { defaults, wrongRatio } from './preferences.mjs'
 
 import { collectionIssue, isValidSource } from './dates.mjs'
 export { localDay, collectionIssue, isValidSource } from './dates.mjs'
@@ -333,11 +333,6 @@ export function evaluateScript(input = {}) {
 export function evaluateDelivery({ version, openCount = 0, motion = null, options = defaults() }) {
   const blockers = []
   const warnings = []
-  const expectedRatio =
-    options.ratio && options.ratio !== 'source'
-      ? { vertical: 9 / 16, horizontal: 16 / 9, square: 1 }[options.ratio]
-      : null
-
   // 1. Video specs (30%)
   let video = 0
   if (version?.width > 0 && version?.height > 0) {
@@ -348,11 +343,7 @@ export function evaluateDelivery({ version, openCount = 0, motion = null, option
     else if (shortEdge >= 480) video += 5
     if (version.fps >= 24) video += 10
     else if (version.fps > 0) video += 5
-    if (
-      expectedRatio &&
-      !version.local &&
-      Math.abs(version.width / version.height - expectedRatio) > 0.01
-    ) {
+    if (wrongRatio(version, options.ratio)) {
       video -= 15
       warnings.push('画幅与账号默认设置不一致')
     } else if (version.fps > 0) {

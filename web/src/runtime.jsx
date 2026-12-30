@@ -12,7 +12,7 @@ const labels = {
   distill: ['蒸馏模型', 'Qwen3 4B · 联网下载约 2.52 GB，之后离线分析'],
   speech: ['Whisper small', '联网下载约 460 MB，同时准备语音识别组件'],
 }
-export function RuntimeTools({ parts = Object.keys(labels), compact = false }) {
+export function RuntimeTools({ part, compact = !!part }) {
   const { s, refresh, notify } = useApp()
   const { busy: active, error, task } = useTask()
   function install(part) {
@@ -22,6 +22,8 @@ export function RuntimeTools({ parts = Object.keys(labels), compact = false }) {
       notify('已准备好' + labels[part][0])
     })
   }
+  const selected = part === 'speech' && s.runtime.model && compact ? 'recognition' : part
+  const parts = part ? [selected] : Object.keys(labels)
   const missing = parts.filter((k) => !s.runtime[k === 'speech' ? 'model' : k])
   if (compact && !missing.length) return null
   return (

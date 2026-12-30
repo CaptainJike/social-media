@@ -1,9 +1,12 @@
+import { Batch, Imported } from './collections'
 import { Pencil, Check, SkipForward, RotateCcw, ArrowRight } from 'lucide-react'
 import { useTask } from './task'
 import { byStatus, latestScoreFor } from './versions.mjs'
 import { api } from './scope'
 import { useMemo, useState } from 'react'
 import {
+  Link,
+  Actions,
   Brief,
   Modal,
   SearchBox,
@@ -47,16 +50,47 @@ function evidence(r) {
     .map(([key, v]) => key + ' ' + v)
     .join(' · ')
 }
+const reference = (r) => ({
+  title: (r.title || '').slice(0, 90),
+  asset: r.asset,
+  research: { asset: r.asset, position: r.position },
+})
 const matchRow = textMatch((r) => [r.title, r.author, r.platform_id, r.collected, r.batch])
-export function Research() {
+export function Research({ children }) {
+  const [opened, open] = useState(false)
+  return (
+    <>
+      <Imported view="topics">
+        <Samples />
+      </Imported>
+      {children}
+      <Fold tool title="候选评分与证据核对（V2）" onToggle={(e) => e.currentTarget.open && open(true)}>
+        {opened && (
+          <Imported view="topics">
+            <Screening />
+          </Imported>
+        )}
+      </Fold>
+    </>
+  )
+}
+
+function Samples() {
   const { s, edit } = useApp()
   const rows = s.research || []
   const [filter, select] = useState(''),
     [query, search] = useState('')
+  const { candidates, batches } = useMemo(
+    () => ({
+      candidates: rows.filter((r) => r.batch === '候选').length,
+      batches: [...new Set(rows.map((r) => r.batch))],
+    }),
+    [rows],
+  )
   if (!rows.length) return null
   const term = query.trim().toLowerCase()
-  const list = rows.filter((r) => (!filter || r.batch === filter) && matchRow(r, term))
-  const candidates = rows.filter((r) => r.batch === '候选').length
+  const list =
+    filter || term ? rows.filter((r) => (!filter || r.batch === filter) && matchRow(r, term)) : rows
   return (
     <Fold
       className="panel history"
@@ -79,12 +113,12 @@ export function Research() {
           value={filter}
           onValue={select}
           empty="全部来源"
-          options={[...new Set(rows.map((r) => r.batch))]}
+          options={batches}
         />
         <small>{list.length} 条</small>
       </div>
-      <div className="history-items">
-        {list.map((r) => {
+      <Batch scroll className="history-items" rows={list} key={JSON.stringify([query, filter])}>
+        {(r) => {
           const url = /^https?:\/\//i.test(r.source_url || '') ? r.source_url : ''
           const meta = [r.collected, r.batch, r.author, r.platform_id].filter(Boolean).join(' · ')
           const title = r.title || '原始记录无标题'
@@ -93,15 +127,13 @@ export function Research() {
               <small>{meta}</small>
               <strong>{title}</strong>
               <Hint>{evidence(r)}</Hint>
-              <div className="actions">
+              <Actions>
                 <Action
                   soft
                   onClick={() =>
                     edit({
-                      asset: r.asset,
-                      research: { asset: r.asset, position: r.position },
+                      ...reference(r),
                       source: url || meta,
-                      title: (r.title || '').slice(0, 90),
                       timing: r.collected + ' 历史采样，需重新核实',
                       evidence: [meta, evidence(r), title].join('\n').slice(0, 1500),
                     })
@@ -109,15 +141,15 @@ export function Research() {
                 >
                   引用为新选题
                 </Action>
-                <a className="textlink" href={'#assets/' + r.asset}>
+                <Link text href={'#assets/' + r.asset}>
                   查看采集原文
-                </a>
+                </Link>
                 {url && <External href={url}>原始链接</External>}
-              </div>
+              </Actions>
             </article>
           )
-        })}
-      </div>
+        }}
+      </Batch>
     </Fold>
   )
 }
@@ -260,7 +292,9 @@ export function TopicDetail({ topic, act, close, linked }) {
       <Brief t={topic} />
       {candidate && (
         <>
-          <TopicScorePanel key={id} topic={topic} />
+          <Imported view={topic.researchAsset && 'topics'}>
+            <TopicScorePanel key={id} topic={topic} />
+          </Imported>
           <div className="info">
             确认后在本机创建制作项目，即可添加视频与字幕。
             {s.options.codex && '也可复制项目说明交给 Codex 接续。'}
@@ -291,9 +325,9 @@ export function TopicDetail({ topic, act, close, linked }) {
             恢复到候选
           </Action>
         ) : (
-          <a className="btn" href={'#projects/' + s.episodes.find((e) => e.topic === id)?.id}>
+          <Link href={'#projects/' + s.episodes.find((e) => e.topic === id)?.id}>
             查看制作项目 <ArrowRight size={16} />
-          </a>
+          </Link>
         )}
       </footer>
     </Modal>
@@ -432,7 +466,7 @@ function TopicScorePanel({ topic, seed, clearSeed, open, onToggle }) {
           </div>
         )}
         {!topic && (
-          <div className="actions">
+          <Actions>
             <Action
               soft
               onClick={() => {
@@ -458,13 +492,13 @@ function TopicScorePanel({ topic, seed, clearSeed, open, onToggle }) {
             >
               用试评结果新建选题
             </Action>
-          </div>
+          </Actions>
         )}{' '}
       </div>{' '}
     </Fold>
   )
 }
-export function Screening() {
+function Screening() {
   const { s, edit } = useApp()
   const [sample, select] = useState(false)
   const [seed, setSeed] = useState(null)
@@ -477,7 +511,7 @@ export function Screening() {
   )
 
   return (
-    <Fold tool title="候选评分与证据核对（V2）">
+    <>
       <Hint>
         V2 试行权重：需求 20%，账号匹配、情绪传播、内容价值、原创差异化各 15%，涨粉潜力
         10%，时效趋势和互动潜力各 5%。核心门槛：需求 ≥60、账号匹配 ≥60、价值 ≥50、差异化
@@ -508,8 +542,8 @@ export function Screening() {
       )}
       {sample && !rows.length && <p>没有样例</p>}
       {!sample && rows.length > 0 && <h4>历史候选 · 需按 V2 补评并核实</h4>}
-      <div className="history-items">
-        {rows.map(({ row, score, grade, label, manual, legacy, eligible, flags }, i) => (
+      <Batch scroll className="history-items" rows={rows} key={sample}>
+        {({ row, score, grade, label, manual, legacy, eligible, flags }, i) => (
           <article className="screening" key={row.asset + '-' + row.position}>
             <div className="screening-head">
               <strong>{row.title}</strong>
@@ -524,7 +558,7 @@ export function Screening() {
             <small>
               {row.collected || '演示'} · 证据 {row.grade || '未知'}
             </small>
-            <div className="actions">
+            <Actions>
               <Action
                 soft
                 onClick={() => {
@@ -539,11 +573,9 @@ export function Screening() {
                   soft
                   onClick={() =>
                     edit({
-                      title: (row.title || '').slice(0, 90),
+                      ...reference(row),
                       budget: 0,
                       source: row.source_url,
-                      asset: row.asset,
-                      research: { asset: row.asset, position: row.position },
                       evidence:
                         (row.collected || '') +
                         ' 评分 ' +
@@ -557,10 +589,10 @@ export function Screening() {
                   引用待复核选题
                 </Action>
               )}
-            </div>
+            </Actions>
           </article>
-        ))}
-      </div>
-    </Fold>
+        )}
+      </Batch>
+    </>
   )
 }

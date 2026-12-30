@@ -139,6 +139,15 @@ export function CanvasLink({ p }) {
     <small>OpenTV 未启动 · 端口 {s.options.port}</small>
   )
 }
+export const Actions = (props) => <div className="actions" {...props} />
+export const Pair = (props) => <div className="pair" {...props} />
+export const Section = (props) => <div className="section" {...props} />
+export const Panel = (props) => <div className="panel" {...props} />
+
+export function Link({ primary, soft, text, ...props }) {
+  return <a className={text ? 'textlink' : primary ? 'btn primary' : soft ? 'btn soft' : 'btn'} {...props} />
+}
+
 export function Action({ primary, soft, link, icon: Icon, children, ...props }) {
   const variant = primary ? 'primary' : soft ? 'soft' : link ? 'link' : undefined
   return (
@@ -168,10 +177,10 @@ export function Fold({ title, tool, children, ...props }) {
 
 export function Heading({ title, children }) {
   return (
-    <div className="section">
+    <Section>
       <h2>{title}</h2>
       {children}
-    </div>
+    </Section>
   )
 }
 
@@ -258,7 +267,6 @@ export function Modal({ title, close, children, wide, onSubmit, formClass, submi
     </dialog>
   )
 }
-// Accept simple labels, [value, label, optional key] pairs, or records with an id and title.
 export function SearchBox({ label, value, change, ...props }) {
   return (
     <input
@@ -277,6 +285,7 @@ export function textMatch(fields) {
   return (row, term) => !term || key(row).includes(term)
 }
 
+// Accept simple labels, [value, label, optional key] pairs, or records with an id and title.
 export function Select({ options, empty, onValue, onChange, ...props }) {
   return (
     <select {...props} onChange={onValue ? (e) => onValue(e.target.value) : onChange}>

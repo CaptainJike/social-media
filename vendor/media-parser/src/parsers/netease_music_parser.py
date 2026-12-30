@@ -47,17 +47,10 @@ class NeteaseMusicParser(BaseParser):
         elif self.media_type == "song":
             self._parse_song(self.media_id)
 
-    def _request_json(self, url, params=None):
-        try:
-            payload = self.get(url, params=params).json()
-            return payload if isinstance(payload, dict) else {}
-        except Exception:
-            return {}
-
     def _parse_mv(self):
         if not self.media_id:
             return
-        payload = self._request_json(
+        payload = self.get_object(
             "https://music.163.com/api/mv/detail",
             {"id": self.media_id},
         )
@@ -147,7 +140,7 @@ class NeteaseMusicParser(BaseParser):
             numeric_id = int(song_id)
         except (TypeError, ValueError):
             return
-        detail = self._request_json(
+        detail = self.get_object(
             "https://music.163.com/api/song/detail/",
             {"id": numeric_id, "ids": json.dumps([numeric_id])},
         )
@@ -162,7 +155,7 @@ class NeteaseMusicParser(BaseParser):
             artist = artists[0]
             self.author = artist.get("name") or ""
 
-        player = self._request_json(
+        player = self.get_object(
             "https://music.163.com/api/song/enhance/player/url",
             {"id": numeric_id, "ids": json.dumps([numeric_id]), "br": 320000},
         )
@@ -172,7 +165,7 @@ class NeteaseMusicParser(BaseParser):
         self._parse_lyrics(numeric_id)
 
     def _parse_lyrics(self, song_id):
-        payload = self._request_json(
+        payload = self.get_object(
             "https://music.163.com/api/song/lyric",
             {"id": song_id, "lv": 1, "kv": 1, "tv": -1},
         )

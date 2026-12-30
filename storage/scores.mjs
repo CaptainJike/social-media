@@ -15,10 +15,7 @@ function decode(row) {
 }
 
 export function listTopicScores(db) {
-  return db
-    .prepare('SELECT * FROM topic_scores ORDER BY created DESC, rowid DESC')
-    .all()
-    .map(decode)
+  return db.all('SELECT * FROM topic_scores ORDER BY created DESC, rowid DESC').map(decode)
 }
 
 export function readResearch(db, ref) {
@@ -26,26 +23,20 @@ export function readResearch(db, ref) {
   const row =
     typeof ref.asset === 'string' &&
     Number.isSafeInteger(ref.position) &&
-    db
-      .prepare('SELECT * FROM research_items WHERE asset=? AND position=?')
-      .get(ref.asset, ref.position)
+    db.get('SELECT * FROM research_items WHERE asset=? AND position=?', ref.asset, ref.position)
   if (!row) fail('历史记录不存在或不属于当前账号')
   return row
 }
 
 export function latestTopicScore(db, topic) {
-  return db
-    .prepare('SELECT * FROM topic_scores WHERE topic=? ORDER BY created DESC, rowid DESC LIMIT 1')
-    .get(topic)
+  return db.get('SELECT * FROM topic_scores WHERE topic=? ORDER BY created DESC, rowid DESC LIMIT 1', topic)
 }
 
 export function saveTopicScore(db, input, created = new Date().toISOString()) {
   if (!input || typeof input !== 'object') fail('评分参数无效')
   const topicId = typeof input.topic === 'string' ? input.topic.trim() : ''
   if (!topicId) fail('请选择要评分的选题')
-  const topic = db
-    .prepare('SELECT id, source, researchAsset, researchPosition FROM topics WHERE id=?')
-    .get(topicId)
+  const topic = db.get('SELECT id, source, researchAsset, researchPosition FROM topics WHERE id=?', topicId)
   if (!topic) fail('选题不存在或不属于当前账号')
 
   const linked = topic.researchAsset
@@ -63,35 +54,19 @@ export function saveTopicScore(db, input, created = new Date().toISOString()) {
   }
 
   const evidenceGrade =
-    input.evidence_grade === undefined ||
-    input.evidence_grade === null ||
-    input.evidence_grade === ''
-      ? null
-      : String(input.evidence_grade)
-  if (evidenceGrade !== null && !['A', 'B', 'C'].includes(evidenceGrade))
-    fail('证据等级应为 A、B 或 C')
+    input.evidence_grade == null || input.evidence_grade === '' ? null : String(input.evidence_grade)
+  if (evidenceGrade !== null && !['A', 'B', 'C'].includes(evidenceGrade)) fail('证据等级应为 A、B 或 C')
 
-  let needsQuota = null
-  if (input.needs_quota === true || input.needs_quota === 1 || input.needs_quota === '1')
-    needsQuota = 1
-  else if (input.needs_quota === false || input.needs_quota === 0 || input.needs_quota === '0')
-    needsQuota = 0
-  else if (
-    input.needs_quota !== undefined &&
-    input.needs_quota !== null &&
-    input.needs_quota !== ''
-  )
-    fail('额度选项无效')
+  let needsQuota = input.needs_quota
+  if (needsQuota == null || needsQuota === '') needsQuota = null
+  else if ([true, false, 1, 0, '1', '0'].includes(needsQuota)) needsQuota = Number(needsQuota)
+  else fail('额度选项无效')
 
-  const sourceUrl =
-    input.source_url ?? seed?.source_url ?? previous?.source_url ?? topic.source ?? ''
+  const sourceUrl = input.source_url ?? seed?.source_url ?? previous?.source_url ?? topic.source ?? ''
   if (typeof sourceUrl !== 'string' || sourceUrl.length > 900) fail('来源无效')
   const collected =
-    input.collected === undefined
-      ? (seed?.collected ?? previous?.collected ?? null)
-      : input.collected || null
-  if (collected !== null && (typeof collected !== 'string' || collected.length > 10))
-    fail('采集日期无效')
+    input.collected === undefined ? (seed?.collected ?? previous?.collected ?? null) : input.collected || null
+  if (collected !== null && (typeof collected !== 'string' || collected.length > 10)) fail('采集日期无效')
   // A partial re-evaluation cannot silently remove an outstanding requirement.
   const format =
     previous?.format === 'A' || seed?.format === 'A'
@@ -121,39 +96,25 @@ export function saveTopicScore(db, input, created = new Date().toISOString()) {
   if (result.score == null || !result.grade) fail('评分计算失败，请检查各维度分值')
 
   const id = randomUUID()
-  db.prepare(
-    `INSERT INTO topic_scores (
-      id, topic, created, version,
-      demand, fit, emotion, value, differentiation, growth, timeliness, interaction,
-      total, grade, evidence_grade, needs_quota, eligible, flags, note,
-      source_url, collected, format, material_ready, quota_approved, banned
-    ) VALUES (?, ?, ?, 'v2', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
+  db.insert('topic_scores', {
     id,
-    topic.id,
+    topic: topic.id,
     created,
-    dims.demand,
-    dims.fit,
-    dims.emotion,
-    dims.value,
-    dims.differentiation,
-    dims.growth,
-    dims.timeliness,
-    dims.interaction,
-    result.score,
-    result.grade,
-    evidenceGrade,
-    needsQuota,
-    result.eligible ? 1 : 0,
-    JSON.stringify(result.flags),
-    note || null,
-    sourceUrl.trim(),
+    version: 'v2',
+    ...dims,
+    total: result.score,
+    grade: result.grade,
+    evidence_grade: evidenceGrade,
+    needs_quota: needsQuota,
+    eligible: Number(result.eligible),
+    flags: JSON.stringify(result.flags),
+    note: note || null,
+    source_url: sourceUrl.trim(),
     collected,
     format,
-    Number(materialReady),
-    Number(quotaApproved),
-    Number(banned),
-  )
-
-  return decode(db.prepare('SELECT * FROM topic_scores WHERE id=?').get(id))
+    material_ready: Number(materialReady),
+    quota_approved: Number(quotaApproved),
+    banned: Number(banned),
+  })
+  return decode(db.get('SELECT * FROM topic_scores WHERE id=?', id))
 }

@@ -9,7 +9,7 @@ import {
   MonitorPlay,
   ChartNoAxesCombined,
 } from 'lucide-react'
-import { useApp, versions, latestExports } from './ui'
+import { Link, Actions, useApp, versions, latestExports } from './ui'
 import { scope } from './scope'
 import { Agenda } from './agenda'
 import { Galaxy } from './galaxy'
@@ -61,20 +61,20 @@ export function Overview() {
             <Orbit size={17} /> 我的创作
           </div>
           <h2>{next?.title || '今天想做什么内容？'}</h2>
-          <div className="actions">
+          <Actions>
             {next && (
-              <a className="btn primary" href={next.href}>
+              <Link primary href={next.href}>
                 {next.action}
                 <ArrowUpRight />
-              </a>
+              </Link>
             )}
             {!next && (
-              <a className="btn" href="#knowledge/draw">
+              <Link href="#knowledge/draw">
                 <Shuffle />
                 抽灵感
-              </a>
+              </Link>
             )}
-          </div>
+          </Actions>
         </div>
       </div>
       {scope && <Agenda />}

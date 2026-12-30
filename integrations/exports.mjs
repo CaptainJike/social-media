@@ -107,9 +107,7 @@ export function discover(db, dir) {
   const routes = [],
     issues = new Set(),
     items = []
-  for (const { episode } of db
-    .prepare("SELECT DISTINCT episode FROM edit_outputs WHERE kind IN ('opentv','concat')")
-    .all()) {
+  for (const { episode } of db.all("SELECT DISTINCT episode FROM edit_outputs WHERE kind IN ('opentv','concat')")) {
     for (const row of readOutputs(db, dir, episode)) {
       if (row.kind === 'local') continue
       routes.push({
@@ -121,12 +119,10 @@ export function discover(db, dir) {
       })
     }
   }
-  for (const { episode, path } of db.prepare('SELECT episode,path FROM concat_routes').all())
+  for (const { episode, path } of db.all('SELECT episode,path FROM concat_routes'))
     routes.push({ episode, kind: 'concat', folder: dirname(path) })
-  const root = db.prepare("SELECT path FROM connections WHERE kind='opentv'").get()?.path
-  const bound = db
-    .prepare('SELECT id AS episode,project FROM episodes WHERE project IS NOT NULL')
-    .all()
+  const root = db.get("SELECT path FROM connections WHERE kind='opentv'")?.path
+  const bound = db.all('SELECT id AS episode,project FROM episodes WHERE project IS NOT NULL')
   if (root && bound.length) {
     const byId = new Map()
     try {

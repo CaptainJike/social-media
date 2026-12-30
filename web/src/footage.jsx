@@ -1,6 +1,6 @@
 import { exportsFor } from './versions.mjs'
 import { useState, useMemo } from 'react'
-import { Action, Select, Alert, useApp, Fold, Hint } from './ui'
+import { Link, Actions, Action, Select, Alert, useApp, Fold, Hint } from './ui'
 import { useVideoTask } from './task'
 import './production.css?lazy'
 
@@ -40,9 +40,9 @@ export function VideoResult({ url, start }) {
           video.currentTime = Math.max(0, start ?? video.duration - 4)
         }}
       />
-      <a className="btn soft" href={url} download={splice ? '片段拼接.mp4' : '片尾合成.mp4'}>
+      <Link soft href={url} download={splice ? '片段拼接.mp4' : '片尾合成.mp4'}>
         {splice ? '下载拼接视频' : '下载合成视频'}
-      </a>
+      </Link>
     </div>
   )
 }
@@ -67,12 +67,12 @@ export function Footage({ source, player }) {
       <Hint>
         每秒抽 2 帧，按相邻画面亮度变化估算静止段与切点。首尾静音按 −32 dB、至少 0.15 秒检测。仅供人工复核。
       </Hint>
-      <div className="actions">
+      <Actions>
         <Action soft disabled={!!busy} onClick={() => run('check')}>
           {busy === 'check' ? '检查中…' : '检查当前视频'}
         </Action>
         {busy && <Action onClick={cancel}>取消</Action>}
-      </div>
+      </Actions>
       {metrics && (
         <div className="inspection-result">
           <p>
@@ -101,24 +101,24 @@ export function Footage({ source, player }) {
               : '未检测到音轨'}
           </p>
           {metrics.spans.length > 0 && (
-            <div className="actions">
+            <Actions>
               定位静止段{' '}
               {metrics.spans.map((x) => (
                 <button key={x.start} onClick={() => jump(x.start)}>
                   {x.start}–{x.end} 秒
                 </button>
               ))}
-            </div>
+            </Actions>
           )}
           {metrics.cuts.length > 0 && (
             <Fold title="定位疑似切点">
-              <div className="actions">
+              <Actions>
                 {metrics.cuts.map((t) => (
                   <button key={t} onClick={() => jump(t)}>
                     {t} 秒
                   </button>
                 ))}
-              </div>
+              </Actions>
             </Fold>
           )}
         </div>
