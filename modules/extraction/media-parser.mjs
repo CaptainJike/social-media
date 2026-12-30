@@ -1,3 +1,4 @@
+import { probe } from '../editor/probe.mjs'
 import { fail } from '../input.mjs'
 // Local adapter for ucmao/media-parser. No remote Flask app, in-page scripts or user cookies.
 import { execFile } from 'node:child_process'
@@ -97,46 +98,14 @@ export function savedMedia(dir) {
   return list.sort((a, b) => b.created - a.created)
 }
 async function inspect(file) {
-  let data
   try {
-    const { stdout } = await execute(
-      'ffprobe',
-      [
-        '-v',
-        'error',
-        '-protocol_whitelist',
-        'file',
-        '-f',
-        'mov',
-        '-enable_drefs',
-        '0',
-        '-show_entries',
-        'format=duration:stream=codec_type,width,height,avg_frame_rate,codec_name,nb_frames:stream_disposition=attached_pic',
-        '-of',
-        'json',
-        file,
-      ],
-      { timeout: 10000, maxBuffer: 65536 },
-    )
-    data = JSON.parse(stdout)
+    const { info, track, rate } = await probe(file, { skipCover: true, timeout: 10000, maxBuffer: 65536 })
+    if (info.width && info.height && Number.isFinite(info.duration) && info.duration > 0)
+      return { ...info, fps: rate, frames: info.frames || null, codec: track.codec_name }
   } catch (e) {
     if (e.code === 'ENOENT') fail('请先安装 FFprobe', 503)
-    throw failure('NOT_VIDEO')
   }
-  const v = data.streams?.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic)
-  const duration = Number(data.format?.duration)
-  if (!v?.width || !v.height || !Number.isFinite(duration) || duration <= 0)
-    throw failure('NOT_VIDEO')
-  const [a, b] = (v.avg_frame_rate || '0/0').split('/').map(Number)
-  return {
-    width: v.width,
-    height: v.height,
-    codec: v.codec_name,
-    duration,
-    fps: b ? a / b : null,
-    frames: Number(v.nb_frames) || null,
-    audio: data.streams.some((s) => s.codec_type === 'audio'),
-  }
+  throw failure('NOT_VIDEO')
 }
 
 async function saveVideo(dir, record, index, worker) {

@@ -27,3 +27,12 @@ export function request(path, options, fallback = '工作台请求失败', inval
 export function api(path, body, signal, fallback) {
   return request(path, { ...(body != null && asJson('POST', body)), signal }, fallback)
 }
+
+export function fileUpload(file) {
+  return {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) },
+    body: file,
+  }
+}
+export const uploadAsset = file => request('assets', fileUpload(file))

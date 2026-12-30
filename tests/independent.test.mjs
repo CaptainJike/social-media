@@ -1,4 +1,4 @@
-import { tempDir, listen, chromePage, postJson } from './helpers.mjs'
+import { sampleMedia, tempDir, listen, chromePage, postJson } from './helpers.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
@@ -19,23 +19,7 @@ async function start(t, dir) {
 }
 function sample(root) {
   const path = join(root, 'city.mp4')
-  execFileSync('ffmpeg', [
-    '-v',
-    'error',
-    '-f',
-    'lavfi',
-    '-i',
-    'color=c=navy:s=320x180:d=1:r=12',
-    '-f',
-    'lavfi',
-    '-i',
-    'sine=frequency=550:duration=1',
-    '-c:v',
-    'libx264',
-    '-c:a',
-    'aac',
-    path,
-  ])
+  sampleMedia(path, 'color=c=navy:s=320x180:d=1:r=12', 'sine=frequency=550:duration=1')
   return path
 }
 async function get(url) {
@@ -430,12 +414,26 @@ test('first project: reuse topic video, split manual captions, revise at a note 
   for (let i = 0; i < 5; i++) await p.locator('#seek').press('PageUp')
   await click('在此分句')
   await shown('2 句')
+  await click('撤销')
+  await shown('1 句')
+  assert.equal(await text.inputValue(), '开头')
+  await p.locator('#redo').click()
+  await shown('2 句')
   await text.fill('结束')
   await click('上一句')
   await click('合并下句')
   await shown('1 句')
   assert.equal(await text.inputValue(), '开头结束')
   await click('撤销')
+  await shown('2 句')
+  await click('下一句')
+  await p.locator('#redo').click()
+  assert.equal(await text.inputValue(), '开头结束')
+  await click('撤销')
+  assert.equal(await text.inputValue(), '结束')
+  await p.locator('#filter').fill('开头')
+  await shown('1 句')
+  await p.locator('#filter').fill('')
   await shown('2 句')
   await shown('已保存到本机')
   await p.reload()

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,4 +36,13 @@ export function postJson(url, body) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
+}
+
+// Synthetic media only. A still image has no codec, a silent clip has no audio filter.
+export function sampleMedia(path, video, audio, codec = 'libx264') {
+  const input = filter => ['-f', 'lavfi', '-i', filter]
+  execFileSync('ffmpeg', [
+    '-nostdin', '-v', 'error', '-y', ...input(video), ...(audio ? input(audio) : []),
+    ...(codec ? ['-c:v', codec] : ['-frames:v', '1']), ...(audio ? ['-c:a', 'aac'] : []), path,
+  ])
 }

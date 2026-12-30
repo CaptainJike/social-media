@@ -3,17 +3,12 @@ import random
 from utils.page import document, first, text
 from utils.web_fetcher import UrlParser
 from src.parsers.base_parser import BaseParser
-from configs.general_constants import USER_AGENT_PC
 
 
 class LishipinParser(BaseParser):
     def __init__(self, real_url):
         super().__init__(real_url)
-        self.headers = {
-            "content-type": "application/json; charset=UTF-8",
-            'User-Agent': random.choice(USER_AGENT_PC),
-            'referer': self.real_url
-        }
+        self.headers = self.desktop_headers(self.real_url, json_type=True)
         self.video_id = UrlParser.get_video_id(self.real_url)
         self.data = self.fetch_html_data()
         self.page = document(self.fetch_html_content())

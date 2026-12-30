@@ -1,12 +1,11 @@
 import json
 from functools import cached_property
 import random
-import requests
 from urllib.parse import urlparse
 from utils.web_fetcher import UrlParser
 from src.parsers.base_parser import BaseParser
 from src.utils.parser_transport import report_cookie_required
-from configs.general_constants import USER_AGENT_M, USER_AGENT_PC
+from configs.general_constants import USER_AGENT_M
 
 
 class KuaishouParser(BaseParser):
@@ -15,11 +14,7 @@ class KuaishouParser(BaseParser):
         # 独立请求原本不共享 Cookie，统一传输后继续保持此行为。
         self.session.isolate_cookies = True
 
-        self.headers = {
-            "content-type": "application/json; charset=UTF-8",
-            'User-Agent': random.choice(USER_AGENT_PC),
-            'referer': 'https://www.kuaishou.com/',
-        }
+        self.headers = self.desktop_headers('https://www.kuaishou.com/', json_type=True)
 
         self.video_id = UrlParser.get_video_id(self.real_url)
         self.page_type = "UNKNOWN"
@@ -47,76 +42,36 @@ class KuaishouParser(BaseParser):
     def _candidate_urls(self):
         candidates = [self.real_url]
         if self.video_id:
-            if not self._is_fw_photo_url(self.real_url):
+            if not urlparse(self.real_url or "").path.rstrip("/").startswith("/fw/photo/"):
                 candidates.append(f"https://v.m.chenzhongtech.com/fw/photo/{self.video_id}")
             candidates.append(f"https://www.kuaishou.com/short-video/{self.video_id}")
 
-        deduped = []
-        for url in candidates:
-            if url and url not in deduped:
-                deduped.append(url)
-        return deduped
-
-    @staticmethod
-    def _is_fw_photo_url(url):
-        if not url:
-            return False
-        path = urlparse(url).path.rstrip("/")
-        return path.startswith("/fw/photo/")
+        return self._unique(candidates)
 
     def _build_mobile_headers(self):
-        headers = {
-            "User-Agent": random.choice(USER_AGENT_M),
-            "referer": "https://v.m.chenzhongtech.com/",
-            "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        }
-        return headers
+        return self.html_headers(random.choice(USER_AGENT_M), "https://v.m.chenzhongtech.com/")
 
     def _fetch_html_with_headers(self, url, headers):
         try:
-            resp = self.session.get(url, headers=headers, timeout=5)
-            resp.raise_for_status()
-            return resp.text
-        except requests.RequestException:
-            return None
+            return self.get(url, headers=headers, timeout=5).text
         except Exception:
             return None
 
     def _is_valid_video_state(self, page_type, structured_data):
         if not structured_data:
             return False
-
         if page_type == "ATLAS":
             payload = self._find_nested_dict(structured_data, ("photo",))
-            if not payload:
-                return False
-            photo = payload.get("photo", {})
-            if not isinstance(photo, dict):
-                return False
-            return bool(
-                photo.get("caption")
-                or photo.get("coverUrls")
-                or photo.get("webpCoverUrls")
-                or photo.get("mainMvUrls")
-                or photo.get("manifest")
-                or payload.get("atlas")
-            )
-
+            photo = payload.get("photo")
+            fields = ("caption", "coverUrls", "webpCoverUrls", "mainMvUrls", "manifest")
+            return isinstance(photo, dict) and bool(payload.get("atlas") or any(photo.get(k) for k in fields))
         if page_type != "VIDEO":
             return True
-
-        default_client = structured_data.get("defaultClient", {})
-        if not isinstance(default_client, dict):
-            return False
-
-        if default_client.get("VisionVideoSetRepresentation:1"):
-            return True
-
-        for key in default_client.keys():
-            if "visionVideoDetail" in key or "VisionVideoDetailPhoto:" in key:
-                return True
-
-        return False
+        client = structured_data.get("defaultClient")
+        return isinstance(client, dict) and bool(
+            client.get("VisionVideoSetRepresentation:1")
+            or any("visionVideoDetail" in k or "VisionVideoDetailPhoto:" in k for k in client)
+        )
 
     def _try_parse_candidate(self, candidate_url, headers):
         self.real_url = candidate_url
@@ -127,9 +82,7 @@ class KuaishouParser(BaseParser):
             return False
 
         page_type, structured_data = self._identify_and_parse_data()
-        if page_type == "UNKNOWN" or not structured_data:
-            return False
-        if not self._is_valid_video_state(page_type, structured_data):
+        if page_type == "UNKNOWN" or not self._is_valid_video_state(page_type, structured_data):
             return False
 
         self.page_type = page_type
@@ -218,15 +171,10 @@ class KuaishouParser(BaseParser):
             if isinstance(current, dict):
                 if all(key in current for key in required_keys):
                     return current
-                stack.extend(
-                    value for value in current.values()
-                    if isinstance(value, (dict, list))
-                )
-            elif isinstance(current, list):
-                stack.extend(
-                    item for item in current
-                    if isinstance(item, (dict, list))
-                )
+                current = current.values()
+            elif not isinstance(current, list):
+                continue
+            stack.extend(item for item in current if isinstance(item, (dict, list)))
         return {}
 
     @cached_property
@@ -237,12 +185,12 @@ class KuaishouParser(BaseParser):
         return (self._find_nested_dict(self.structured_data, ("atlas", "photo"))
                 or self._find_nested_dict(self.structured_data, ("photo",)))
 
-    @property
+    @cached_property
     def _photo(self):
         payload = self.structured_data if self.page_type == "GRAPHQL" else self._atlas_payload
         return payload.get("photo", {})
 
-    @property
+    @cached_property
     def _detail(self):
         if self.page_type == "VIDEO":
             return self.client.get(f"VisionVideoDetailPhoto:{self.video_id}", {})

@@ -3,7 +3,7 @@ import { findId, sourceVideos } from './versions.mjs'
 import { RuntimeTools } from './runtime'
 import { ratios, languages } from '../../modules/topics/preferences.mjs'
 import { scope, request } from './scope'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState, useMemo } from 'react'
 import {
   UploadCloud,
   FileVideo,
@@ -18,7 +18,7 @@ import {
   ArrowRight,
   Film,
 } from 'lucide-react'
-import { Action, IconButton, clock, useApp, Modal, topicVideo, Fold, Field, Heading, Hint } from './ui'
+import { Action, IconButton, Tabs, clock, useApp, Modal, topicVideo, Fold, Field, Heading, Hint } from './ui'
 import './captions.css?lazy'
 
 const base = scope + '/api/captions'
@@ -119,6 +119,119 @@ function SourceFormat({ file, ratio, change }) {
     </div>
   )
 }
+function ProcessingSteps({ hailuo, branded, ratio }) {
+  const steps = hailuo
+    ? [
+        [ScanLine, '对齐本账号母图', '仅适用固定机位，背景不匹配时停止'],
+        [ShieldCheck, '修复右下角水印', '保留原声、原分辨率和原有墙标'],
+        [FolderOpen, '另存至素材库', '保留原片，不添加字幕，可预览或下载'],
+      ]
+    : branded
+      ? [
+          [ShieldCheck, '去水印与墙标保护', '保留原有墙标与原声'],
+          [ScanLine, '增强至 1080P', 'Real-ESRGAN · 保留无字幕底片'],
+          [Captions, '识别口播与关键词', '实时校对 HUD 字幕，确认后导出'],
+        ]
+      : [
+          [ShieldCheck, '原片与声音', '保留原画面和原声'],
+          [
+            ScanLine,
+            '适配所选画幅',
+            ratio === 'source' ? '沿用原片尺寸，奇数边补齐至偶数' : '等比缩放，空白区域补黑边',
+          ],
+          [Captions, '本地字幕', '可按播放位置手动分句，无需语音模型'],
+        ]
+  return (
+    <div className="caption-flow">
+      {steps.map(([Icon, title, hint]) => (
+        <div key={title}>
+          <Icon />
+          <div>
+            <strong>{title}</strong>
+            <small>{hint}</small>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function Thumbnail({ src }) {
+  return (
+    <>
+      <video muted playsInline preload="metadata" src={src + '#t=0.4'} />
+      <Play size={16} fill="white" />
+    </>
+  )
+}
+
+const Output = memo(function Output({ v, repair, preview, episode }) {
+  const play = () => preview(v)
+  const files = repair
+    ? [[v.url, 'MP4']]
+    : [
+        [v.url, 'MP4'],
+        [v.srt, 'SRT'],
+        [v.csv, 'CSV'],
+      ]
+  return (
+    <div className="caption-item">
+      {repair ? (
+        <button className="caption-thumb" aria-label={'预览 ' + v.title} onClick={play}>
+          <Thumbnail src={v.url} />
+        </button>
+      ) : (
+        <Action soft aria-label="预览成片" onClick={play} icon={Play} />
+      )}
+      <div className="grow">
+        <strong>{v.title}</strong>
+        <small>
+          {repair
+            ? [
+                v.duration.toFixed(2) + ' 秒',
+                v.frames + ' 帧',
+                date(v.created / 1000),
+                v.audio ? '保留原声' : '无音轨',
+              ].join('　·　')
+            : (episode || '独立成片') + '　·　' + clock(v.duration)}
+        </small>
+      </div>
+      <div className="caption-files">
+        {files.map(
+          ([url, ext]) =>
+            url && (
+              <a key={ext} className="textlink" href={url} download={v.title + '.' + ext.toLowerCase()}>
+                {repair && (
+                  <>
+                    <Download size={15} />
+                    下载{' '}
+                  </>
+                )}
+                {ext}
+              </a>
+            ),
+        )}
+        {repair ? (
+          <Action soft onClick={play}>
+            预览修复版
+          </Action>
+        ) : v.episodeId ? (
+          <a className="btn soft" href={'#review/' + v.key}>
+            去审片
+          </a>
+        ) : (
+          <>
+            <AssignVersion v={v} />
+            <a className="btn soft" href={editUrl(v.draft)}>
+              编辑字幕
+            </a>
+          </>
+        )}
+      </div>
+    </div>
+  )
+})
+
 export function CaptionStudio({ episodeId }) {
   const { s, refresh } = useApp()
   const [drafts, list] = useState(null),
@@ -161,10 +274,14 @@ export function CaptionStudio({ episodeId }) {
   useEffect(() => {
     if (linked) take(linked)
   }, [linked?.id])
-  const repairs = s.assets.filter((a) => a.preset === 'moli-hailuo')
+  const repairs = useMemo(() => s.assets.filter((a) => a.preset === 'moli-hailuo'), [s.assets])
+  const repaired = job?.asset && findId(repairs, job.asset)
   const fileInput = useRef()
   const owner = episode?.id || ''
-  const cards = s.captionVersions.filter((v) => !v.returned && (!owner || v.episodeId === owner))
+  const cards = useMemo(
+    () => s.captionVersions.filter((v) => !v.returned && (!owner || v.episodeId === owner)),
+    [s.captionVersions, owner],
+  )
   const processing = posting || job?.status === 'processing'
   const enabled = s.runtime.captions
   useLoad([s], enabled && ((signal) => call('/drafts', { signal })), list, warn)
@@ -272,26 +389,23 @@ export function CaptionStudio({ episodeId }) {
       <section className="panel caption-import">
         <Heading title="视频与字幕">
           {(enhancement || repair) && (
-            <div className="studio-presets" role="group" aria-label="处理预设">
-              {[
+            <Tabs
+              className="studio-presets"
+              role="group"
+              aria-label="处理预设"
+              options={[
                 ['standard', '通用处理'],
                 ...(enhancement ? [['moli', '480P 增强与字幕']] : []),
                 ...(repair ? [['moli-hailuo', '海螺 · 母图修复']] : []),
-              ].map(([key, label]) => (
-                <button
-                  key={key}
-                  aria-pressed={mode === key}
-                  disabled={!!processing}
-                  onClick={() => {
-                    setMode(key)
-                    update(null)
-                    warn('')
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+              ]}
+              value={mode}
+              disabled={!!processing}
+              change={(key) => {
+                setMode(key)
+                update(null)
+                warn('')
+              }}
+            />
           )}
           {!hailuo && (
             <Field
@@ -300,12 +414,11 @@ export function CaptionStudio({ episodeId }) {
               aria-label="成片归属"
               disabled={!!processing}
               value={owner}
-              onChange={(e) => {
-                location.hash = 'captions' + (e.target.value ? '/' + e.target.value : '')
+              onValue={(id) => {
+                location.hash = 'captions' + (id ? '/' + id : '')
               }}
               empty="独立成片"
               options={s.episodes}
-              controlled
             />
           )}
         </Heading>
@@ -317,10 +430,9 @@ export function CaptionStudio({ episodeId }) {
               aria-label="选用素材库视频"
               disabled={!!processing}
               value={file?.asset || ''}
-              onChange={(e) => take(originals.find((a) => a.id === e.target.value))}
+              onValue={(id) => take(findId(originals, id))}
               empty="选择已有 MP4"
               options={originals}
-              controlled
             />
           )}
           {!hailuo && !branded && (
@@ -418,69 +530,13 @@ export function CaptionStudio({ episodeId }) {
               </span>
             </button>
           )}
-          {hailuo ? (
-            <div className="caption-flow">
-              <div>
-                <ScanLine />
-                <div>
-                  <strong>对齐本账号母图</strong>
-                  <small>仅适用固定机位，背景不匹配时停止</small>
-                </div>
-              </div>
-              <div>
-                <ShieldCheck />
-                <div>
-                  <strong>修复右下角水印</strong>
-                  <small>保留原声、原分辨率和 原有墙标</small>
-                </div>
-              </div>
-              <div>
-                <FolderOpen />
-                <div>
-                  <strong>另存至素材库</strong>
-                  <small>保留原片，不添加字幕，可预览或下载</small>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="caption-flow">
-              <div>
-                <ShieldCheck />
-                <div>
-                  <strong>{branded ? '去水印与墙标保护' : '原片与声音'}</strong>
-                  <small>{branded ? '保留原有墙标与原声' : '保留原画面和原声'}</small>
-                </div>
-              </div>
-              <div>
-                <ScanLine />
-                <div>
-                  <strong>{branded ? '增强至 1080P' : '适配所选画幅'}</strong>
-                  <small>
-                    {branded
-                      ? 'Real-ESRGAN · 保留无字幕底片'
-                      : ratio === 'source'
-                        ? '沿用原片尺寸，奇数边补齐至偶数'
-                        : '等比缩放，空白区域补黑边'}
-                  </small>
-                </div>
-              </div>
-              <div>
-                <Captions />
-                <div>
-                  <strong>{branded ? '识别口播与关键词' : '本地字幕'}</strong>
-                  <small>
-                    {branded ? '实时校对 HUD 字幕，确认后导出' : '可按播放位置手动分句，无需语音模型'}
-                  </small>
-                </div>
-              </div>
-            </div>
-          )}
+          <ProcessingSteps hailuo={hailuo} branded={branded} ratio={ratio} />
         </div>
         {job?.status === 'done' && job.asset && (
           <p className="info" role="status">
             {job.cached ? '已复用相同原片的修复版' : '修复完成，已另存至素材库'}
-            {repairs.find((a) => a.id === job.asset) && (
-              <Action link onClick={() => setPreview(repairs.find((a) => a.id === job.asset))}>
+            {repaired && (
+              <Action link onClick={() => setPreview(repaired)}>
                 预览本次修复
               </Action>
             )}
@@ -528,28 +584,7 @@ export function CaptionStudio({ episodeId }) {
           </Heading>
           {!repairs.length && <Hint>修复完成后可在这里预览和下载无字幕底片。</Hint>}
           {repairs.map((v) => (
-            <div className="caption-item" key={v.id}>
-              <button className="caption-thumb" aria-label={'预览 ' + v.title} onClick={() => setPreview(v)}>
-                <video muted playsInline preload="metadata" src={v.url + '#t=0.4'} />
-                <Play size={16} fill="white" />
-              </button>
-              <div className="grow">
-                <strong>{v.title}</strong>
-                <small>
-                  {v.duration.toFixed(2)} 秒　·　{v.frames} 帧　·　{date(v.created / 1000)}　·　
-                  {v.audio ? '保留原声' : '无音轨'}
-                </small>
-              </div>
-              <div className="caption-files">
-                <a className="textlink" href={v.url} download={v.title + '.mp4'}>
-                  <Download size={15} />
-                  下载 MP4
-                </a>
-                <Action soft onClick={() => setPreview(v)}>
-                  预览修复版
-                </Action>
-              </div>
-            </div>
+            <Output key={v.id} v={v} repair preview={setPreview} />
           ))}
         </section>
       )}
@@ -569,13 +604,7 @@ export function CaptionStudio({ episodeId }) {
             {drafts?.map((d) => (
               <div className="caption-item" key={d.id}>
                 <a href={editUrl(d.id, owner)} className="caption-thumb" aria-label={'打开 ' + d.name}>
-                  <video
-                    muted
-                    playsInline
-                    preload="metadata"
-                    src={base + '/drafts/' + d.id + '/video#t=0.4'}
-                  />
-                  <Play size={16} fill="white" />
+                  <Thumbnail src={base + '/drafts/' + d.id + '/video'} />
                 </a>
                 <div className="grow">
                   <a href={editUrl(d.id, owner)}>
@@ -621,47 +650,12 @@ export function CaptionStudio({ episodeId }) {
               </Hint>
             )}
             {cards.map((v) => (
-              <div className="caption-item" key={v.key}>
-                <Action soft aria-label="预览成片" onClick={() => setPreview(v)} icon={Play} />
-                <div className="grow">
-                  <strong>{v.title}</strong>
-                  <small>
-                    {findId(s.episodes, v.episodeId)?.title || '独立成片'}　·　
-                    {clock(v.duration)}
-                  </small>
-                </div>
-                <div className="caption-files">
-                  {[
-                    [v.url, 'MP4'],
-                    [v.srt, 'SRT'],
-                    [v.csv, 'CSV'],
-                  ].map(
-                    ([url, ext]) =>
-                      url && (
-                        <a
-                          key={ext}
-                          className="textlink"
-                          href={url}
-                          download={v.title + '.' + ext.toLowerCase()}
-                        >
-                          {ext}
-                        </a>
-                      ),
-                  )}
-                  {v.episodeId ? (
-                    <a className="btn soft" href={'#review/' + v.key}>
-                      去审片
-                    </a>
-                  ) : (
-                    <>
-                      <AssignVersion v={v} />
-                      <a className="btn soft" href={editUrl(v.draft)}>
-                        编辑字幕
-                      </a>
-                    </>
-                  )}
-                </div>
-              </div>
+              <Output
+                key={v.key}
+                v={v}
+                episode={findId(s.episodes, v.episodeId)?.title}
+                preview={setPreview}
+              />
             ))}
           </section>
         </>

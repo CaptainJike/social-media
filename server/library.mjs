@@ -4,56 +4,20 @@ import { scanOpenTV } from '../integrations/opentv/index.mjs'
 import { readFileSync, realpathSync, statSync, lstatSync, readdirSync, existsSync } from 'node:fs'
 import { join, sep, extname, basename, dirname, normalize } from 'node:path'
 import { createHash } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
+import { inspectFile } from '../modules/editor/probe.mjs'
 import { savedMedia } from '../modules/extraction/media-parser.mjs'
 
 const digest = (value) => createHash('sha256').update(value).digest('hex').slice(0, 24)
-const probes = new Map()
-function inspect(path) {
-  const s = statSync(path)
-  const key = digest([path, s.size, s.mtimeMs, s.ctimeMs].join('|'))
-  if (probes.has(key)) return probes.get(key)
-  let info = { key, updated: s.mtimeMs, size: s.size }
-  try {
-    const { streams, format } = JSON.parse(
-      execFileSync(
-        'ffprobe',
-        [
-          '-v',
-          'error',
-          '-protocol_whitelist',
-          'file',
-          '-f',
-          'mov',
-          '-show_entries',
-          'stream=codec_type,width,height,avg_frame_rate,nb_frames:format=duration',
-          '-of',
-          'json',
-          path,
-        ],
-        { timeout: 4000, stdio: ['ignore', 'pipe', 'pipe'] },
-      ),
-    )
-    const v = streams.find((x) => x.codec_type === 'video')
-    const [a, b] = v.avg_frame_rate.split('/').map(Number)
-    Object.assign(info, {
-      width: v.width,
-      height: v.height,
-      fps: b ? +(a / b).toFixed(3) : null,
-      duration: +format.duration,
-      frames: Number(v.nb_frames),
-      audio: streams.some((x) => x.codec_type === 'audio'),
-    })
-  } catch {
-    info.warning = '无法读取规格，请核对文件及 FFprobe。'
-  }
-  probes.set(key, info)
-  return info
-}
 function entries(dir) {
   return existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []
 }
-export function loadLibrary(root, dir, database, account) {
+export function loadLibrary(root, dir, database, account, probes = new Map()) {
+  function inspect(path) {
+    const stat = statSync(path)
+    const { size, mtimeMs: updated, ctimeMs } = stat
+    const key = digest([path, size, updated, ctimeMs].join('|'))
+    return { key, updated, size, ...inspectFile(probes, path, stat) }
+  }
   const files = new Map(),
     projects = [],
     captionVersions = [],
@@ -321,5 +285,9 @@ export function loadLibrary(root, dir, database, account) {
   if (database && dir && account?.id)
     loadReturns(database, dir, add, projects, captionVersions, warnings)
   captionVersions.sort((a, b) => b.updated - a.updated)
-  return { files, projects, assets, boards, warnings, captionVersions }
+  if (probes.size) {
+    const active = new Set(files.values())
+    for (const path of probes.keys()) if (!active.has(path)) probes.delete(path)
+  }
+  return { files, projects, assets, boards, warnings, captionVersions, probes }
 }

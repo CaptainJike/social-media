@@ -1,18 +1,13 @@
 import json
-import random
 import re
 from urllib.parse import parse_qs, urlparse
 from src.parsers.base_parser import BaseParser
-from configs.general_constants import USER_AGENT_PC
 
 
 class QuanminkgeParser(BaseParser):
     def __init__(self, real_url):
         super().__init__(real_url)
-        self.headers = {
-            "User-Agent": random.choice(USER_AGENT_PC),
-            "Referer": "https://kg.qq.com/",
-        }
+        self.headers = self.desktop_headers('https://kg.qq.com/')
         video_id = parse_qs(urlparse(self.real_url).query).get("s", [None])[0]
         if not video_id:
             return

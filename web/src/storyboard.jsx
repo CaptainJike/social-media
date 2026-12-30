@@ -18,12 +18,24 @@ import {
 } from 'lucide-react'
 import { ratios } from '../../modules/topics/preferences.mjs'
 import { preflight } from '../../modules/topics/preflight.mjs'
-import { api } from './scope'
-import { uploadAsset } from './asset-upload'
-import { Action, Select, IconButton, useApp, versions, versionLabel, Fold, Field, Hint } from './ui'
+import { api, uploadAsset } from './scope'
+import {
+  SearchBox,
+  textMatch,
+  Action,
+  Select,
+  IconButton,
+  useApp,
+  versions,
+  versionLabel,
+  Fold,
+  Field,
+  Hint,
+} from './ui'
 import { RuntimeTools } from './runtime'
 import './storyboard.css?lazy'
 
+const matchSource = textMatch((a) => [a.title, a.group])
 const scriptOf = (shots) => shots.map((s) => s.line).join('\n')
 const blank = (line = '', asset = '') => ({ line, visual: '', asset, offsetFrames: 0, frames: 90 })
 const seconds = (f) => +(f / 30).toFixed(3)
@@ -105,7 +117,10 @@ function Board({ episode: e, initial }) {
   const frames = shots.reduce((n, x) => n + x.frames, 0)
   const missing = shots.filter((x) => !byId.has(x.asset)).length
   const changed = script !== scriptOf(shots)
-  const check = preflight({ title: e.title, text: script, tags: '', options: s.options })
+  const check = React.useMemo(
+    () => preflight({ title: e.title, text: script, tags: '', options: s.options }),
+    [script, e.title, s.options],
+  )
   const locked = !!busy
   const selectedVideo = media?.video
   const current = outputs.filter((o) => o.revision === revision && o.available && !dirty)
@@ -242,9 +257,7 @@ function Board({ episode: e, initial }) {
   const options = React.useMemo(
     () =>
       sources
-        .filter(
-          (a) => !term || a.id === shot?.asset || (a.title + ' ' + a.group).toLowerCase().includes(term),
-        )
+        .filter((a) => a.id === shot?.asset || matchSource(a, term))
         .map((a) => (
           <option key={a.id} value={a.id}>
             {a.group} · {a.title}
@@ -489,10 +502,11 @@ function Board({ episode: e, initial }) {
                 </Action>
               )}
               {sources.length > 6 && (
-                <input
-                  aria-label="搜索画面素材"
+                <SearchBox
+                  type="text"
+                  label="搜索画面素材"
                   value={search}
-                  onChange={(ev) => filter(ev.target.value)}
+                  change={filter}
                   placeholder="搜索名称或工程"
                 />
               )}
@@ -521,7 +535,7 @@ function Board({ episode: e, initial }) {
               aria-label="剪辑画幅"
               disabled={locked}
               value={ratio}
-              onChange={(ev) => update({ ratio: ev.target.value })}
+              onValue={(ratio) => update({ ratio })}
               options={ratios.map(([key, label]) => [key, key === 'source' ? '跟随首镜' : label])}
             />
             <small>

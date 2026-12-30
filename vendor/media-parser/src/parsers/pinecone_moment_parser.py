@@ -67,10 +67,6 @@ class PineconeMomentParser(BaseParser):
         h5_audio = dubbing.get("h5_audio") or {}
         self.audio_url = h5_audio.get("audio_url") if self._valid_url(h5_audio.get("audio_url")) else None
 
-    @staticmethod
-    def _valid_url(url):
-        return isinstance(url, str) and url.startswith(("http://", "https://"))
-
     @classmethod
     def _unique(cls, urls):
         return list(dict.fromkeys(url for url in urls if cls._valid_url(url)))

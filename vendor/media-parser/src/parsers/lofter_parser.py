@@ -2,10 +2,10 @@ import json
 import re
 from utils.page import document, attr, meta
 from configs.general_constants import USER_AGENT_M
-from src.parsers.base_parser import BaseParser
+from src.parsers.base_parser import TextTitleParser
 
 
-class LofterParser(BaseParser):
+class LofterParser(TextTitleParser):
     """网易 LOFTER (乐乎) 社区解析器，支持二次元/同人/摄影等原画图集与短视频提取。"""
 
     def __init__(self, real_url):
@@ -121,6 +121,3 @@ class LofterParser(BaseParser):
                 src = img.get("src") or img.get("data-src")
                 if src and "lf127.net" in src and "ava" not in src:
                     self.image_list.append(src)
-
-    def get_title_content(self):
-        return self.title or ""

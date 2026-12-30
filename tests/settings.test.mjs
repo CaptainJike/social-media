@@ -1,6 +1,5 @@
-import { tempDir, listen, postJson } from './helpers.mjs'
+import { sampleMedia, tempDir, listen, postJson } from './helpers.mjs'
 import test from 'node:test'
-import { execFileSync } from 'node:child_process'
 import { setTimeout as pause } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync, readFileSync, renameSync, symlinkSync, readdirSync, copyFileSync, existsSync } from 'node:fs'
@@ -277,19 +276,7 @@ async function until(client, ready) {
   assert.fail(JSON.stringify([s.returns.status, s.captionVersions.map((v) => v.title), s.warnings]))
 }
 function clip(path, color, codec = 'libx264') {
-  execFileSync('ffmpeg', [
-    '-nostdin',
-    '-v',
-    'error',
-    '-y',
-    '-f',
-    'lavfi',
-    '-i',
-    'color=c=' + color + ':s=160x90:r=10:d=1',
-    '-c:v',
-    codec,
-    path,
-  ])
+  sampleMedia(path, 'color=c=' + color + ':s=160x90:r=10:d=1', null, codec)
 }
 test('Concat routes isolate accounts and versions, ignore partial inputs and catch up on restart', async (t) => {
   const root = temp(t),

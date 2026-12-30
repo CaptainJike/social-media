@@ -1,3 +1,5 @@
+import random
+from configs.general_constants import USER_AGENT_PC
 import re
 from src.utils.parser_transport import ParserSession
 from utils.page import document
@@ -23,6 +25,19 @@ class BaseParser:
         if referer:
             headers["Referer"] = referer
         return headers
+
+    @staticmethod
+    def desktop_headers(referer, *, json_type=False):
+        headers = {"User-Agent": random.choice(USER_AGENT_PC), "Referer": referer}
+        if json_type:
+            headers["Content-Type"] = "application/json; charset=UTF-8"
+        return headers
+
+    def get(self, url=None, *, headers=None, timeout=10, **options):
+        response = self.session.get(url or self.real_url, headers=headers or self.headers,
+                                    timeout=timeout, **options)
+        response.raise_for_status()
+        return response
 
     def json_headers(self):
         return {
@@ -79,6 +94,14 @@ class BaseParser:
     def get_subtitles(self):
         return self.subtitles
 
+    @staticmethod
+    def _valid_url(value):
+        return isinstance(value, str) and value.startswith(("http://", "https://"))
+
+    @staticmethod
+    def _unique(values):
+        return list(dict.fromkeys(value for value in values if value))
+
     def get_image_list(self):
         return self.image_list
 
@@ -87,9 +110,7 @@ class BaseParser:
 
     def fetch_html_content(self, timeout=5):
         try:
-            resp = self.session.get(self.real_url, headers=self.headers, timeout=timeout)
-            resp.raise_for_status()
-            self.html_content = resp.text
+            self.html_content = self.get(timeout=timeout).text
             return self.html_content
         except Exception:
             return None
@@ -100,6 +121,34 @@ class BaseParser:
             match = pattern.search(script.text or "")
             if match:
                 return match[1].rstrip(";").replace("undefined", "null")
+
+
+class TextTitleParser(BaseParser):
+    def get_title_content(self):
+        return self.title or ""
+
+
+class LandingPageParser(BaseParser):
+    def __init__(self, real_url):
+        super().__init__(real_url)
+        self.headers = self.json_headers()
+        self._parse_once()
+
+    def landing_page(self, url):
+        return self.get(url, headers={"User-Agent": self.USER_AGENT}, timeout=15)
+
+
+def strings_in(data):
+    """Iterate named JSON strings in document order, including nested arrays."""
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if isinstance(value, str):
+                yield key, value
+            elif isinstance(value, (dict, list)):
+                yield from strings_in(value)
+    elif isinstance(data, list):
+        for item in data:
+            yield from strings_in(item)
 
 
 def parse_lyrics(source, *, keep_plain=False):

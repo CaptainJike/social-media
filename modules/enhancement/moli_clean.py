@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 import torch
 from modules.enhancement.upscaler import load_model
+from modules.editor.video_common import raw_encoder
 from config.paths import REFERENCE
 
 parser = argparse.ArgumentParser()
@@ -58,50 +59,7 @@ def aligned(frame):
     return score > 0.72 and max(abs(x - 10), abs(y - 10)) <= 4
 
 
-enc = sp.Popen(
-    [
-        "ffmpeg",
-        "-v",
-        "error",
-        "-n",
-        "-f",
-        "rawvideo",
-        "-pix_fmt",
-        "bgr24",
-        "-s",
-        "1080x1920",
-        "-r",
-        str(fps),
-        "-i",
-        "-",
-        "-protocol_whitelist",
-        "file",
-        "-f",
-        "mov",
-        "-i",
-        str(src),
-        "-map",
-        "0:v",
-        "-map",
-        "1:a?",
-        "-c:v",
-        "libx264",
-        "-crf",
-        "15",
-        "-preset",
-        "fast",
-        "-threads",
-        "4",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:a",
-        "copy",
-        "-movflags",
-        "+faststart",
-        str(out),
-    ],
-    stdin=sp.PIPE,
-)
+enc = sp.Popen(raw_encoder(src, out, 1080, 1920, fps, threads=4), stdin=sp.PIPE)
 try:
     with torch.inference_mode():
         for i in range(total):

@@ -1,22 +1,25 @@
 import json
-import random
 import re
 from urllib.parse import unquote, urljoin
 
 from src.parsers.base_parser import BaseParser
-from configs.general_constants import USER_AGENT_PC
 
 
 class PipixiaParser(BaseParser):
     def __init__(self, real_url):
         super().__init__(real_url)
-        self.headers = {
-            "User-Agent": random.choice(USER_AGENT_PC),
-            "Referer": "https://h5.pipix.com/",
-        }
+        self.headers = self.desktop_headers('https://h5.pipix.com/')
         self.page_title = ""
         self.item = {}
         self.data = self.fetch_html_data()
+        item = self._get_item()
+        self.item = item if isinstance(item, dict) else {}
+        video = self.item.get("video")
+        self.video = video if isinstance(video, dict) else {}
+        self.title = self.page_title or None
+        self.description = self.item.get("content") or None
+        author = self.item.get("author") or {}
+        self.author = author.get("name", "") if isinstance(author, dict) else {}
 
     def _extract_item_from_html(self, html_text):
         """从 H5 页面中解析注入的 script JSON 数据"""
@@ -123,63 +126,22 @@ class PipixiaParser(BaseParser):
         except (KeyError, TypeError, IndexError):
             return {}
 
+    @staticmethod
+    def _url(media):
+        if isinstance(media, dict) and media.get("url_list"):
+            first = media["url_list"][0]
+            if isinstance(first, dict):
+                return first.get("url")
+
     def get_real_video_url(self):
-        try:
-            item = self._get_item()
-            video = item.get("video")
-            if not video or not isinstance(video, dict):
-                return None
-            for key in ("video_download", "video_high", "video_fallback", "video_mid", "video_low"):
-                v_obj = video.get(key)
-                if isinstance(v_obj, dict) and v_obj.get("url_list"):
-                    return v_obj["url_list"][0]["url"]
-            return None
-        except Exception:
-            return None
+        for key in ("video_download", "video_high", "video_fallback", "video_mid", "video_low"):
+            if url := self._url(self.video.get(key)):
+                return url
 
     def get_image_list(self):
-        try:
-            item = self._get_item()
-            images = []
-            note = item.get("note")
-            if isinstance(note, dict) and note.get("multi_image"):
-                for img in note["multi_image"]:
-                    if isinstance(img, dict) and img.get("url_list"):
-                        images.append(img["url_list"][0]["url"])
-            return images
-        except Exception:
-            return []
+        note = self.item.get("note")
+        items = note.get("multi_image") if isinstance(note, dict) else None
+        return [url for item in items or [] if (url := self._url(item))]
 
     def get_cover_photo_url(self):
-        try:
-            item = self._get_item()
-            cover = item.get("cover")
-            if isinstance(cover, dict) and cover.get("url_list"):
-                return cover["url_list"][0]["url"]
-            video = item.get("video")
-            if isinstance(video, dict):
-                cover_img = video.get("cover_image")
-                if isinstance(cover_img, dict) and cover_img.get("url_list"):
-                    return cover_img["url_list"][0]["url"]
-            return None
-        except Exception:
-            return None
-
-    def get_title_content(self):
-        return self.page_title or None
-
-    def get_description(self):
-        try:
-            item = self._get_item()
-            content = item.get("content", "")
-            return content or None
-        except Exception:
-            return None
-
-    def get_author_info(self):
-        try:
-            item = self._get_item()
-            author = item.get("author") or {}
-            return author.get("name", "")
-        except Exception:
-            return {}
+        return self._url(self.item.get("cover")) or self._url(self.video.get("cover_image"))

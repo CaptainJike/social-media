@@ -2,10 +2,10 @@ import json
 import re
 from utils.page import document
 from configs.general_constants import USER_AGENT_M
-from src.parsers.base_parser import BaseParser
+from src.parsers.base_parser import TextTitleParser
 
 
-class DewuParser(BaseParser):
+class DewuParser(TextTitleParser):
     """得物 App 社区动态解析器，支持无水印原画视频、图文图集、标题与作者信息提取。"""
 
     def __init__(self, real_url):
@@ -88,6 +88,3 @@ class DewuParser(BaseParser):
         if match:
             return match.group(1).strip()
         return None
-
-    def get_title_content(self):
-        return self.title or ""

@@ -1,4 +1,5 @@
-import { tempDir, listen, postJson } from './helpers.mjs'
+import { videoSource } from '../modules/editor/inspection.mjs'
+import { sampleMedia, tempDir, listen, postJson } from './helpers.mjs'
 import test from 'node:test'
 import { withEditor } from '../integrations/editor-mcp.mjs'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -8,6 +9,24 @@ import { join, dirname } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { server } from '../server/main.mjs'
 import { backup, restore } from '../tools/backup.mjs'
+
+test('video probes stay local and invalidate on file replacement', async (t) => {
+  function library(width) {
+    const path = join(tempDir(t, 'probe-'), 'same.mp4')
+    const lib = { probes: new Map(), files: new Map([['same', path]]), assets: [{ type: 'video', url: '/media/same' }] }
+    const write = w => sampleMedia(path, 'color=s=' + w + 'x90:r=10:d=1')
+    write(width)
+    return { read: async () => (await videoSource(lib, 'same')).info.width, write, cache: () => lib.probes.get(path) }
+  }
+  const a = library(160), b = library(240)
+  assert.deepEqual(await Promise.all([a.read(), b.read()]), [160, 240])
+  const cached = a.cache()
+  assert.ok(cached)
+  await a.read()
+  assert.equal(a.cache(), cached)
+  a.write(320)
+  assert.deepEqual(await Promise.all([a.read(), b.read()]), [320, 240])
+})
 
 // Optional integration test with real local editors. Only touch generated, temporary projects.
 async function exportNative(native, root) {
@@ -105,34 +124,8 @@ test('shot order, cuts, silence, subtitle drafts and account isolation survive r
   const b = url + 'w/' + next.id + '/'
   const file = join(tmp, 'sample.mp4'),
     image = join(tmp, 'image.png')
-  execFileSync('ffmpeg', [
-    '-v',
-    'error',
-    '-f',
-    'lavfi',
-    '-i',
-    'testsrc2=size=320x180:rate=30:duration=2',
-    '-f',
-    'lavfi',
-    '-i',
-    'sine=frequency=610:duration=2',
-    '-c:v',
-    'libx264',
-    '-c:a',
-    'aac',
-    file,
-  ])
-  execFileSync('ffmpeg', [
-    '-v',
-    'error',
-    '-f',
-    'lavfi',
-    '-i',
-    'color=c=red:s=200x300',
-    '-frames:v',
-    '1',
-    image,
-  ])
+  sampleMedia(file, 'testsrc2=size=320x180:rate=30:duration=2', 'sine=frequency=610:duration=2')
+  sampleMedia(image, 'color=c=red:s=200x300', null, null)
   const [id, other] = await Promise.all([episode(a), episode(b)])
   const [clip, again] = await Promise.all([upload(a, file), upload(b, file)])
   const still = await upload(a, image)

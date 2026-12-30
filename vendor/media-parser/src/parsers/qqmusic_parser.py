@@ -61,13 +61,7 @@ class QQMusicParser(BaseParser):
     def _parse_page(self):
         """抓取页面 HTML 并尝试解析 SSR 数据，用于补充元数据或识别短链。"""
         try:
-            response = self.session.get(
-                self.real_url,
-                headers=self.headers,
-                allow_redirects=True,
-                timeout=10,
-            )
-            response.raise_for_status()
+            response = self.get()
             self.html_content = response.text
             final_url = response.url or self.real_url
         except Exception:
@@ -119,12 +113,10 @@ class QQMusicParser(BaseParser):
 
     def _fetch_song_data(self):
         """调用 QQ 音乐 PC Web 协议接口获取歌曲信息、音频播放地址及歌词。"""
-        numeric_id = 0
-        if self.songid:
-            try:
-                numeric_id = int(self.songid)
-            except (ValueError, TypeError):
-                numeric_id = 0
+        try:
+            numeric_id = int(self.songid or 0)
+        except (ValueError, TypeError):
+            numeric_id = 0
 
         payload = {
             "comm": {
@@ -222,22 +214,8 @@ class QQMusicParser(BaseParser):
                 "param": {
                     "vidlist": [self.vid],
                     "required": [
-                        "vid",
-                        "type",
-                        "sid",
-                        "cover_pic",
-                        "duration",
-                        "singers",
-                        "video_pay",
-                        "hint",
-                        "code",
-                        "msg",
-                        "name",
-                        "desc",
-                        "playcnt",
-                        "pubdate",
-                        "isfav",
-                        "gmid",
+                        "vid", "type", "sid", "cover_pic", "duration", "singers", "video_pay",
+                        "hint", "code", "msg", "name", "desc", "playcnt", "pubdate", "isfav", "gmid",
                     ],
                 },
             },
@@ -267,8 +245,8 @@ class QQMusicParser(BaseParser):
         if not self.author and video.get("uploader_nick"):
             self.author = video.get("uploader_nick") or ""
 
-    @staticmethod
-    def _extract_streams(stream_data):
+    @classmethod
+    def _extract_streams(cls, stream_data):
         streams = []
         for kind in ("mp4", "hls"):
             for item in stream_data.get(kind) or []:
@@ -277,15 +255,12 @@ class QQMusicParser(BaseParser):
                 candidates = item.get("url") or item.get("freeflow_url") or item.get("comm_url") or []
                 if isinstance(candidates, str):
                     candidates = [candidates]
-                url = next(
-                    (value for value in candidates if isinstance(value, str) and value.startswith(("http://", "https://"))),
-                    None,
-                )
-                if not url and isinstance(item.get("m3u8"), str) and item["m3u8"].startswith(("http://", "https://")):
+                url = next(filter(cls._valid_url, candidates), None)
+                if not url and cls._valid_url(item.get("m3u8")):
                     url = item["m3u8"]
                 if url:
                     quality = item.get("filetype") or item.get("newFileType") or item.get("fileSize") or 0
                     streams.append((quality, url))
 
         streams.sort(key=lambda value: value[0], reverse=True)
-        return list(dict.fromkeys(url for _, url in streams))
+        return cls._unique(url for _, url in streams)

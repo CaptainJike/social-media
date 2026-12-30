@@ -27,6 +27,7 @@ modules/editor/editor.js
 modules/editor/frame.mjs
 modules/editor/inspection.mjs
 modules/editor/moli_hud.py
+modules/editor/probe.mjs
 modules/editor/subtitle_files.py
 modules/editor/timeline.mjs
 modules/editor/video_common.py
@@ -196,7 +197,6 @@ vendor/media-parser/utils/web_fetcher.py
 web/src/accounts.css
 web/src/accounts.jsx
 web/src/agenda.jsx
-web/src/asset-upload.js
 web/src/breakdowns.css
 web/src/breakdowns.jsx
 web/src/captions.css

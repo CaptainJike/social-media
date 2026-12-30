@@ -164,7 +164,8 @@ export function server(
   const returns = account.id ? monitor(sql, dir) : null
   let rendering = false,
     lib
-  const refresh = () => (lib = loadLibrary(root, dir, sql, account))
+  const probes = new Map()
+  const refresh = () => (lib = loadLibrary(root, dir, sql, account, probes))
   const current = () => lib ?? refresh()
   const profile = () => sql.prepare('SELECT platform,audience,style,revision FROM profile').get()
   const settings = () => preferences(sql, account)

@@ -1,8 +1,7 @@
-import { tempDir, listen, chromePage, postJson as send } from './helpers.mjs'
+import { sampleMedia, tempDir, listen, chromePage, postJson as send } from './helpers.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { execFileSync } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
 import { server } from '../server/main.mjs'
@@ -145,17 +144,7 @@ test('browser: empty install, create, switch, account-specific profile, edit and
   await click('取消')
   await p.goto(second + '#assets')
   const video = join(dir, 'synthetic.mp4')
-  execFileSync('ffmpeg', [
-    '-v',
-    'error',
-    '-f',
-    'lavfi',
-    '-i',
-    'color=c=navy:s=128x96:d=1:r=12',
-    '-c:v',
-    'libx264',
-    video,
-  ])
+  sampleMedia(video, 'color=c=navy:s=128x96:d=1:r=12')
   await p.locator('input[type=file]').setInputFiles(video)
   await p.getByText('synthetic.mp4', { exact: true }).first().waitFor()
   await p.goto(second + '#captions')

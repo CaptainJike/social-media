@@ -1,10 +1,10 @@
 import re
 from urllib.parse import parse_qs, urlparse
 from configs.general_constants import USER_AGENT_M
-from src.parsers.base_parser import BaseParser
+from src.parsers.base_parser import TextTitleParser
 
 
-class ButterflyAIParser(BaseParser):
+class ButterflyAIParser(TextTitleParser):
     """星绘 AI (ButterflyAI / 字节跳动豆包家族) 解析器，支持无水印原画图集与视频生成作品提取。"""
 
     def __init__(self, real_url):
@@ -126,6 +126,3 @@ class ButterflyAIParser(BaseParser):
         self.cover_url = artwork.get("cover_image_url") or artwork.get("cover_url")
         if not self.cover_url and rendering_video:
             self.cover_url = rendering_video.get("cover_image_url")
-
-    def get_title_content(self):
-        return self.title or ""

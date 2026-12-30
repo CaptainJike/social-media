@@ -1,7 +1,6 @@
 """MoliCat fixed-camera H3 clean plate. Preserve the original raster, timing and audio."""
 
 import argparse
-import json
 import subprocess as sp
 import sys
 from pathlib import Path
@@ -9,7 +8,7 @@ from pathlib import Path
 import cv2 as cv
 import numpy as np
 from PIL import Image, ImageFilter
-from modules.editor.video_common import verify_playable
+from modules.editor.video_common import MOV, container, raw_encoder, verify_playable
 
 from config.paths import REFERENCE
 
@@ -18,28 +17,11 @@ RW, RH = 512, 288
 RECT = (188, 216, 502, 270)
 FORMAT_ERROR = "请使用海螺 H3 原片（768 × 1344、24 fps、固定机位 MP4）"
 MATCH_ERROR = "右下角与茉莉母图不匹配或机位变化，已停止修复"
-MOV = ["-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0"]
 
 
-def inspect_source(path):
+def inspect_source(path, data=None):
     try:
-        result = sp.run(
-            [
-                "ffprobe",
-                "-v",
-                "error",
-                *MOV,
-                "-show_entries",
-                "stream=codec_type,width,height,avg_frame_rate,r_frame_rate,nb_frames,duration,pix_fmt",
-                "-of",
-                "json",
-                str(path),
-            ],
-            capture_output=True,
-            timeout=12,
-            check=True,
-        )
-        streams = json.loads(result.stdout)["streams"]
+        streams = (container(path, timeout=12) if data is None else data)["streams"]
         video = next(s for s in streams if s["codec_type"] == "video")
         frames = int(video["nb_frames"])
         if (
@@ -165,62 +147,10 @@ def restore(src, out):
         cv.resize(alpha, (RW // 2, RH // 2), interpolation=cv.INTER_AREA)
     ] * 2
     decode = [
-        "ffmpeg",
-        "-nostdin",
-        "-v",
-        "error",
-        "-xerror",
-        *MOV,
-        "-i",
-        str(src),
-        "-map",
-        "0:v:0",
-        "-f",
-        "rawvideo",
-        "-pix_fmt",
-        "yuv420p",
-        "pipe:1",
+        "ffmpeg", "-nostdin", "-v", "error", "-xerror", *MOV, "-i", str(src),
+        "-map", "0:v:0", "-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1",
     ]
-    encode = [
-        "ffmpeg",
-        "-n",
-        "-v",
-        "error",
-        "-f",
-        "rawvideo",
-        "-s",
-        f"{W}x{H}",
-        "-pix_fmt",
-        "yuv420p",
-        "-r",
-        "24",
-        "-i",
-        "pipe:0",
-        *MOV,
-        "-i",
-        str(src),
-        "-map",
-        "0:v:0",
-        "-map",
-        "1:a:0?",
-        "-map_metadata",
-        "1",
-        "-c:v",
-        "libx264",
-        "-crf",
-        "12",
-        "-preset",
-        "medium",
-        "-threads",
-        "5",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:a",
-        "copy",
-        "-movflags",
-        "+faststart",
-        str(out),
-    ]
+    encode = raw_encoder(src, out, W, H, 24, plate=True)
     try:
         with (
             sp.Popen(decode, stdout=sp.PIPE) as dec,
@@ -242,8 +172,9 @@ def restore(src, out):
             enc.stdin.close()
             if dec.stdout.read(1) or dec.wait() or enc.wait():
                 raise ValueError("视频编码失败或帧数异常")
-        check = verify_playable(out)
-        if inspect_source(out) != info or check["nb_frames"] != total:
+        output = container(out, timeout=12)
+        check = verify_playable(out, output)
+        if inspect_source(out, output) != info or check["nb_frames"] != total:
             raise ValueError("输出音视频轨或帧数不符")
     except Exception:
         out.unlink(missing_ok=True)

@@ -1,4 +1,5 @@
-import { spawn, execFileSync } from 'node:child_process'
+import { sampleMedia } from './helpers.mjs'
+import { spawn } from 'node:child_process'
 import { mkdirSync, copyFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { registry } from '../storage/accounts.mjs'
@@ -26,28 +27,8 @@ export function seed(data) {
       )
       const base = join(dir, 'renders', version)
       mkdirSync(base, { recursive: true })
-      execFileSync('ffmpeg', [
-        '-loglevel',
-        'error',
-        '-f',
-        'lavfi',
-        '-i',
-        'color=c=navy:s=320x180:d=1:r=12',
-        '-c:v',
-        'libx264',
-        join(base, 'preview.mp4'),
-      ])
-      execFileSync('ffmpeg', [
-        '-loglevel',
-        'error',
-        '-f',
-        'lavfi',
-        '-i',
-        'color=c=blue:s=180x320',
-        '-frames:v',
-        '1',
-        join(base, 'cover.png'),
-      ])
+      sampleMedia(join(base, 'preview.mp4'), 'color=c=navy:s=320x180:d=1:r=12')
+      sampleMedia(join(base, 'cover.png'), 'color=c=blue:s=180x320', null, null)
       const second = join(dir, 'renders', 'b'.repeat(36))
       mkdirSync(second)
       copyFileSync(join(base, 'preview.mp4'), join(second, 'preview.mp4'))

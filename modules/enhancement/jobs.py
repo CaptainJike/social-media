@@ -15,7 +15,7 @@ from pathlib import Path
 
 from flask import Flask, g, abort, jsonify, request, send_file
 from modules.editor import drafts
-from modules.editor.video_common import probe
+from modules.editor.video_common import MOV, h264, probe
 from storage import drafts as store
 
 TMP: Path | None = None
@@ -223,38 +223,9 @@ def prepare(key, source, info, branded, config):
             code, lines = execute(
                 key,
                 [
-                    "ffmpeg",
-                    "-nostdin",
-                    "-v",
-                    "error",
-                    "-n",
-                    "-protocol_whitelist",
-                    "file",
-                    "-f",
-                    "mov",
-                    "-enable_drefs",
-                    "0",
-                    "-i",
-                    str(source),
-                    "-map",
-                    "0:v:0",
-                    "-map",
-                    "0:a:0?",
-                    "-vf",
-                    fit_filter(config["ratio"]),
-                    "-c:v",
-                    "libx264",
-                    "-crf",
-                    "16",
-                    "-preset",
-                    "fast",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-c:a",
-                    "aac",
-                    "-movflags",
-                    "+faststart",
-                    str(final),
+                    "ffmpeg", "-nostdin", "-v", "error", "-n", *MOV, "-i", str(source),
+                    "-map", "0:v:0", "-map", "0:a:0?", "-vf", fit_filter(config["ratio"]),
+                    *h264(final, crf=16, audio="aac"),
                 ],
             )
         if job["status"] == "cancelled":

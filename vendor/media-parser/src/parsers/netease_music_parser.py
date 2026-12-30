@@ -5,7 +5,7 @@ import json
 import re
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from src.parsers.base_parser import BaseParser, parse_lyrics
+from src.parsers.base_parser import strings_in, BaseParser, parse_lyrics
 
 
 class NeteaseMusicParser(BaseParser):
@@ -49,9 +49,7 @@ class NeteaseMusicParser(BaseParser):
 
     def _request_json(self, url, params=None):
         try:
-            response = self.session.get(url, params=params, headers=self.headers, timeout=10)
-            response.raise_for_status()
-            payload = response.json()
+            payload = self.get(url, params=params).json()
             return payload if isinstance(payload, dict) else {}
         except Exception:
             return {}
@@ -180,51 +178,25 @@ class NeteaseMusicParser(BaseParser):
         )
         self.subtitles = parse_lyrics((payload.get("lrc") or {}).get("lyric"))
 
-    def _fetch_initial_props(self, url, user_agent):
+    def _page_json(self, url, agent, pattern, *, event=False):
         try:
-            response = self.session.get(
-                url,
-                headers={"User-Agent": user_agent, "Referer": "https://music.163.com/"},
-                allow_redirects=True,
-                timeout=10,
-            )
-            response.raise_for_status()
-            self.html_content = response.text
+            headers = {"User-Agent": agent, "Referer": "https://music.163.com/"}
+            body = self.get(url, headers=headers).text
+            if not event:
+                self.html_content = body
+            match = re.search(pattern, body or "", re.DOTALL)
+            if match:
+                return json.loads(html.unescape(match[1]) if event else match[1])
         except Exception:
-            return {}
-        match = re.search(
-            r"window\.__INITIAL_PROPS__\s*=\s*(\{.*?\})\s*</script>",
-            self.html_content or "",
-            re.DOTALL,
-        )
-        if not match:
-            return {}
-        try:
-            return json.loads(match.group(1))
-        except json.JSONDecodeError:
-            return {}
+            pass
+        return {}
+
+    def _fetch_initial_props(self, url, user_agent):
+        return self._page_json(url, user_agent, r"window\.__INITIAL_PROPS__\s*=\s*(\{.*?\})\s*</script>")
 
     def _fetch_event_data(self, url):
-        try:
-            response = self.session.get(
-                url,
-                headers={"User-Agent": self.DESKTOP_UA, "Referer": "https://music.163.com/"},
-                timeout=10,
-            )
-            response.raise_for_status()
-        except Exception:
-            return {}
-        match = re.search(
-            r'<textarea[^>]+id="event-data"[^>]*>\s*(.*?)\s*</textarea>',
-            response.text or "",
-            re.DOTALL,
-        )
-        if not match:
-            return {}
-        try:
-            return json.loads(html.unescape(match.group(1)))
-        except json.JSONDecodeError:
-            return {}
+        pattern = r'<textarea[^>]+id="event-data"[^>]*>\s*(.*?)\s*</textarea>'
+        return self._page_json(url, self.DESKTOP_UA, pattern, event=True)
 
     def _set_author(self, profile):
         if not isinstance(profile, dict):
@@ -271,22 +243,8 @@ class NeteaseMusicParser(BaseParser):
 
     @classmethod
     def _extract_nested_video_urls(cls, value):
-        found = []
-        if isinstance(value, dict):
-            for key, child in value.items():
-                if "url" in key.lower() and cls._valid_url(child) and child.lower().split("?", 1)[0].endswith((".mp4", ".mov", ".m3u8")):
-                    found.append(child)
-                else:
-                    found.extend(cls._extract_nested_video_urls(child))
-        elif isinstance(value, list):
-            for child in value:
-                found.extend(cls._extract_nested_video_urls(child))
-        return cls._unique(found)
-
-    @staticmethod
-    def _valid_url(value):
-        return isinstance(value, str) and value.startswith(("http://", "https://"))
-
-    @staticmethod
-    def _unique(values):
-        return list(dict.fromkeys(value for value in values if value))
+        return cls._unique(
+            url for key, url in strings_in(value)
+            if "url" in key.lower() and cls._valid_url(url)
+            and url.lower().split("?", 1)[0].endswith((".mp4", ".mov", ".m3u8"))
+        )

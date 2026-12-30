@@ -25,7 +25,21 @@ import {
   Wallet,
 } from 'lucide-react'
 import { scope } from './scope'
-import { Action, Select, useApp, Field, Modal, IconButton, Empty, clock, Fold, Hint, Tabs } from './ui'
+import {
+  SearchBox,
+  textMatch,
+  Action,
+  Select,
+  useApp,
+  Field,
+  Modal,
+  IconButton,
+  Empty,
+  clock,
+  Fold,
+  Hint,
+  Tabs,
+} from './ui'
 import { Analyze, ModelSettings, Report, topicFrom, request } from './distill'
 import { Galaxy } from './galaxy'
 import './knowledge.css?lazy'
@@ -92,6 +106,15 @@ function sampleText(rows, kind) {
     ),
   ].join('\n\n')
 }
+const matchSource = textMatch((n) => [n.title, n.kind, n.sample?.author, n.tags])
+const matchCard = textMatch((n) => [
+  n.kind,
+  n.title,
+  n.body,
+  n.tags,
+  ...Object.values(n.analysis || {}).filter((v) => typeof v === 'string'),
+])
+
 function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }) {
   const [analyzing, lock] = useState(false)
   const { notify } = useApp()
@@ -120,12 +143,14 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
   const [query, search] = useState('')
   const distill = kind === author || kind === video
   const selected = sources.map((k) => index.get(k)).filter(Boolean)
-  const list = [...index.values()].filter(
-    (n) =>
-      n.key !== initial.key &&
-      (!distill || n.sample) &&
-      !sources.includes(n.key) &&
-      [n.title, n.kind, n.sample?.author, n.tags].join(' ').toLowerCase().includes(query.toLowerCase()),
+  const term = query.toLowerCase()
+  const list = useMemo(
+    () =>
+      [...index.values()].filter(
+        (n) =>
+          n.key !== initial.key && (!distill || n.sample) && !sources.includes(n.key) && matchSource(n, term),
+      ),
+    [index, initial.key, distill, sources, term],
   )
   const valid =
     selected.length === sources.length &&
@@ -206,10 +231,11 @@ function CardForm({ initial, index, kinds, save, busy, close, ai, change, done }
         ))}
         {sources.length < (kind === video ? 1 : 20) && (
           <>
-            <input
-              aria-label="查找来源"
+            <SearchBox
+              type="text"
+              label="查找来源"
               value={query}
-              onChange={(e) => search(e.target.value)}
+              change={search}
               placeholder={distill ? '按标题或作者查找口播' : '按标题、类型或标签查找'}
             />
             <select
@@ -509,6 +535,10 @@ export function Knowledge({ atlas = false, id, action }) {
     [kind, filter] = useState(''),
     [tab, select] = useState('全部')
   const [limit, more] = useState(18)
+  const reset = (set) => (value) => {
+    set(value)
+    more(18)
+  }
   useLoad(
     [s, tick],
     (signal) => {
@@ -534,30 +564,22 @@ export function Knowledge({ atlas = false, id, action }) {
       ),
     [index],
   )
+  const term = query.trim().toLowerCase()
   const matches = useMemo(
     () =>
       nodes.filter(
         (n) =>
           (tab === '全部' || (tab === '我的卡片' ? n.sources : n.pinned)) &&
           (!kind || n.kind === kind) &&
-          [
-            n.kind,
-            n.title,
-            n.body,
-            n.tags,
-            ...Object.values(n.analysis || {}).filter((v) => typeof v === 'string'),
-          ]
-            .join(' ')
-            .toLowerCase()
-            .includes(query.trim().toLowerCase()),
+          matchCard(n, term),
       ),
-    [nodes, query, kind, tab],
+    [nodes, term, kind, tab],
   )
   const focus = useMemo(() => {
     if (routeNode || !nodes.length) return routeNode
-    const degree = new Map()
-    for (const [a, b] of data.edges) for (const k of [a, b]) degree.set(k, (degree.get(k) || 0) + 1)
-    const connected = nodes.filter((n) => degree.has(n.key))
+    const linked = new Set()
+    for (const [a, b] of data.edges) linked.add(a).add(b)
+    const connected = nodes.filter((n) => linked.has(n.key))
     return connected.find((n) => typeOf(n) === 'project') || connected[0] || nodes[0]
   }, [routeNode, nodes, data])
   const [seed] = useState(Math.random)
@@ -666,32 +688,18 @@ export function Knowledge({ atlas = false, id, action }) {
           <Inspector {...{ node, links, open, save, busy, index }} form={edit} />
         </div>
       )}
-      <Tabs
-        options={['全部', '我的卡片', '收藏']}
-        value={tab}
-        change={(key) => {
-          select(key)
-          more(18)
-        }}
-      />
+      <Tabs options={['全部', '我的卡片', '收藏']} value={tab} change={reset(select)} />
       <div className="section toolbar lookup">
-        <input
-          type="search"
-          aria-label="搜索知识库"
+        <SearchBox
+          label="搜索知识库"
           value={query}
           placeholder="搜索标题、内容、作者或标签"
-          onChange={(e) => {
-            search(e.target.value)
-            more(18)
-          }}
+          change={reset(search)}
         />
         <Select
           aria-label="筛选知识类型"
           value={kind}
-          onChange={(e) => {
-            filter(e.target.value)
-            more(18)
-          }}
+          onValue={reset(filter)}
           empty="全部类型"
           options={[...new Set([...data.kinds, ...nodes.map((n) => n.kind)])]}
         />

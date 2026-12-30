@@ -1,18 +1,12 @@
-import random
 from requests import RequestException
 from utils.web_fetcher import UrlParser
 from src.parsers.base_parser import BaseParser
-from configs.general_constants import USER_AGENT_PC
 
 
 class PipigaoxiaoParser(BaseParser):
     def __init__(self, url):
         super().__init__(url)
-        self.headers = {
-            "content-type": "application/json; charset=UTF-8",
-            'User-Agent': random.choice(USER_AGENT_PC),
-            'referer': self.real_url
-        }
+        self.headers = self.desktop_headers(self.real_url, json_type=True)
         params = {"mid": "null", "pid": int(UrlParser.get_video_id(url)), "type": "post"}
         try:
             response = self.session.post(

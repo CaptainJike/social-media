@@ -4,115 +4,65 @@ import { collectionIssue, isValidSource } from './dates.mjs'
 export { localDay, collectionIssue, isValidSource } from './dates.mjs'
 export { reviewLabel } from './labels.mjs'
 
+function dimension(key, label, weight, min, question, descriptions) {
+  const middle = min ?? 50
+  const bands = ['90–100', '70–89', middle + '–69', '0–' + (middle - 1)]
+  const rubric = descriptions.map((text, i) => [bands[i], text])
+  return { key, label, weight, min, question, rubric }
+}
+
 export const topicDimensions = [
-  {
-    key: 'demand',
-    label: '用户需求',
-    weight: 20,
-    min: 60,
-    question: '用户为什么要看？',
-    rubric: [
-      ['90–100', '高频刚需或强热点痛点，有明确搜索/提问证据'],
-      ['70–89', '目标人群普遍关心，有可验证的同类反馈'],
-      ['60–69', '有一定兴趣，但需求偏弱或场景较窄'],
-      ['0–59', '需求模糊或仅创作者自嗨（未过门槛，暂缓）'],
-    ],
-  },
-  {
-    key: 'fit',
-    label: '账号匹配',
-    weight: 15,
-    min: 60,
-    question: '为什么适合这个账号做？',
-    rubric: [
-      ['90–100', '高度契合账号定位、人设与核心系列，可延续更新'],
-      ['70–89', '符合目标粉丝兴趣，能强化账号辨识度'],
-      ['60–69', '基本沾边，但需调整叙述视角贴合账号'],
-      ['0–59', '偏离定位，容易造成人群发散（未过门槛，暂缓）'],
-    ],
-  },
-  {
-    key: 'emotion',
-    label: '情绪传播',
-    weight: 15,
-    min: null,
-    question: '用户为什么愿意分享？',
-    rubric: [
-      ['90–100', '强共鸣/反差/惊叹/焦虑化解，天然具备转发理由'],
-      ['70–89', '有清晰情绪钩子，适合讨论或转发给朋友'],
-      ['50–69', '情绪平缓，主要靠实用信息支撑'],
-      ['0–49', '平淡陈述，缺乏记忆点'],
-    ],
-  },
-  {
-    key: 'value',
-    label: '内容价值',
-    weight: 15,
-    min: 50,
-    question: '看完能获得什么？',
-    rubric: [
-      ['90–100', '可直接照做的结论/方案/新视角，收藏价值极高'],
-      ['70–89', '信息完整可靠，能帮观众做判断或避坑'],
-      ['50–69', '有一定启发，但论据或实操细节偏薄'],
-      ['0–49', '缺少增量信息或结论空泛（未过门槛，需补内容）'],
-    ],
-  },
-  {
-    key: 'differentiation',
-    label: '原创差异化',
-    weight: 15,
-    min: 50,
-    question: '为什么值得看我们的版本？',
-    rubric: [
-      ['90–100', '独到视角、一手实测、强角色演绎或全新视觉表达'],
-      ['70–89', '有明显改编重组、本土案例或对比拆解'],
-      ['50–69', '结构清晰但观点与常见版本接近'],
-      ['0–49', '同质化复述或搬运感重（未过门槛，需重设角度）'],
-    ],
-  },
-  {
-    key: 'growth',
-    label: '涨粉潜力',
-    weight: 10,
-    min: null,
-    question: '看完为什么愿意关注？',
-    rubric: [
-      ['90–100', '明确展示账号独特能力，能形成系列追更预期'],
-      ['70–89', '观众会期待下一期同类内容或方法更新'],
-      ['50–69', '单条可看但缺乏持续关注理由'],
-      ['0–49', '一次性消费，难以转化为粉丝'],
-    ],
-  },
-  {
-    key: 'timeliness',
-    label: '时效趋势',
-    weight: 5,
-    min: null,
-    question: '为什么现在做？',
-    rubric: [
-      ['90–100', '正值发酵期或关键节点，窗口清晰'],
-      ['70–89', '近期热议或常青趋势正在上升'],
-      ['50–69', '常青选题，不受发布时间强限制'],
-      ['0–49', '明显过气或已错失讨论窗口'],
-    ],
-  },
-  {
-    key: 'interaction',
-    label: '互动潜力',
-    weight: 5,
-    min: null,
-    question: '为什么愿意参与讨论？',
-    rubric: [
-      ['90–100', '天然存在观点选择、经验补充或吐槽空间'],
-      ['70–89', '容易引发评论提问或投票站队'],
-      ['50–69', '可设计轻互动引导，但自发讨论一般'],
-      ['0–49', '看完即走，缺少讨论抓手'],
-    ],
-  },
+  dimension('demand', '用户需求', 20, 60, '用户为什么要看？', [
+    '高频刚需或强热点痛点，有明确搜索/提问证据',
+    '目标人群普遍关心，有可验证的同类反馈',
+    '有一定兴趣，但需求偏弱或场景较窄',
+    '需求模糊或仅创作者自嗨（未过门槛，暂缓）',
+  ]),
+  dimension('fit', '账号匹配', 15, 60, '为什么适合这个账号做？', [
+    '高度契合账号定位、人设与核心系列，可延续更新',
+    '符合目标粉丝兴趣，能强化账号辨识度',
+    '基本沾边，但需调整叙述视角贴合账号',
+    '偏离定位，容易造成人群发散（未过门槛，暂缓）',
+  ]),
+  dimension('emotion', '情绪传播', 15, null, '用户为什么愿意分享？', [
+    '强共鸣/反差/惊叹/焦虑化解，天然具备转发理由',
+    '有清晰情绪钩子，适合讨论或转发给朋友',
+    '情绪平缓，主要靠实用信息支撑',
+    '平淡陈述，缺乏记忆点',
+  ]),
+  dimension('value', '内容价值', 15, 50, '看完能获得什么？', [
+    '可直接照做的结论/方案/新视角，收藏价值极高',
+    '信息完整可靠，能帮观众做判断或避坑',
+    '有一定启发，但论据或实操细节偏薄',
+    '缺少增量信息或结论空泛（未过门槛，需补内容）',
+  ]),
+  dimension('differentiation', '原创差异化', 15, 50, '为什么值得看我们的版本？', [
+    '独到视角、一手实测、强角色演绎或全新视觉表达',
+    '有明显改编重组、本土案例或对比拆解',
+    '结构清晰但观点与常见版本接近',
+    '同质化复述或搬运感重（未过门槛，需重设角度）',
+  ]),
+  dimension('growth', '涨粉潜力', 10, null, '看完为什么愿意关注？', [
+    '明确展示账号独特能力，能形成系列追更预期',
+    '观众会期待下一期同类内容或方法更新',
+    '单条可看但缺乏持续关注理由',
+    '一次性消费，难以转化为粉丝',
+  ]),
+  dimension('timeliness', '时效趋势', 5, null, '为什么现在做？', [
+    '正值发酵期或关键节点，窗口清晰',
+    '近期热议或常青趋势正在上升',
+    '常青选题，不受发布时间强限制',
+    '明显过气或已错失讨论窗口',
+  ]),
+  dimension('interaction', '互动潜力', 5, null, '为什么愿意参与讨论？', [
+    '天然存在观点选择、经验补充或吐槽空间',
+    '容易引发评论提问或投票站队',
+    '可设计轻互动引导，但自发讨论一般',
+    '看完即走，缺少讨论抓手',
+  ]),
 ]
 
 export const v2Weights = Object.fromEntries(topicDimensions.map((d) => [d.key, d.weight]))
-export const v2Labels = Object.fromEntries(topicDimensions.map((d) => [d.key, d.label]))
 export const legacyWeights = {
   demand: 20,
   emotion: 15,
@@ -148,6 +98,8 @@ export function gradeFor(score) {
   return { grade: found[1], action: found[2] }
 }
 
+const reason = { demand: '需求', fit: '账号匹配', value: '价值', differentiation: '差异化' }
+const fix = { value: '需补内容', differentiation: '需重设角度' }
 const validScore = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100
 
 export function evaluateCandidate(row, { now = new Date(), maxAgeDays = 14 } = {}) {
@@ -185,14 +137,7 @@ export function evaluateCandidate(row, { now = new Date(), maxAgeDays = 14 } = {
     if (dim.min == null) continue
     const val = row[dim.key]
     if (validScore(val) && val < dim.min) {
-      const msg =
-        dim.key === 'demand'
-          ? '需求不足（<60），暂缓'
-          : dim.key === 'fit'
-            ? '账号匹配不足（<60），暂缓'
-            : dim.key === 'value'
-              ? '价值不足（<50），需补内容'
-              : '差异化不足（<50），需重设角度'
+      const msg = reason[dim.key] + '不足（<' + dim.min + '），' + (fix[dim.key] || '暂缓')
       gateFailures.push(msg)
       flags.push(msg)
     }

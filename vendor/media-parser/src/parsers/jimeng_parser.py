@@ -1,10 +1,10 @@
 import re
 from urllib.parse import parse_qs, urlparse
 
-from src.parsers.base_parser import BaseParser
+from src.parsers.base_parser import LandingPageParser
 
 
-class JimengParser(BaseParser):
+class JimengParser(LandingPageParser):
     """解析即梦 AI 视频分享。"""
 
     API_URL = "https://jimeng.jianying.com/mweb/v1/get_item_info"
@@ -17,12 +17,6 @@ class JimengParser(BaseParser):
         "Chrome/123.0.0.0 Safari/537.36"
     )
 
-    def __init__(self, real_url):
-        super().__init__(real_url)
-        self.headers = self.json_headers()
-
-        self._parse_once()
-
     def _parse_once(self):
         try:
             target_url = self.real_url
@@ -30,13 +24,7 @@ class JimengParser(BaseParser):
 
             # 若为短链或尚未提取到 ID，跟随重定向获取真实落地页长链与页面内容
             if not item_id or "/s/" in target_url:
-                response = self.session.get(
-                    target_url,
-                    headers={"User-Agent": self.USER_AGENT},
-                    allow_redirects=True,
-                    timeout=15,
-                )
-                response.raise_for_status()
+                response = self.landing_page(target_url)
                 target_url = str(response.url) if hasattr(response, "url") and isinstance(response.url, str) else target_url
                 if not item_id:
                     item_id = self._extract_item_id(target_url)
@@ -115,24 +103,22 @@ class JimengParser(BaseParser):
         images = detail.get("image_infos") or detail.get("image_list") or detail.get("images")
         image_list = _images(images, None if primary_video else cover_url, variants=True)
         primary_video = cls._sanitize_video_url(primary_video)
-        video_list = []
-        if primary_video:
-            video_list.append(primary_video)
-        if isinstance(transcoded, dict):
-            for item in transcoded.values():
-                if isinstance(item, dict) and item.get("video_url"):
-                    u = cls._sanitize_video_url(item["video_url"])
-                    if u and u not in video_list:
-                        video_list.append(u)
+        videos = [primary_video]
+        videos.extend(cls._sanitize_video_url(item["video_url"]) for item in transcoded.values()
+                      if isinstance(item, dict) and item.get("video_url"))
+        return cls._result(common.get("title"), common.get("description"), author.get("name"),
+                           primary_video, cls._unique(videos), cover_url, image_list)
 
+    @staticmethod
+    def _result(title, desc, author, primary, videos, cover, images):
         return {
-            "title": common.get("title") or None,
-            "desc": common.get("description") or None,
-            "video_url": primary_video,
-            "video_list": video_list,
-            "cover_url": cover_url,
-            "author": author.get("name") or "",
-            "image_list": image_list,
+            "title": title or None,
+            "desc": desc or None,
+            "video_url": primary,
+            "video_list": videos,
+            "cover_url": cover,
+            "author": author or "",
+            "image_list": images,
         }
 
     @classmethod
@@ -157,17 +143,8 @@ class JimengParser(BaseParser):
         title = meta.get("title") or creation.get("prompt") or page_info.get("title") or None
         desc = meta.get("description") or creation.get("desc") or page_info.get("desc") or None
 
-        author_name = user_info.get("name") or user_info.get("nickname") or ""
-
-        return {
-            "title": title,
-            "desc": desc,
-            "video_url": primary_video,
-            "video_list": video_list,
-            "cover_url": cover_url,
-            "author": author_name,
-            "image_list": image_list,
-        }
+        return cls._result(title, desc, user_info.get("name") or user_info.get("nickname"),
+                           primary_video, video_list, cover_url, image_list)
 
     @staticmethod
     def _sanitize_video_url(url):

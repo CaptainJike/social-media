@@ -1,36 +1,18 @@
 #!/usr/bin/env python3
-"""
-Shared video plumbing for the pipeline: probing, output limits, encoder
-selection and playability verification.
-
-Everything here exists to guarantee one thing: whatever we hand back is a
-file that actually plays. The pipeline previously multiplied dimensions
-blindly, which produced a 4304x7712 @ 120fps H.264 file — past the 4096px
-width limit of Apple's hardware H.264 decoder, so macOS fell back to software
-decode and the file was effectively unplayable.
-"""
+"""Shared local container, codec and playback checks, including legacy editing entry points."""
 
 import json
 import subprocess
+from functools import cache
 from pathlib import Path
 
-# ── Output limits ────────────────────────────────────────────────────────────
-# 3840 keeps the long edge inside 4K and, critically, keeps width under the
-# 4096px hardware-decode ceiling for H.264 on Apple Silicon. Above that the
-# GPU decoder bails and playback falls back to software.
-MAX_DIM = 3840
-# Delivery platforms (YouTube/IG/TikTok) top out at 60. Beyond that we'd burn
-# encode time on frames nothing will ever show.
-MAX_FPS = 60
-# H.264 in yuv420p requires even dimensions.
-_MIN_DIM = 2
+# Keep H.264 inside the Apple hardware decoder limit and yuv420p dimensions even.
+MAX_DIM, MAX_FPS = 3840, 60
+MOV = ["-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0"]
 
 
-def _even(n) -> int:
-    n = int(round(n))
-    if n % 2:
-        n -= 1
-    return max(_MIN_DIM, n)
+def _even(n):
+    return max(2, round(n) // 2 * 2)
 
 
 def fit_dims(w: int, h: int, max_dim: int = MAX_DIM) -> tuple[int, int]:
@@ -44,45 +26,25 @@ def clamp_fps(fps: float, max_fps: float = MAX_FPS) -> float:
 
 
 def effective_multiplier(fps: float, requested: int) -> int:
-    """Largest interpolation multiplier <= requested that stays within the fps ceiling.
-
-    Returns 1 when the source is already at/above the ceiling, meaning
-    interpolation should be skipped entirely.
-    """
+    """Return 1 to skip interpolation at or above the frame-rate limit."""
     for m in (requested, 2):
         if m <= requested and fps * m <= MAX_FPS:
             return m
     return 1
 
 
-# ── Probing ──────────────────────────────────────────────────────────────────
+def container(path, timeout=None):
+    fields = ("stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,"
+              "duration,nb_frames,pix_fmt:format=duration")
+    return json.loads(subprocess.check_output(
+        ["ffprobe", "-v", "error", *MOV, "-show_entries", fields, "-of", "json", str(path)],
+        stderr=subprocess.PIPE, timeout=timeout,
+    ))
 
 
-def probe(path) -> dict:
-    """Return width, height, fps, nb_frames, duration, audio codec (or None)."""
-    result = subprocess.run(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-protocol_whitelist",
-            "file",
-            "-f",
-            "mov",
-            "-enable_drefs",
-            "0",
-            "-show_streams",
-            "-show_format",
-            "-of",
-            "json",
-            str(path),
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    data = json.loads(result.stdout)
-
+def probe(path, data=None) -> dict:
+    if data is None:
+        data = container(path)
     video = next((s for s in data["streams"] if s["codec_type"] == "video"), None)
     if video is None:
         raise RuntimeError(f"No video stream in {path}")
@@ -109,55 +71,44 @@ def probe(path) -> dict:
     }
 
 
-# ── Encoding ─────────────────────────────────────────────────────────────────
+def h264(target, *, crf=15, preset="fast", threads=None, audio="copy"):
+    return [
+        "-c:v", "libx264", "-preset", preset, "-crf", str(crf),
+        *(["-threads", str(threads)] if threads else []),
+        "-pix_fmt", "yuv420p", "-c:a", audio, "-movflags", "+faststart", str(target),
+    ]
 
-_vt_cache: bool | None = None
+
+def raw_encoder(source, target, width, height, rate, *, threads=5, plate=False):
+    """Encode painted frames, mapping audio from the original local movie."""
+    return [
+        "ffmpeg", "-nostdin", "-v", "error", "-n",
+        "-f", "rawvideo", "-pix_fmt", "yuv420p" if plate else "bgr24",
+        "-s", f"{width}x{height}", "-r", str(rate), "-i", "pipe:0",
+        *MOV, "-i", str(source),
+        "-map", "0:v:0", "-map", "1:a:0?" if plate else "1:a?",
+        *(["-map_metadata", "1"] if plate else []),
+        *h264(target, threads=threads, crf=12 if plate else 15, preset="medium" if plate else "fast"),
+    ]
 
 
+@cache
 def has_videotoolbox() -> bool:
-    """True if Apple's hardware H.264 encoder is usable."""
-    global _vt_cache
-    if _vt_cache is None:
-        try:
-            out = subprocess.run(
-                ["ffmpeg", "-hide_banner", "-encoders"],
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout
-            _vt_cache = "h264_videotoolbox" in out
-        except Exception:
-            _vt_cache = False
-    return _vt_cache
+    try:
+        encoders = subprocess.check_output(
+            ["ffmpeg", "-hide_banner", "-encoders"], stderr=subprocess.PIPE
+        )
+        return b"h264_videotoolbox" in encoders
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def video_encode_args() -> list:
-    """Codec flags that produce a universally playable H.264 stream.
-
-    Hardware encoding is preferred not because it is dramatically faster at
-    these sizes, but because it keeps CPU free so the machine stays usable
-    while a long job runs.
-    """
-    if has_videotoolbox():
-        codec = ["-c:v", "h264_videotoolbox", "-q:v", "60"]
-    else:
-        codec = ["-c:v", "libx264", "-crf", "18", "-preset", "medium"]
+    codec = (["-c:v", "h264_videotoolbox", "-q:v", "60"] if has_videotoolbox()
+             else ["-c:v", "libx264", "-crf", "18", "-preset", "medium"])
     return codec + [
-        "-profile:v",
-        "high",
-        "-pix_fmt",
-        "yuv420p",
-        # Tag colour so players don't guess and wash the picture out.
-        "-color_primaries",
-        "bt709",
-        "-color_trc",
-        "bt709",
-        "-colorspace",
-        "bt709",
-        # Put the moov atom up front so playback can start before the whole
-        # file is read — large files otherwise appear to hang on open.
-        "-movflags",
-        "+faststart",
+        "-profile:v", "high", "-pix_fmt", "yuv420p", "-color_primaries", "bt709",
+        "-color_trc", "bt709", "-colorspace", "bt709", "-movflags", "+faststart",
     ]
 
 
@@ -170,16 +121,13 @@ def audio_args(src_codec: str | None) -> list:
     return ["-c:a", "aac", "-b:a", "192k"]
 
 
-# ── Verification ─────────────────────────────────────────────────────────────
-
-
-def verify_playable(path) -> dict:
+def verify_playable(path, data=None) -> dict:
     """Decode-test the finished file. Raises if it isn't genuinely playable."""
     path = Path(path)
     if not path.exists() or path.stat().st_size == 0:
         raise RuntimeError(f"Output missing or empty: {path}")
 
-    info = probe(path)
+    info = probe(path, data)
 
     if info["width"] > 4096:
         raise RuntimeError(

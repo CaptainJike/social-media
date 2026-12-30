@@ -1,5 +1,5 @@
 import { localDate } from '../../modules/topics/dates.mjs'
-import { coversFor, findId, sourceVideos, forEpisode, pendingReviews } from './versions.mjs'
+import { perSnapshot, coversFor, findId, sourceVideos, forEpisode, pendingReviews } from './versions.mjs'
 export { projectFor, versions, latestExports } from './versions.mjs'
 import React, { createContext, useState, useContext, useEffect, useRef } from 'react'
 import {
@@ -193,18 +193,22 @@ export function IconButton({ label, className = '', children, ...props }) {
 export function TabButton({ active, ...props }) {
   return <Action aria-pressed={active} className={active ? 'active' : ''} {...props} />
 }
-export function Tabs({ options, value, change, label, children, className = 'tabs' }) {
+export function Tabs({ options, value, change, label, children, className = 'tabs', disabled, ...props }) {
   return (
-    <div className={className}>
-      {options.map((key) => (
-        <TabButton key={key} active={value === key} onClick={() => change(key)}>
-          {label ? label(key) : key}
-        </TabButton>
-      ))}
+    <div className={className} {...props}>
+      {options.map((option) => {
+        const [key, title] = Array.isArray(option) ? option : [option, label ? label(option) : option]
+        return (
+          <TabButton key={key} active={value === key} disabled={disabled} onClick={() => change(key)}>
+            {title}
+          </TabButton>
+        )
+      })}
       {children}
     </div>
   )
 }
+
 export function NewTopicButton({ primary = true }) {
   const { edit } = useApp()
   return (
@@ -255,6 +259,24 @@ export function Modal({ title, close, children, wide, onSubmit, formClass, submi
   )
 }
 // Accept simple labels, [value, label, optional key] pairs, or records with an id and title.
+export function SearchBox({ label, value, change, ...props }) {
+  return (
+    <input
+      type="search"
+      aria-label={label}
+      value={value}
+      onChange={(e) => change(e.target.value)}
+      {...props}
+    />
+  )
+}
+
+// Index immutable rows on the first nonempty search. A replaced row never inherits another account's text.
+export function textMatch(fields) {
+  const key = perSnapshot((row) => fields(row).join(' ').toLowerCase())
+  return (row, term) => !term || key(row).includes(term)
+}
+
 export function Select({ options, empty, onValue, onChange, ...props }) {
   return (
     <select {...props} onChange={onValue ? (e) => onValue(e.target.value) : onChange}>

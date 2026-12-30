@@ -2,18 +2,13 @@
 
 from urllib.parse import parse_qs, urlparse
 
-from src.parsers.base_parser import BaseParser
+from src.parsers.base_parser import LandingPageParser
 
 
-class XiaoyunqueParser(BaseParser):
+class XiaoyunqueParser(LandingPageParser):
     """通过小云雀官方接口解析 xiaoyunque.jianying.com 分享链接。"""
 
     API_URL = "https://xiaoyunque.jianying.com/luckycat/cn/jianying/campaign/v1/pippit/share/landing_page"
-
-    def __init__(self, real_url):
-        super().__init__(real_url)
-        self.headers = self.json_headers()
-        self._parse_once()
 
     def _parse_once(self):
         try:
@@ -23,13 +18,7 @@ class XiaoyunqueParser(BaseParser):
 
             if not qdict and "/s/" in parsed.path:
                 target_fetch_url = url if url.endswith('/') else f"{url}/"
-                response = self.session.get(
-                    target_fetch_url,
-                    headers={"User-Agent": self.USER_AGENT},
-                    allow_redirects=True,
-                    timeout=15,
-                )
-                response.raise_for_status()
+                response = self.landing_page(target_fetch_url)
                 parsed = urlparse(response.url)
                 qdict = {k: v[0] for k, v in parse_qs(parsed.query).items()}
 

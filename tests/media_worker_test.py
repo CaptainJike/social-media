@@ -23,6 +23,30 @@ def flight(asset):
 
 
 class MediaWorkerTest(unittest.TestCase):
+    def test_nested_media(self):
+        from src.parsers.netease_music_parser import NeteaseMusicParser
+        from src.parsers.qianwen_parser import QianwenParser
+
+        data = {"session": {"record_list": [{"query": {"text": "demo"}}]},
+                "images": ["https://example.test/demo.png"],
+                "items": [{"url": CDN}, {"downloadUrl": CDN}, {"url": "https://example.test/other.jpg"}]}
+        parser = QianwenParser("")
+        parser._extract_from_data(data)
+        self.assertEqual(parser.title, "demo")
+        self.assertEqual(parser.image_list, data["images"])
+        self.assertEqual(parser.video_list, [CDN])
+        self.assertEqual(NeteaseMusicParser._extract_nested_video_urls(data), [CDN])
+
+    def test_multipart(self):
+        from src.parsers.bilibili_parser import BilibiliParser
+
+        parts = [CDN, CDN + "?part=2"]
+        results = [{"pages": [{"cid": 1}, {"cid": 2}]}] + [{"durl": [{"url": url}]} for url in parts]
+        with patch.object(BilibiliParser, "_api", side_effect=results) as api:
+            data = m.fields(BilibiliParser("https://example.test/video/BVdemo"))
+        self.assertEqual((data["video_url"], data["video_list"]), (CDN, parts))
+        self.assertEqual(api.call_count, 3)
+
     def test_article_media(self):
         from src.parsers.wechat_mp_parser import WechatMpParser, videos
 

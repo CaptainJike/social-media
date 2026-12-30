@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import uuid
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -18,7 +19,7 @@ from flask import Blueprint, abort, jsonify, request, send_file
 from modules.editor.subtitle_files import write_files
 from modules.editor.moli_hud import HUD
 from PIL import Image
-from modules.editor.video_common import probe
+from modules.editor.video_common import probe, raw_encoder
 
 from storage import drafts as storage
 from storage.drafts import load, store
@@ -167,11 +168,23 @@ def check_timeline(doc, cues):
             raise ValueError("每句至少保留 0.2 秒")
 
 
+@lru_cache(maxsize=32)
+def _dimensions(path, signature):
+    info = probe(path)
+    return info["width"], info["height"]
+
+
+def dimensions(key):
+    path = folder(key) / "clean.mp4"
+    s = path.stat()
+    return _dimensions(path, (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns))
+
+
 @api.get("/<key>")
 def project(key):
     doc = load(key)
-    info = probe(folder(key) / "clean.mp4")
-    return jsonify(**doc, width=info["width"], height=info["height"], manual=manual_track(doc))
+    w, h = dimensions(key)
+    return jsonify(**doc, width=w, height=h, manual=manual_track(doc))
 
 
 @api.get("/<key>/video")
@@ -192,10 +205,9 @@ def save(key):
             raise ValueError("手动分句最多 2000 句")
         cues = [validate(c) for c in data["cues"]]
         check_timeline(doc, cues)
-        info = probe(folder(key) / "clean.mp4")
         doc.update(
             cues=cues,
-            style=style(data["style"], info["width"], info["height"]),
+            style=style(data["style"], *dimensions(key)),
             updated=time.time(),
             rev=doc["rev"] + 1,
         )
@@ -231,44 +243,7 @@ def encode(src, target, cues, config, state):
     if fps <= 0 or total <= 0:
         video.release()
         raise ValueError("无法读取底片")
-    cmd = [
-        "ffmpeg",
-        "-nostdin",
-        "-loglevel",
-        "error",
-        "-n",
-        "-f",
-        "rawvideo",
-        "-pix_fmt",
-        "bgr24",
-        "-s",
-        f"{width}x{height}",
-        "-r",
-        str(fps),
-        "-i",
-        "-",
-        "-i",
-        str(src),
-        "-map",
-        "0:v",
-        "-map",
-        "1:a?",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "fast",
-        "-crf",
-        "15",
-        "-threads",
-        "5",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:a",
-        "copy",
-        "-movflags",
-        "+faststart",
-        str(target),
-    ]
+    cmd = raw_encoder(src, target, width, height, fps)
     try:
         with subprocess.Popen(cmd, stdin=subprocess.PIPE) as enc:
             for i in range(total):

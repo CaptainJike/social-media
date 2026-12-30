@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlparse
 from utils.page import document
 
 from configs.general_constants import USER_AGENT_M
-from src.parsers.base_parser import BaseParser
+from src.parsers.base_parser import strings_in, BaseParser
 
 
 class YuanbaoParser(BaseParser):
@@ -25,12 +25,7 @@ class YuanbaoParser(BaseParser):
         if not self.real_url:
             return
         try:
-            response = self.session.get(
-                self.real_url,
-                headers=self.headers,
-                timeout=15,
-            )
-            response.raise_for_status()
+            response = self.get(timeout=15)
             self.real_url = response.url
 
             page = document(response.text)
@@ -162,27 +157,17 @@ class YuanbaoParser(BaseParser):
             )
 
     def _collect_direct_media(self, data):
-        """兼容独立图片/视频分享页及字段变体。"""
-        if isinstance(data, dict):
-            for key, value in data.items():
-                key_lower = str(key).lower()
-                if isinstance(value, str):
-                    url = self._valid_url(value)
-                    if not url:
-                        continue
-                    if any(token in key_lower for token in ("avatar", "icon", "logo", "target")):
-                        continue
-                    if "video" in key_lower or "playurl" in key_lower:
-                        self.video_list.append(url)
-                    elif "cover" in key_lower or "poster" in key_lower or "thumbnail" in key_lower:
-                        self.cover_url = self.cover_url or url
-                    elif key_lower in {"downloadurl", "imageurl", "image_url"}:
-                        self.image_list.append(url)
-                elif isinstance(value, (dict, list)):
-                    self._collect_direct_media(value)
-        elif isinstance(data, list):
-            for item in data:
-                self._collect_direct_media(item)
+        for key, value in strings_in(data):
+            key = key.lower()
+            url = self._valid_url(value)
+            if not url or any(k in key for k in ("avatar", "icon", "logo", "target")):
+                continue
+            if "video" in key or "playurl" in key:
+                self.video_list.append(url)
+            elif any(k in key for k in ("cover", "poster", "thumbnail")):
+                self.cover_url = self.cover_url or url
+            elif key in {"downloadurl", "imageurl", "image_url"}:
+                self.image_list.append(url)
 
     def _fetch_standalone_share_detail(self, page_props):
         path = urlparse(self.real_url).path
@@ -288,7 +273,3 @@ class YuanbaoParser(BaseParser):
             if url:
                 return url
         return None
-
-    @staticmethod
-    def _unique(values):
-        return list(dict.fromkeys(value for value in values if value))

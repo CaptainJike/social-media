@@ -1,48 +1,16 @@
-import { promisify } from 'node:util'
-import { execFile } from 'node:child_process'
+import { probe } from '../modules/editor/probe.mjs'
 import { createHash } from 'node:crypto'
 import { realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { discover } from '../integrations/exports.mjs'
 import { received, snapshot } from '../storage/returns.mjs'
 
-const run = promisify(execFile)
-async function probe(path, signal, webm) {
-  const { stdout, stderr } = await run(
-    'ffprobe',
-    [
-      '-v',
-      'error',
-      '-protocol_whitelist',
-      'file',
-      ...(webm ? ['-f', 'matroska'] : ['-f', 'mov', '-enable_drefs', '0']),
-      '-count_packets',
-      '-show_entries',
-      'stream=codec_type,width,height,avg_frame_rate,nb_frames,nb_read_packets:format=duration',
-      '-of',
-      'json',
-      path,
-    ],
-    { timeout: 120000, signal },
-  )
-  const { streams, format } = JSON.parse(stdout)
-  const v = streams.find((x) => x.codec_type === 'video')
-  if (
-    stderr.trim() ||
-    !(format.duration > 0 && v?.width && v.height && +v.nb_read_packets > 0) ||
-    (+v.nb_frames > 0 && +v.nb_frames !== +v.nb_read_packets)
-  )
-    throw Error('成片不完整')
-  const [a, b] = v.avg_frame_rate.split('/').map(Number)
-  return {
-    width: v.width,
-    height: v.height,
-    frames: +v.nb_read_packets,
-    duration: +format.duration,
-    fps: b ? +(a / b).toFixed(3) : null,
-    audio: streams.some((s) => s.codec_type === 'audio'),
-    size: statSync(path).size,
-  }
+async function verify(path, signal, webm) {
+  const { track, info } = await probe(path, { signal, webm, count: true, timeout: 120000 })
+  const frames = +track.nb_read_packets
+  if (!(info.duration > 0 && info.width && info.height && frames > 0) ||
+      (info.frames > 0 && info.frames !== frames)) throw Error('成片不完整')
+  return { ...info, frames, size: statSync(path).size }
 }
 
 // One serialized scanner per opened account. Restarting repeats discovery, not ingestion.
@@ -99,7 +67,7 @@ export function monitor(db, dir) {
           pending.add(episode)
           status = { pending: [...pending], issues: [...issues] }
           // Recheck the full binding and all sidecars after asynchronous copy and probe.
-          await snapshot(db, root, item, signal, probe, () =>
+          await snapshot(db, root, item, signal, verify, () =>
             discover(db, dir).items.some(
               (x) =>
                 x.episode === episode &&

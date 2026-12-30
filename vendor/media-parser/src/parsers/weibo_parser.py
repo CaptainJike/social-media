@@ -30,10 +30,7 @@ def mid_to_id(mid):
 class WeiboParser(BaseParser):
     def __init__(self, real_url):
         super().__init__(real_url)
-        self.headers = {
-            'User-Agent': random.choice(USER_AGENT_PC),
-            'referer': 'https://weibo.com/'
-        }
+        self.headers = self.desktop_headers('https://weibo.com/')
         self.video_oid = self._extract_video_oid()
         self.numeric_id = self._extract_id()
         self.post_data = self._fetch_post_data()
@@ -53,57 +50,20 @@ class WeiboParser(BaseParser):
         return None
 
     def _extract_id(self):
-        if not self.real_url:
-            return None
-
-        fid = (parse_qs(urlparse(self.real_url).query).get("fid") or [""])[0]
-        if match := re.fullmatch(r"\d+:([a-zA-Z0-9]+)", fid):
-            return match.group(1)
-
-        # 视频/直播页会从 video.weibo.com/show?fid=1034:... 跳转到
-        # weibo.com/tv/show/1034:... 或 weibo.com/l/wblive/p/show/1022:...
-        if match := re.search(r"/(?:tv/|l/wblive/p/)?show/\d+:([a-zA-Z0-9]+)", urlparse(self.real_url).path):
-            return match.group(1)
-        if match := re.search(r"/show/\d+:([a-zA-Z0-9]+)", self.real_url):
-            return match.group(1)
-
-        # PC / Mobile URL, like: weibo.com/123456789/O8yqz0I8Q or m.weibo.cn/7753941940/5332536008119716/qq
-        match = re.search(r'weibo\.(?:com|cn)/\d+/([a-zA-Z0-9]+)(?:/|\?|$)', self.real_url)
-        if match:
-            segment = match.group(1)
-            return segment if segment.isdigit() else mid_to_id(segment)
-
-        # Mobile / PC status or detail URL, like: m.weibo.cn/status/4921612... or weibo.com/detail/5331959570240710 or weibo.com/2/detail/5335826707778519
-        match = re.search(r'weibo\.(?:cn|com)/(?:\d+/)?(?:status/|detail/|statuses/show\?id=)([a-zA-Z0-9]+)', self.real_url)
-        if match:
-            segment = match.group(1)
-            return segment if segment.isdigit() else mid_to_id(segment)
-
-        # Query parameter fallback
-        match = re.search(r'id=(\d+)', self.real_url)
-        if match:
-            return match.group(1)
-
-        # Base62 Query parameter fallback
-        match = re.search(r'id=([a-zA-Z0-9]+)', self.real_url)
-        if match:
-            segment = match.group(1)
-            return segment if segment.isdigit() else mid_to_id(segment)
-
-        # Check for /O8yqz0I8Q in general
-        match = re.search(r'/([a-zA-Z0-9]{9})\b', self.real_url)
-        if match:
-            segment = match.group(1)
-            return segment if segment.isdigit() else mid_to_id(segment)
-
-        return None
+        if self.video_oid:
+            return self.video_oid.split(":", 1)[1]
+        for pattern in (
+            r"weibo\.(?:com|cn)/\d+/([a-zA-Z0-9]+)(?:/|\?|$)",
+            r"weibo\.(?:cn|com)/(?:\d+/)?(?:status/|detail/|statuses/show\?id=)([a-zA-Z0-9]+)",
+            r"id=(\d+)", r"id=([a-zA-Z0-9]+)", r"/([a-zA-Z0-9]{9})\b",
+        ):
+            if match := re.search(pattern, self.real_url or ""):
+                value = match[1]
+                return value if value.isdigit() else mid_to_id(value)
 
     def _fetch_post_data(self):
         if self.video_oid:
-            data = self._fetch_video_page_data()
-            if data:
-                return data
-            return {}
+            return self._fetch_video_page_data() or {}
 
         if not self.numeric_id:
             return {}
@@ -247,51 +207,28 @@ class WeiboParser(BaseParser):
         return {}
 
     def get_real_video_url(self):
-        try:
-            live_url = (
-                self.post_data.get('replay_origin_url')
-                or self.post_data.get('live_origin_hls_url')
-                or self.post_data.get('live_origin_flv_url')
-            )
-            if live_url:
-                return f"https:{live_url}" if live_url.startswith("//") else live_url
-
-            urls = self.post_data.get("urls", {})
-            if urls:
-                url = next((value for value in urls.values() if value), None)
-                if url:
-                    return f"https:{url}" if url.startswith("//") else url
-
-            # First try m.weibo.cn format
-            page_info = self.post_data.get('page_info', {})
-            media_info = page_info.get('media_info', {})
-
-            url = media_info.get('mp4_hd_url') or media_info.get('mp4_sd_url') or media_info.get('stream_url_hd') or media_info.get('stream_url')
+        item = self.post_data
+        for key in ("replay_origin_url", "live_origin_hls_url", "live_origin_flv_url"):
+            if url := item.get(key):
+                return "https:" + url if url.startswith("//") else url
+        for url in (item.get("urls") or {}).values():
             if url:
+                return "https:" + url if url.startswith("//") else url
+        info = (item.get("page_info") or {}).get("media_info") or {}
+        for key in ("mp4_hd_url", "mp4_sd_url", "stream_url_hd", "stream_url"):
+            if url := info.get(key):
+                return url
+        for entry in info.get("playback_list") or []:
+            if url := (entry.get("play_info") or {}).get("url"):
                 return url
 
-            playback_list = media_info.get('playback_list', [])
-            for pb in playback_list:
-                if 'play_info' in pb and pb['play_info'].get('url'):
-                    return pb['play_info']['url']
-        except Exception:
-            pass
-
-        return None
-
     def get_title_content(self):
-        return self.post_data.get('title') or None
+        return self.post_data.get("title") or None
 
     def get_description(self):
-        content = (
-            self.post_data.get('text_raw', '')
-            or self.post_data.get('text', '')
-            or self.post_data.get('content', '')
-            or self.post_data.get('title', '')
-        )
-        # Simple cleanup if there is HTML
-        content = re.sub(r'<[^>]+>', '', content)
-        return content or None
+        for field in ("text_raw", "text", "content", "title"):
+            if value := self.post_data.get(field):
+                return re.sub(r"<[^>]+>", "", value) or None
 
     @staticmethod
     def _strip_watermark_url(url):
@@ -302,53 +239,30 @@ class WeiboParser(BaseParser):
         return re.sub(r'(sinaimg\.cn/)(?:mw\d+|large|bmiddle|thumbnail|thumb\d+|woriginal|orj\d+|wap\d+)(/)', r'\1osj1080\2', url)
 
     def get_cover_photo_url(self):
-        try:
-            cover = self.post_data.get("cover") or self.post_data.get("cover_image")
-            if cover:
-                return self._strip_watermark_url(f"https:{cover}" if cover.startswith("//") else cover)
-            page_info = self.post_data.get('page_info', {})
-            if page_info and page_info.get('type') not in ('topic', 'search', 'place'):
-                if page_info.get('page_pic') and page_info['page_pic'].get('url'):
-                    return self._strip_watermark_url(page_info['page_pic']['url'])
-        except:
-            pass
-        return None
+        cover = self.post_data.get("cover") or self.post_data.get("cover_image")
+        page = self.post_data.get("page_info") or {}
+        if not cover and page.get("type") not in ("topic", "search", "place"):
+            cover = (page.get("page_pic") or {}).get("url")
+        return self._strip_watermark_url(cover)
 
     def get_image_list(self):
-        try:
-            pics = self.post_data.get('pics', [])
-            live_photo_list = self.post_data.get('live_photo', [])
-            if pics:
-                images = []
-                has_live_photo = any(p.get('type') == 'livephoto' or p.get('videoSrc') for p in pics) or bool(live_photo_list)
-                for idx, p in enumerate(pics):
-                    img_url = self._strip_watermark_url(p.get('large', {}).get('url') or p.get('url'))
-                    if not img_url:
-                        continue
-                    if has_live_photo:
-                        live_photo_url = p.get('videoSrc')
-                        if not live_photo_url and idx < len(live_photo_list):
-                            live_photo_url = live_photo_list[idx]
-                        images.append({
-                            'url': img_url,
-                            'live_photo_url': live_photo_url or None
-                        })
-                    else:
-                        images.append(img_url)
-                if images:
-                    return images
-            pic_ids = self.post_data.get('pic_ids', [])
-            if pic_ids:
-                return [f"https://wx1.sinaimg.cn/osj1080/{pid}.jpg" for pid in pic_ids]
-        except:
-            pass
-        return []
+        pics = self.post_data.get("pics") or []
+        clips = self.post_data.get("live_photo") or []
+        live = clips or any(p.get("type") == "livephoto" or p.get("videoSrc") for p in pics)
+        images = []
+        for index, pic in enumerate(pics):
+            url = self._strip_watermark_url((pic.get("large") or {}).get("url") or pic.get("url"))
+            if not url:
+                continue
+            if live:
+                clip = pic.get("videoSrc") or (clips[index] if index < len(clips) else None)
+                images.append({"url": url, "live_photo_url": clip or None})
+            else:
+                images.append(url)
+        return images or [
+            f"https://wx1.sinaimg.cn/osj1080/{pid}.jpg" for pid in self.post_data.get("pic_ids") or []
+        ]
 
     def get_author_info(self):
-        try:
-            user = self.post_data.get('user', {})
-            if not user and not self.post_data.get("author"):
-                return None
-            return user.get('screen_name', '') or user.get('screenName', '') or self.post_data.get("author", "")
-        except:
-            return None
+        user = self.post_data.get("user") or {}
+        return user.get("screen_name") or user.get("screenName") or self.post_data.get("author")

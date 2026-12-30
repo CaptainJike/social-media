@@ -3,22 +3,13 @@ import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { extname } from 'node:path'
 import { once } from 'node:events'
+import { movInput, probe } from './probe.mjs'
+export { movInput, streamsOf } from './probe.mjs'
 
 const exec = promisify(execFile)
 const size = 180 * 320
 const fps = 2
 const round = (value) => Math.round(value * 1000) / 1000
-
-export const movInput = ['-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0', '-i']
-
-export async function streamsOf(args, fields, signal, timeout = 12000) {
-  const { stdout } = await exec(
-    'ffprobe',
-    ['-v', 'error', '-show_entries', 'stream=' + fields, '-of', 'json', ...args],
-    { signal, timeout },
-  )
-  return JSON.parse(stdout).streams
-}
 
 export function mp4Output(target, quality = '15', preset = 'fast') {
   return [
@@ -52,23 +43,14 @@ export async function videoSource(lib, id, signal, selected) {
           lib.captionVersions.some(matches)),
     '请选择本账号已有的 MP4',
   )
-  const args = [...movInput, file]
-  const streams = await streamsOf(args, 'codec_type,width,height,duration,avg_frame_rate', signal)
-  const v = streams.find((x) => x.codec_type === 'video')
+  const { track: v, info, rate } = await probe(file, { cache: lib.probes, signal, timeout: 12000 })
   check(
     v && v.duration > 0 && v.duration <= 300 && v.width * v.height <= 4096 * 2160,
     '请选择时长不超过 5 分钟、分辨率不超过 4K 的有效视频',
   )
-  const [a, b] = v.avg_frame_rate.split('/').map(Number)
   return {
-    args,
-    info: {
-      width: v.width,
-      height: v.height,
-      duration: +v.duration,
-      rate: b ? round(a / b) : null,
-      audio: streams.some((x) => x.codec_type === 'audio'),
-    },
+    args: [...movInput, file],
+    info: { width: v.width, height: v.height, duration: +v.duration, rate: rate && round(rate), audio: info.audio },
   }
 }
 

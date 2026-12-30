@@ -1,8 +1,8 @@
+import { webmInput, probe } from '../modules/editor/probe.mjs'
 import { check, fail } from '../modules/input.mjs'
 import {
   spliceArgs,
   movInput as input,
-  streamsOf,
   mp4Output,
   videoSource,
 } from '../modules/editor/inspection.mjs'
@@ -16,12 +16,7 @@ import { pipeline } from 'node:stream/promises'
 
 const exec = promisify(execFile)
 async function inspect(file, signal) {
-  const [v] = await streamsOf(
-    ['-select_streams', 'v:0', ...input, file],
-    'width,height,duration,pix_fmt',
-    signal,
-    10000,
-  )
+  const { track: v } = await probe(file, { signal, timeout: 10000 })
   check(v && v.width * v.height <= 4096 * 2160 && +v.duration > 0, '无法读取视频规格')
   return v
 }
@@ -59,8 +54,7 @@ export async function assetVideo(
     if (splice) {
       args.push(...(await spliceArgs(lib, { asset, next }, signal)))
     } else if (returned) {
-      const source =
-        row.format === 'webm' ? ['-protocol_whitelist', 'file', '-f', 'matroska', '-i'] : input
+      const source = row.format === 'webm' ? webmInput : input
       args.push(
         ...source,
         mov,

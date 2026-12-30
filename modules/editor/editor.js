@@ -60,10 +60,14 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
       (100 * (Number(el.value) - Number(el.min))) / (Number(el.max) - Number(el.min) || 1) + '%',
     );
   }
-  function record(action = '') {
+  // An undo step replaces only the edited range. Split and merge swap one cue for two or vice versa.
+  function snapshot(at, count, remove) {
+    return { at, remove, active, style: { ...doc.style }, cues: structuredClone(doc.cues.slice(at, at + count)) };
+  }
+  function record(action = '', count = 1, remove = count) {
     const now = Date.now();
     if (!action || action !== lastAction || now - lastTime > 550) {
-      previous.push(structuredClone({ style: doc.style, cues: doc.cues, active }));
+      previous.push(snapshot(active, count, remove));
       if (previous.length > 70) previous.shift();
     }
     lastAction = action;
@@ -106,12 +110,13 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
   }
   function restore(from, to) {
     if (!from.length) return;
-    to.push(structuredClone({ style: doc.style, cues: doc.cues, active }));
     const state = from.pop();
+    const { at, remove, cues } = state;
+    to.push(snapshot(at, remove, cues.length));
     doc.style = state.style;
-    doc.cues = state.cues;
-    lastAction = '';
-    buildList();
+    doc.cues.splice(at, remove, ...cues);
+    if (remove !== cues.length) buildList();
+    else if (remove) row(at);
     selectCue(state.active, true);
     showStyle();
     updated();
@@ -230,23 +235,34 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     }
   }
 
-  function row(i) {
+  function row(i, building = false) {
     const c = doc.cues[i],
       label = cards[i].lastChild;
     label.replaceChildren();
+    const chars = Array.from(c.text);
     let prev = 0;
     for (const k of [...c.keys].sort((a, b) => a.lo - b.lo)) {
       const b = document.createElement('b');
-      const chars = Array.from(c.text);
       b.textContent = chars.slice(k.lo, k.hi).join('');
       label.append(chars.slice(prev, k.lo).join(''), b);
       prev = k.hi;
     }
-    label.append(Array.from(c.text).slice(prev).join('') || (c.mode === 'intentional_none' ? '本段无字' : !c.text ? '空白字幕' : ''));
-    cards[i].hidden = !c.text.toLowerCase().includes($('filter').value.trim().toLowerCase());
+    label.append(chars.slice(prev).join('') || (c.mode === 'intentional_none' ? '本段无字' : !c.text ? '空白字幕' : ''));
+    if (!building && $('filter').value) filterLines();
   }
+  function filterLines() {
+    const query = $('filter').value.trim().toLowerCase();
+    let total = 0;
+    cards.forEach((card, i) => {
+      const show = !query || doc.cues[i].text.toLowerCase().includes(query);
+      if (card.hidden === show) card.hidden = !show;
+      if (show) total++;
+    });
+    $('total').textContent = total + ' 句';
+  }
+  $('filter').oninput = filterLines;
   function buildList() {
-    $('lines').replaceChildren();
+    const lines = document.createDocumentFragment();
     cards.length = 0;
     doc.cues.forEach((c, i) => {
       const button = document.createElement('button'),
@@ -255,16 +271,13 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
       time.textContent = pad(i + 1) + '   ·   ' + tc(c.start);
       button.append(time, document.createElement('div'));
       button.onclick = () => selectCue(i, true);
-      $('lines').appendChild(button);
+      lines.append(button);
       cards.push(button);
-      row(i);
+      row(i, true);
     });
-    $('total').textContent = cards.filter((card) => !card.hidden).length + ' 句';
+    $('lines').replaceChildren(lines);
+    filterLines();
   }
-  $('filter').oninput = () => {
-    cards.forEach((_, i) => row(i));
-    $('total').textContent = cards.filter((card) => !card.hidden).length + ' 句';
-  };
   function selectCue(i, seek = false) {
     i = clamp(i, 0, cards.length - 1);
     if (cards[active]) cards[active].setAttribute('aria-current', 'false');
@@ -295,10 +308,13 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     record();
     if (c.mode === 'intentional_none') delete c.mode;
     else c.mode = 'intentional_none';
+    refreshCue();
+  };
+  function refreshCue() {
     row(active);
     showKeys();
     updated();
-  };
+  }
   function showKeys() {
     const c = current();
     $('silent').hidden = !!c.text.trim();
@@ -330,9 +346,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
         record();
         c.keys = c.keys.filter((x) => x !== k);
         selectedKey = null;
-        row(active);
-        showKeys();
-        updated();
+        refreshCue();
       };
       group.append(word, del);
       $('chips').append(group);
@@ -384,9 +398,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     video.pause();
     video.currentTime = Math.min(c.end - 0.001, start + 0.06);
     text.setSelectionRange(text.selectionEnd, text.selectionEnd);
-    row(active);
-    showKeys();
-    updated();
+    refreshCue();
   };
   text.onpaste = (event) => {
     const pasted = event.clipboardData?.getData('text/plain');
@@ -437,9 +449,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     delete c.mode;
     c.text = value;
     selectedKey = null;
-    row(active);
-    showKeys();
-    updated();
+    refreshCue();
   };
   text.oncompositionend = () => text.oninput({ isComposing: false });
   $('revert').onclick = () => {
@@ -467,7 +477,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     if (at - cue.start < 0.2 - 1e-8 || cue.end - at < 0.2 - 1e-8)
       return notify('请在本句中间分句，两侧至少各留 0.2 秒');
     if (doc.cues.length >= 2000) return notify('手动分句最多 2000 句');
-    record();
+    record('', 1, 2);
     const next = { start: at, end: cue.end, text: '', keys: [] };
     cue.end = at;
     for (const k of cue.keys) k.start = Math.min(k.start, at - 0.01);
@@ -480,7 +490,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
     if (!doc.manual || !next) return;
     if (cue.text.length + next.text.length > text.maxLength || cue.keys.length + next.keys.length > 12)
       return notify('合并后会超出每句 24 字或 12 个高亮的限制，请先精简');
-    record();
+    record('', 2, 1);
     const offset = Array.from(cue.text).length;
     cue.keys.push(...next.keys.map((k) => ({ ...k, lo: k.lo + offset, hi: k.hi + offset })));
     delete cue.mode;
@@ -503,7 +513,7 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
       .forEach((el) => el.setAttribute('aria-pressed', String(el.dataset.color === s.color)));
   }
   function adjust(data, action = '') {
-    record(action);
+    record(action, 0);
     Object.assign(doc.style, data);
     showStyle();
     updated();
@@ -578,8 +588,13 @@ export function mountEditor(root, { id, base = '/api', back = '/', studio, onErr
   };
   function track() {
     if (!doc) return;
-    const i = doc.cues.findIndex((c) => c.start <= video.currentTime && video.currentTime < c.end);
-    if (i >= 0 && i !== active) selectCue(i);
+    const t = video.currentTime;
+    const contains = (c) => c.start <= t && t < c.end;
+    // Only manual cues are guaranteed contiguous. Keep first-match semantics for ASR overlaps.
+    if (!doc.manual || !current() || !contains(current())) {
+      const i = doc.cues.findIndex(contains);
+      if (i >= 0 && i !== active) return selectCue(i);
+    }
     paint();
   }
   video.onseeked = track;

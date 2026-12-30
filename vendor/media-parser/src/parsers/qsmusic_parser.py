@@ -190,44 +190,26 @@ class QSMusicParser(BaseParser):
         if not isinstance(data, dict):
             return None
 
-        sentences = (
-            data.get("songMakerTeamSentences")
-            or data.get("sentences")
-            or data.get("lyrics")
-            or data.get("subtitles")
-        )
-        if isinstance(sentences, list) and sentences:
-            items = []
-            for line in sentences:
-                if isinstance(line, str) and line.strip():
-                    items.append({"text": line.strip()})
-                elif isinstance(line, dict):
-                    text = (
-                        line.get("text")
-                        or line.get("content")
-                        or line.get("sentence")
-                        or line.get("lyric")
-                    )
-                    if text:
-                        item = {"text": str(text).strip()}
-                        if "start_time" in line or "startTime" in line:
-                            item["start"] = line.get("start_time") or line.get("startTime")
-                        if "end_time" in line or "endTime" in line:
-                            item["end"] = line.get("end_time") or line.get("endTime")
-                        items.append(item)
-            if items:
-                return items
+        def first(row, *keys):
+            return next((row[k] for k in keys if row.get(k)), None)
 
-        lrc_content = (
-            data.get("lrc")
-            or data.get("lyric")
-            or data.get("lyrics_text")
-            or data.get("lyric_string")
-        )
-        if isinstance(lrc_content, str) and lrc_content.strip():
-            return parse_lyrics(lrc_content, keep_plain=True)
-
-        return None
+        lines = first(data, "songMakerTeamSentences", "sentences", "lyrics", "subtitles")
+        items = []
+        for line in lines if isinstance(lines, list) else []:
+            if isinstance(line, str) and line.strip():
+                items.append({"text": line.strip()})
+            elif isinstance(line, dict) and (text := first(line, "text", "content", "sentence", "lyric")):
+                item = {"text": str(text).strip()}
+                for key in ("start", "end"):
+                    snake, camel = key + "_time", key + "Time"
+                    if snake in line or camel in line:
+                        item[key] = line.get(snake) or line.get(camel)
+                items.append(item)
+        if items:
+            return items
+        lrc = first(data, "lrc", "lyric", "lyrics_text", "lyric_string")
+        if isinstance(lrc, str) and lrc.strip():
+            return parse_lyrics(lrc, keep_plain=True)
 
     def get_video_list(self):
         return [self.video_url] if self.video_url else []

@@ -12,6 +12,7 @@ import jieba
 import jieba.posseg as pos
 import numpy as np
 from modules.editor.subtitle_files import write_files
+from modules.editor.video_common import MOV
 from opencc import OpenCC
 
 jieba.setLogLevel(logging.WARNING)
@@ -291,30 +292,10 @@ def make_cues(words, duration):
 def transcribe(source):
     from faster_whisper import WhisperModel
 
-    pcm = subprocess.check_output(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-protocol_whitelist",
-            "file",
-            "-f",
-            "mov",
-            "-enable_drefs",
-            "0",
-            "-i",
-            str(source),
-            "-map",
-            "0:a:0",
-            "-f",
-            "f32le",
-            "-ac",
-            "1",
-            "-ar",
-            "16000",
-            "-",
-        ]
-    )
+    pcm = subprocess.check_output([
+        "ffmpeg", "-v", "error", *MOV, "-i", str(source), "-map", "0:a:0",
+        "-f", "f32le", "-ac", "1", "-ar", "16000", "-",
+    ])
     audio = np.frombuffer(pcm, np.float32).copy()
     if not audio.size or np.max(np.abs(audio)) < 0.0001:
         return []

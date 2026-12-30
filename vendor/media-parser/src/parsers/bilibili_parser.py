@@ -1,9 +1,7 @@
-import random
 import re
 
 import requests
 
-from configs.general_constants import USER_AGENT_PC
 from src.parsers.base_parser import BaseParser
 
 
@@ -18,15 +16,13 @@ class BilibiliParser(BaseParser):
 
     def __init__(self, real_url):
         super().__init__(real_url)
-        self.headers = {
-            "User-Agent": random.choice(USER_AGENT_PC),
-            "Referer": "https://www.bilibili.com/",
-        }
+        self.headers = self.desktop_headers('https://www.bilibili.com/')
         # B站 web-interface/view 接口对浏览器标识在特定网络环境下会返回 412，单独使用客户端标识
         self.view_headers = {
             "User-Agent": "okhttp/4.9.3",
             "Referer": "https://www.bilibili.com/",
         }
+
         def match(pattern, flags=0):
             found = re.search(pattern, real_url or "", flags)
             return found.group(1) if found else None
@@ -59,17 +55,23 @@ class BilibiliParser(BaseParser):
 
         if not self.bvid and self.dynamic_id:
             self.dynamic_info = self._fetch_dynamic_info(self.dynamic_id)
-            if bvid := self._extract_bvid_from_dynamic(self.dynamic_info):
-                self.bvid = bvid
+
+        def section(obj, key):
+            value = obj.get(key) if isinstance(obj, dict) else None
+            return value if isinstance(value, dict) else {}
+
+        self.modules = section(self.dynamic_info, "modules")
+        self.dynamic = section(self.modules, "module_dynamic")
+        self.major = section(self.dynamic, "major")
+        if self.major.get("type") == "MAJOR_TYPE_ARCHIVE":
+            self.bvid = section(self.major, "archive").get("bvid") or self.bvid
 
         self.video_info = self._fetch_video_info() if (self.bvid or self.aid) else {}
         self._play_info_by_cid = {}
 
     def _api(self, url, params, headers=None, field="data"):
         try:
-            response = self.session.get(url, params=params, headers=headers or self.headers, timeout=10)
-            response.raise_for_status()
-            result = response.json()
+            result = self.get(url, params=params, headers=headers).json()
             if result.get("code") == 0:
                 data = result.get(field)
                 if url == self.API_PGC_PLAYURL and not data:
@@ -85,18 +87,6 @@ class BilibiliParser(BaseParser):
             "Referer": "https://t.bilibili.com/",
         }
         return self._api(self.API_DYNAMIC_DETAIL, {"id": dynamic_id}, headers).get("item") or {}
-
-    @staticmethod
-    def _extract_bvid_from_dynamic(dynamic_info):
-        """从动态详情数据中提取关联的视频 BV 号。"""
-        major = (
-            dynamic_info.get("modules", {})
-            .get("module_dynamic", {})
-            .get("major", {})
-        )
-        if major.get("type") == "MAJOR_TYPE_ARCHIVE":
-            return major.get("archive", {}).get("bvid")
-        return None
 
     def _fetch_video_info(self):
         params = {"bvid": self.bvid} if self.bvid else {"aid": self.aid}
@@ -132,108 +122,57 @@ class BilibiliParser(BaseParser):
             self._play_info_by_cid[cid] = info
         return info
 
-    @staticmethod
-    def _get_durl(play_info):
-        durls = play_info.get("durl") or []
-        if not durls:
-            return None
-        return durls[0].get("url")
+    def _part_url(self, page):
+        parts = self._fetch_play_info(page.get("cid")).get("durl")
+        return parts[0].get("url") if parts else None
 
-    def _get_pages(self):
-        if self.bangumi_ep_info and self.bangumi_ep_info.get("cid"):
-            return [{"cid": self.bangumi_ep_info["cid"], "page": 1, "part": self.bangumi_ep_info.get("title") or ""}]
-        return self.video_info.get("pages") or []
-
-    def _get_dynamic_pics(self):
-        if not self.dynamic_info:
-            return []
-        major = (
-            self.dynamic_info.get("modules", {})
-            .get("module_dynamic", {})
-            .get("major", {})
-        )
-        pics = []
-        if opus := major.get("opus"):
-            for pic in opus.get("pics") or []:
-                if url := pic.get("url"):
-                    pics.append(url)
-        elif draw := major.get("draw"):
-            for item in draw.get("items") or []:
-                if url := item.get("src"):
-                    pics.append(url)
-        return pics
+    def get_image_list(self):
+        if opus := self.major.get("opus"):
+            items, field = opus.get("pics"), "url"
+        else:
+            items, field = (self.major.get("draw") or {}).get("items"), "src"
+        return [item[field] for item in items or [] if item.get(field)]
 
     def get_title_content(self):
-        if self.season_info and self.bangumi_ep_info:
-            s_title = self.season_info.get("title", "")
-            ep_title = self.bangumi_ep_info.get("title", "")
-            ep_long = self.bangumi_ep_info.get("long_title", "")
-            full_title = f"{s_title} {ep_title} {ep_long}".strip()
-            if full_title:
-                return full_title
-        if self.video_info:
-            return self.video_info.get("title") or None
-        if self.dynamic_info:
-            modules = self.dynamic_info.get("modules", {})
-            dynamic_mod = modules.get("module_dynamic", {})
-            major = dynamic_mod.get("major", {})
-            if opus := major.get("opus"):
-                return opus.get("title") or None
-        return None
+        episode = self.bangumi_ep_info
+        if episode and self.season_info:
+            title = " ".join((self.season_info.get("title", ""), episode.get("title", ""),
+                              episode.get("long_title", ""))).strip()
+            if title:
+                return title
+        item = self.video_info or self.major.get("opus") or {}
+        return item.get("title") or None
 
     def get_description(self):
-        if self.season_info:
-            return self.season_info.get("evaluate") or self.season_info.get("subtitle") or self.video_info.get("desc") or None
-        if self.video_info:
-            return self.video_info.get("desc") or None
-        if self.dynamic_info:
-            dynamic_mod = self.dynamic_info.get("modules", {}).get("module_dynamic", {})
-            major = dynamic_mod.get("major", {})
-            if opus := major.get("opus"):
-                return opus.get("summary", {}).get("text") or dynamic_mod.get("desc", {}).get("text") or None
-            return dynamic_mod.get("desc", {}).get("text") or None
-        return None
+        season = self.season_info
+        if season or self.video_info:
+            return season.get("evaluate") or season.get("subtitle") or self.video_info.get("desc") or None
+        summary = (self.major.get("opus") or {}).get("summary") or {}
+        return summary.get("text") or (self.dynamic.get("desc") or {}).get("text") or None
 
     def get_cover_photo_url(self):
         if self.bangumi_ep_info:
-            cover = self.bangumi_ep_info.get("cover") or self.season_info.get("cover", "")
+            cover = self.bangumi_ep_info.get("cover") or self.season_info.get("cover")
             if cover:
                 return cover
         if self.video_info:
             return self.video_info.get("pic", "")
-        if self.dynamic_info:
-            pics = self._get_dynamic_pics()
-            if pics:
-                return pics[0]
-        return ""
+        return next(iter(self.get_image_list()), "")
 
     def get_author_info(self):
         if up := self.season_info.get("up_info"):
             return up.get("uname")
-        if self.video_info:
-            return (self.video_info.get("owner") or {}).get("name")
-        return self.dynamic_info.get("modules", {}).get("module_author", {}).get("name")
+        owner = self.video_info.get("owner") if self.video_info else self.modules.get("module_author")
+        return (owner or {}).get("name")
 
     def get_real_video_url(self):
-        """返回首个分 P 的 B 站 CDN MP4 直链；该文件已包含音轨。"""
-        pages = self._get_pages()
-        if not pages:
-            return None
-        return self._get_durl(self._fetch_play_info(pages[0].get("cid")))
+        pages = self.video_info.get("pages") or []
+        if self.bangumi_ep_info.get("cid"):
+            return self._part_url(self.bangumi_ep_info)
+        return self._part_url(pages[0]) if pages else None
 
     def get_video_list(self):
-        """返回多分 P 视频的 CDN MP4 直链，单分 P 保持旧响应结构。"""
-        if self.video_info:
-            pages = self._get_pages()
-            if len(pages) <= 1:
-                return []
-            return [
-                url
-                for page in pages
-                if (url := self._get_durl(self._fetch_play_info(page.get("cid"))))
-            ]
-        return []
-
-    def get_image_list(self):
-        """返回动态或 Opus 帖中的原始图片列表。"""
-        return self._get_dynamic_pics()
+        pages = self.video_info.get("pages") or []
+        if len(pages) <= 1 or self.bangumi_ep_info.get("cid"):
+            return []
+        return [url for page in pages if (url := self._part_url(page))]

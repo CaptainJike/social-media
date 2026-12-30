@@ -10,8 +10,6 @@ import {
   Badge,
   Empty,
   Jump,
-  Modal,
-  Brief,
   projectFor,
   CanvasLink,
   versions,
@@ -28,29 +26,18 @@ import {
 import { collectionIssue } from '../../modules/topics/dates.mjs'
 import { Overview } from './overview'
 import { useState } from 'react'
-import {
-  ArrowUpRight,
-  Rss,
-  Check,
-  ChevronRight,
-  RotateCcw,
-  Pencil,
-  SkipForward,
-  ArrowRight,
-  Play,
-  Layers3,
-  ReceiptText,
-} from 'lucide-react'
-const Screening = deferred(() => import('./production'), 'Screening')
+import { ArrowUpRight, Rss, ChevronRight, Play, Layers3, ReceiptText } from 'lucide-react'
+const research = () => import('./research')
+const Screening = deferred(research, 'Screening')
 const ScriptCheck = deferred(() => import('./production'), 'ScriptCheck')
-const TopicScorePanel = deferred(() => import('./production'), 'TopicScorePanel')
-const Research = deferred(() => import('./research'), 'Research')
+const TopicDetail = deferred(research, 'TopicDetail')
+const Research = deferred(research, 'Research')
 
 const forms = () => import('./topic-forms')
 export const Editor = deferred(forms, 'Editor')
 const Feed = deferred(forms, 'Feed')
 export function Topics({ home = false, id }) {
-  const { s, run, edit, busy } = useApp()
+  const { s, run, busy } = useApp()
   const [scan, showScan] = useState(false)
   const [status, tab] = useState(findId(s.topics, id)?.status || '候选'),
     [chosen, view] = useState(id || null)
@@ -102,6 +89,7 @@ export function Topics({ home = false, id }) {
       <div className="panel topiclist">
         {(home ? topics.slice(0, 3) : topics).map((item) => {
           const scored = latestScoreFor(s, item.id)
+          const stale = scored && collectionIssue(scored.collected)
           return (
             <div className="topic" key={item.id}>
               <button className="topicmain" onClick={() => view(item.id)}>
@@ -113,11 +101,9 @@ export function Topics({ home = false, id }) {
                     {scored && (
                       <>
                         {' '}
-                        <Badge
-                          tone={scored.eligible && !collectionIssue(scored.collected) ? 'green' : 'amber'}
-                        >
+                        <Badge tone={scored.eligible && !stale ? 'green' : 'amber'}>
                           {scored.grade} · {scored.total}
-                          {collectionIssue(scored.collected) && ' · 时效待核'}
+                          {stale && ' · 时效待核'}
                         </Badge>
                       </>
                     )}
@@ -151,58 +137,7 @@ export function Topics({ home = false, id }) {
           </a>
         </Hint>
       )}
-      {t && (
-        <Modal
-          title="选题详情"
-          close={() => {
-            view(null)
-            if (id) location.hash = 'topics'
-          }}
-        >
-          <h3>{t.title}</h3>
-          <Brief t={t} />
-          {t.status === '候选' ? (
-            <>
-              <TopicScorePanel key={t.id} topic={t} />
-              <div className="info">
-                确认后在本机创建制作项目，即可添加视频与字幕。
-                {s.options.codex && '也可复制项目说明交给 Codex 接续。'}
-              </div>
-              <footer>
-                <button
-                  onClick={() => {
-                    view(null)
-                    edit(t)
-                  }}
-                >
-                  <Pencil size={15} />
-                  编辑
-                </button>
-                <button disabled={busy} onClick={() => act('skip', t.id)}>
-                  <SkipForward size={15} />
-                  跳过
-                </button>
-                <Action primary disabled={busy} onClick={() => act('choose', t.id)} icon={Check}>
-                  确认选题
-                </Action>
-              </footer>
-            </>
-          ) : t.status === '已跳过' ? (
-            <footer>
-              <button onClick={() => act('restore', t.id)}>
-                <RotateCcw size={15} />
-                恢复到候选
-              </button>
-            </footer>
-          ) : (
-            <footer>
-              <a className="btn" href={'#projects/' + s.episodes.find((e) => e.topic === t.id)?.id}>
-                查看制作项目 <ArrowRight size={16} />
-              </a>
-            </footer>
-          )}
-        </Modal>
-      )}
+      {t && <TopicDetail topic={t} act={act} close={() => view(null)} linked={!!id} />}
     </div>
   )
 }
@@ -246,7 +181,7 @@ function Spotlight() {
     </section>
   )
 }
-export function Pipeline() {
+function Pipeline() {
   const { s } = useApp()
   const latest = latestExports(versions(s))
   return (

@@ -3,7 +3,7 @@ import { findId } from './versions.mjs'
 import { useVideoTask } from './task'
 import React, { useEffect, useState, useRef } from 'react'
 import { scope } from './scope'
-import { Select, Action, Alert, useApp, Modal, Hint } from './ui'
+import { SearchBox, textMatch, Select, Action, Alert, useApp, Modal, Hint } from './ui'
 import './catalog.css?lazy'
 
 export const previewUrl = (a) => (a.format === 'mov' ? scope + '/api/assets/' + a.id + '/preview' : a.url)
@@ -15,11 +15,19 @@ const groups = (a) =>
     ? a.categories
     : [a.preset ? '修复成片' : a.id?.startsWith('node-') ? 'OpenTV' : '其他素材']
 
+const matchAsset = textMatch((a) => [
+  a.title,
+  a.desc,
+  ...groups(a),
+  ...(a.collections || []),
+  ...(a.aliases || []),
+  ...(a.parts || []).flatMap((p) => [p.code, p.label, p.use_case]),
+])
+
 export function CatalogTools({ items, children }) {
   const [limit, extend] = useState(15)
   const more = useRef(),
     grid = useRef()
-  const index = React.useMemo(() => new Map(), [items])
   const [query, search] = useState(''),
     [collection, group] = useState(''),
     [category, pick] = useState('')
@@ -30,26 +38,13 @@ export function CatalogTools({ items, children }) {
   )
   const options = React.useMemo(() => choices(subset, groups), [subset])
   const term = query.trim().toLowerCase()
-  function matches(a) {
-    if (category && !groups(a).includes(category)) return false
-    if (!term) return true
-    if (!index.has(a))
-      index.set(
-        a,
-        [
-          a.title,
-          a.desc,
-          ...groups(a),
-          ...(a.collections || []),
-          ...(a.aliases || []),
-          ...(a.parts || []).flatMap((p) => [p.code, p.label, p.use_case]),
-        ]
-          .join(' ')
-          .toLowerCase(),
-      )
-    return index.get(a).includes(term)
-  }
-  const filtered = term || category ? subset.filter(matches) : subset
+  const filtered = React.useMemo(
+    () =>
+      term || category
+        ? subset.filter((a) => (!category || groups(a).includes(category)) && matchAsset(a, term))
+        : subset,
+    [subset, term, category],
+  )
   // Filter the whole library but mount media only as it approaches the viewport.
   const next = () => extend(limit + 15)
   useEffect(() => {
@@ -74,13 +69,7 @@ export function CatalogTools({ items, children }) {
   return (
     <>
       <div className="catalog-bar catalog-filter" onChange={() => extend(15)}>
-        <input
-          aria-label="搜索素材"
-          type="search"
-          placeholder="搜索名称、表情、口型或用途"
-          value={query}
-          onChange={(e) => search(e.target.value)}
-        />
+        <SearchBox label="搜索素材" placeholder="搜索名称、表情、口型或用途" value={query} change={search} />
         {collections.length > 0 && (
           <Select
             aria-label="按作品或资料组筛选"

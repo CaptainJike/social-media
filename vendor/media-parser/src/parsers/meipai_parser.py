@@ -3,10 +3,10 @@ import json
 import re
 
 from configs.general_constants import USER_AGENT_M
-from src.parsers.base_parser import BaseParser
+from src.parsers.base_parser import TextTitleParser
 
 
-class MeipaiParser(BaseParser):
+class MeipaiParser(TextTitleParser):
     """美拍短视频解析器，通过 H5 页面的 window.PHPDATA 与嵌入式解密算法提取媒体信息。"""
 
     CDN_REDIRECT_API = "https://cracl.meitubase.com/resource/get_cdn_url?url={raw_url}"
@@ -67,8 +67,7 @@ class MeipaiParser(BaseParser):
 
         target_url = f"http://www.meipai.com/media/{self.media_id}"
         try:
-            resp = self.session.get(target_url, headers=self.headers, timeout=10)
-            resp.raise_for_status()
+            resp = self.get(target_url)
 
             start_idx = resp.text.find("window.PHPDATA = ")
             if start_idx == -1:
@@ -99,6 +98,3 @@ class MeipaiParser(BaseParser):
             self.video_url = self._decode_video_string(encoded_video)
         except Exception:
             pass
-
-    def get_title_content(self):
-        return self.title or ""

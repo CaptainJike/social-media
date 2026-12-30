@@ -1,6 +1,6 @@
 import { useTask, useLoad } from './task'
 import { RuntimeTools } from './runtime'
-import { scope, request as send, asJson } from './scope'
+import { scope, request as send, asJson, fileUpload } from './scope'
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight,
@@ -17,7 +17,19 @@ import {
   Plus,
   Search,
 } from 'lucide-react'
-import { Action, External, IconButton, Badge, clock, day, Empty, useApp, Fold } from './ui'
+import {
+  SearchBox,
+  textMatch,
+  Action,
+  External,
+  IconButton,
+  Badge,
+  clock,
+  day,
+  Empty,
+  useApp,
+  Fold,
+} from './ui'
 import './breakdowns.css?lazy'
 
 const request = (path = '', options) => send('breakdowns' + path, options, '无法读取提取结果')
@@ -89,15 +101,7 @@ function Intake({ busy, submit }) {
           onChange={(e) => {
             const file = e.target.files[0]
             e.target.value = ''
-            if (file)
-              submit({
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/octet-stream',
-                  'X-File-Name': encodeURIComponent(file.name),
-                },
-                body: file,
-              })
+            if (file) submit(fileUpload(file))
           }}
         />
       </div>
@@ -172,6 +176,7 @@ const directions = {
   创意复刻: '保留原作的节奏或机制，换成自己的角色、情境和素材。',
   作品介绍: '作者做出了什么？谁会用得上？哪些说法值得核验？',
 }
+const matchCue = textMatch((cue) => [cue.text])
 function Result({ item, onSave }) {
   const { edit, notify, s } = useApp()
   const draftKey = scope + '.breakdowns.' + item.id
@@ -195,15 +200,14 @@ function Result({ item, onSave }) {
   }, [draftKey, angle, notes, marked, notify])
   const [filtered, filter] = useState(false)
   const { title, author, platform, source, body_text, spoken_text, segments, id } = item
+  const term = query.trim().toLowerCase()
+  const selected = new Set(marked)
   const rows = segments
     .map((cue, i) => ({ cue, i }))
-    .filter(
-      ({ cue, i }) =>
-        (!filtered || marked.includes(i)) && cue.text.toLowerCase().includes(query.trim().toLowerCase()),
-    )
-  const picked = segments.filter((_, i) => marked.includes(i))
+    .filter(({ cue, i }) => (!filtered || selected.has(i)) && matchCue(cue, term))
+  const picked = segments.filter((_, i) => selected.has(i))
   function mark(i) {
-    const next = marked.includes(i) ? marked.filter((x) => x !== i) : [...marked, i]
+    const next = selected.has(i) ? marked.filter((x) => x !== i) : [...marked, i]
     select(next)
     if (!next.length) filter(false)
   }
@@ -285,13 +289,7 @@ function Result({ item, onSave }) {
         <div className="ref-row ref-search">
           <label>
             <Search size={15} />
-            <input
-              type="search"
-              aria-label="搜索口播"
-              placeholder="搜索口播关键词"
-              value={query}
-              onChange={(e) => search(e.target.value)}
-            />
+            <SearchBox label="搜索口播" placeholder="搜索口播关键词" value={query} change={search} />
           </label>
           <button
             aria-pressed={filtered}
@@ -310,7 +308,7 @@ function Result({ item, onSave }) {
               cue={cue}
               index={i}
               item={item}
-              marked={marked.includes(i)}
+              marked={selected.has(i)}
               mark={mark}
               onSave={onSave}
             />

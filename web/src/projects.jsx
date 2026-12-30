@@ -31,8 +31,7 @@ import { useTask, useLoad } from './task'
 import { WorkClock, Markers, ScriptCheck } from './production'
 import { Footage } from './footage'
 import { AssetActions, CatalogTools, previewUrl } from './catalog'
-import { uploadAsset } from './asset-upload'
-import { scope, api } from './scope'
+import { scope, api, uploadAsset } from './scope'
 import React, { useState } from 'react'
 import {
   ExternalLink,
